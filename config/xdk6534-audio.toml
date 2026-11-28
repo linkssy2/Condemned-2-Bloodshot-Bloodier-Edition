@@ -1,0 +1,59 @@
+# Condemned 2 TU version 0x201 only. Offline-verified; live audio remains unverified.
+# Evidence: audio-tu-{3215,3529}.toml, audio-tu-wrappers.txt, audio-format-callers.txt,
+# audio-title-source-callers.txt, audio-packet-layout.txt, audio-callback-and-slots.txt.
+[symbols]
+XAudioInitialize = 0x8283D9C8
+XAudioGetMasteringVoice = 0x8283DAA0
+XAudioCreateSourceVoice = 0x8283DBB0
+XAudioCreateSubmixVoice = 0x8283DC10
+# The public wrapper passes (init, 0, voice_out) to this implementation.
+XAudioCreateSubmixVoiceInner = 0x82847FA8
+XAudioVoice_AddRef = 0x8283D3C8
+XAudioVoice_Release = 0x8283D430
+XAudioVoice_SetEffectParam = 0x8283D498
+XAudioVoice_SetVoiceOutput = 0x8283D508
+XAudioVoice_SetVoiceOutputVolume = 0x8283D560
+XAudioVoice_GetVoiceState = 0x8283D5B8
+XAudioVoice_Stop = 0x8283D710
+XAudioVoice_SetVolume = 0x8283D8D8
+XAudioSourceVoice_SubmitPacket = 0x8283D610
+XAudioSourceVoice_FlushPackets = 0x8283D670
+# Start forwards the same (voice, flags) ABI; bit 0 selects deferred start.
+XAudioSourceVoice_Start = 0x8283D6C8
+XAudioSourceVoice_StartInner = 0x82847AB8
+XAudioSourceVoice_Discontinuity = 0x8283D768
+XAudioSourceVoice_GetPacketPosition = 0x8283D7D0
+XAudioSourceVoice_SetPacketPosition = 0x8283D828
+XAudioSourceVoice_SetPacketLoopCount = 0x8283D880
+XAudioSourceVoice_SetPitch = 0x8283D950
+
+[layout]
+# Bink's 8/16-bit selection at 828CCF38..828CCF74; float source at 82865C94;
+# XMA stream initialization at 82689780..8268985C and format conversion 82846C00.
+XAudio_SourcePcm8 = 2
+XAudio_SourceFloat = 0
+XAudio_SourceXma = 4
+# PCM source initialization at 82865510..8286556C; packet completion 82864C88.
+XAudio_SourceDoneCallback = 0x50
+XAudio_SourceDoneContext = 0x58
+# SubmitPacket at 82864FCC uses packet=r1+80 and context stored at r1+164.
+XAudio_PacketContext = 0x54
+# Source-part dereference and every following slot are read from TU instructions.
+XAudio_VoiceSourcePart = 0x4C
+XAudioVoiceSlot_AddRef = 0x4
+XAudioVoiceSlot_Release = 0x8
+XAudioVoiceSlot_SetEffectParam = 0x20
+XAudioVoiceSlot_SetVoiceOutput = 0x24
+XAudioVoiceSlot_SetVoiceOutputVolume = 0x28
+XAudioVoiceSlot_GetVoiceState = 0x30
+XAudioVoiceSlot_Stop = 0x3C
+XAudioVoiceSlot_SetVolume = 0x5C
+# Voice vtable 8208A148, installed by 828475C0, dispatches these verified bodies.
+XAudioVoiceSlot_SetEffectState = 0x18
+XAudioVoiceSlot_GetFormat = 0x40
+XAudioSourceSlot_SubmitPacket = 0x1C
+XAudioSourceSlot_Discontinuity = 0x38
+XAudioSourceSlot_GetPacketPosition = 0x3C
+XAudioSourceSlot_SetPacketPosition = 0x40
+XAudioSourceSlot_SetPacketLoopCount = 0x48
+XAudioSourceSlot_SetPitch = 0x60

@@ -1,0 +1,1263 @@
+"""Installer regression: synthetic discs and isolated portable folders only."""
+import hashlib
+from contextlib import contextmanager
+import errno
+import importlib.util
+import io
+import json
+import os
+import shutil
+import signal
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("setup_backend", ROOT / "launcher/setup_backend.py")
+backend = importlib.util.module_from_spec(spec); spec.loader.exec_module(backend)
+REAL_GAME_RUNNING = backend.game_running
+sha = lambda data: hashlib.sha256(data).hexdigest()
+BASE, UPDATED, PATCH, TU = b"XEX2original", b"XEX2updated", b"patch", b"LIVEfixture"
+FILES = {"default.xex": BASE, "Layer01.Arch02": b"original archive" * 81, "autoexec.cfg": b"original config"}
+CACHE = struct.pack("<IIQQII", 0x4C495844, 2, 1, 2, 8, 0) + b"DXBCtest"
+
+
+def image(files=FILES):
+    result = bytearray(40 * 2048)
+    result[32*2048:32*2048+20] = backend.disc.MAGIC
+    result[33*2048-20:33*2048] = backend.disc.MAGIC
+    struct.pack_into("<II", result, 32*2048+20, 33, 2048)
+    for index, (name, data) in enumerate(files.items()):
+        start = 33*2048 + index*128
+        struct.pack_into("<HHIIBB", result, start, 0, (index+1)*32 if index+1<len(files) else 0,
+                         34+index, len(data), 0x20, len(name))
+        result[start+14:start+14+len(name)] = name.encode("ascii")
+        result[(34+index)*2048:(34+index)*2048+len(data)] = data
+    return result
+
+
+class FileVerificationTests(unittest.TestCase):
+    def setUp(self):
+        (ROOT / "out").mkdir(exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=ROOT / "out" if os.name == "nt" else None)
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "readback.bin"
+        self.path.write_bytes(b"verified file bytes")
+        self.expected = sha(self.path.read_bytes())
+
+    def test_normal_match_avoids_direct_read(self):
+        with patch.object(backend, "direct_hash", side_effect=AssertionError("unneeded fallback")):
+            self.assertTrue(backend.verify_file(self.path, self.expected))
+
+    @unittest.skipUnless(os.name == "nt", "Windows bounded readback recovery")
+    def test_transient_mismatch_requires_fresh_locked_normal_read(self):
+        streams = []
+        def normal(stream, cancel):
+            streams.append(stream)
+            with self.assertRaises(OSError): self.path.write_bytes(b"writer must be blocked")
+            with self.assertRaises(OSError): self.path.unlink()
+            return "a" * 64 if len(streams) == 1 else self.expected
+        def direct(stream, cancel):
+            self.assertIs(stream, streams[0])
+            return self.expected
+        with patch.object(backend, "digest", side_effect=normal) as buffered, \
+             patch.object(backend, "direct_hash", side_effect=direct) as unbuffered:
+            self.assertTrue(backend.verify_file(self.path, self.expected))
+            self.assertEqual(buffered.call_count, 2); self.assertEqual(unbuffered.call_count, 1)
+        self.assertIsNot(streams[0], streams[1])
+        self.assertTrue(all(stream.closed for stream in streams))
+        self.assertEqual(backend.file_hash(self.path), self.expected)
+
+    @unittest.skipUnless(os.name == "nt", "Windows bounded readback recovery")
+    def test_persistent_or_divergent_reads_never_pass(self):
+        for normal, direct, calls in (("a" * 64, self.expected, 2), ("a" * 64, "b" * 64, 1)):
+            with self.subTest(direct=direct), patch.object(backend, "digest", return_value=normal) as buffered, \
+                 patch.object(backend, "direct_hash", return_value=direct) as unbuffered:
+                with self.assertRaisesRegex(backend.SetupError, "[Ii]nconsistent|not yet consistent"):
+                    backend.verify_file(self.path, self.expected)
+                self.assertEqual(buffered.call_count, calls); self.assertEqual(unbuffered.call_count, 1)
+            self.assertEqual(backend.file_hash(self.path), self.expected)
+
+    @unittest.skipUnless(os.name == "nt", "Windows bounded readback recovery")
+    def test_confirmed_bad_bytes_return_false(self):
+        self.path.write_bytes(b"actually corrupted")
+        with patch.object(backend, "direct_hash", wraps=backend.direct_hash) as direct:
+            self.assertFalse(backend.verify_file(self.path, self.expected))
+            self.assertEqual(direct.call_count, 1)
+
+    @unittest.skipUnless(os.name == "nt", "Windows bounded readback recovery")
+    def test_direct_failure_and_identity_change_fail_closed(self):
+        with patch.object(backend, "digest", return_value="a" * 64), \
+             patch.object(backend, "direct_hash", side_effect=OSError("read failed")):
+            with self.assertRaisesRegex(OSError, "read failed"):
+                backend.verify_file(self.path, self.expected)
+        with patch.object(backend, "digest", return_value=self.expected), \
+             patch.object(backend, "fingerprint", side_effect=[[1], [2]]):
+            with self.assertRaisesRegex(backend.SetupError, "changed while checking"):
+                backend.verify_file(self.path, self.expected)
+        with patch.object(backend, "digest", return_value="a" * 64), \
+             patch.object(backend, "direct_hash", return_value=self.expected), \
+             patch.object(backend, "fingerprint", side_effect=[[1], [1], [2]]):
+            with self.assertRaisesRegex(backend.SetupError, "changed while checking"):
+                backend.verify_file(self.path, self.expected)
+        self.assertEqual(backend.file_hash(self.path), self.expected)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows non-buffered I/O")
+    def test_native_direct_full_hash_including_nonsector_tails(self):
+        for length in (0, 1, 511, 512, 513, 4095, 4096, 4097, backend.CHUNK + 103):
+            with self.subTest(length=length):
+                data = (bytes(range(256)) * ((length + 255) // 256))[:length]
+                self.path.write_bytes(data)
+                before = self.path.stat()
+                with backend.source_file(self.path) as stream:
+                    stream.seek(length)  # ReOpenFile must read independently from offset zero.
+                    self.assertEqual(backend.direct_hash(stream), sha(data))
+                self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+                self.assertEqual(self.path.read_bytes(), data)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows non-buffered cancellation/locking")
+    def test_native_direct_cancel_releases_handle_and_preserves_bytes(self):
+        self.path.write_bytes(b"x" * (backend.CHUNK * 2 + 17))
+        expected = backend.file_hash(self.path); calls = 0
+        def cancel():
+            nonlocal calls
+            calls += 1
+            with self.assertRaises(OSError): self.path.write_bytes(b"blocked")
+            if calls == 3: raise backend.Cancelled("cancelled")
+        with backend.source_file(self.path) as stream:
+            with self.assertRaises(backend.Cancelled): backend.direct_hash(stream, cancel)
+        self.assertEqual(calls, 3); self.assertEqual(backend.file_hash(self.path), expected)
+        self.path.rename(self.path.with_suffix(".released"))  # No leaked read handle.
+
+    def test_cancel_before_verification(self):
+        def cancel(): raise backend.Cancelled("cancelled")
+        with patch.object(backend, "digest", side_effect=AssertionError("read after cancellation")):
+            with self.assertRaises(backend.Cancelled): backend.verify_file(self.path, self.expected, cancel)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows arbitrary direct reads")
+    def test_native_direct_seek_chunk_sector_straddles_and_eof(self):
+        data = (bytes(range(251)) * ((backend.CHUNK + 437) // 251 + 1))[:backend.CHUNK + 437]
+        self.path.write_bytes(data)
+        with backend.source_file(self.path) as source:
+            source.seek(77)
+            with backend.direct_reader(source) as reader:
+                self.assertEqual(reader.fileno(), source.fileno())
+                self.assertEqual(backend.fingerprint(reader), backend.fingerprint(source))
+                for start, count in ((0, 0), (1, 1), (509, 9), (4093, 13), (32765, 12),
+                                     (backend.CHUNK - 7, 19), (17, backend.CHUNK + 19),
+                                     (len(data) - 5, 99), (len(data) + 7, 16)):
+                    reader.seek(start)
+                    self.assertEqual(reader.read(count), data[start:start + count])
+                    self.assertEqual(reader.tell(), start + len(data[start:start + count]))
+                self.assertEqual(reader.seek(-23, os.SEEK_END), len(data) - 23)
+                self.assertEqual(reader.read(), data[-23:]); self.assertEqual(reader.read(), b"")
+                reader.seek(-10, os.SEEK_CUR); self.assertEqual(reader.read(-1), data[-10:])
+                with self.assertRaises(ValueError): reader.seek(-1)
+                with self.assertRaises(ValueError): reader.seek(0, 9)
+            with self.assertRaises(ValueError): reader.read(1)
+            with self.assertRaises(ValueError): reader.seek(0)
+            self.assertEqual(source.tell(), 77)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows large metadata direct reads")
+    def test_native_direct_large_read_and_internal_cancellation(self):
+        chunk = bytes(range(256)) * (backend.CHUNK // 256)
+        with self.path.open("wb") as output:
+            for _ in range(64): output.write(chunk)
+            output.write(b"tail")
+        with backend.source_file(self.path) as source, backend.direct_reader(source) as reader:
+            reader.seek(3)
+            actual = reader.read(64 * backend.CHUNK)
+            self.assertEqual(sha(actual), sha((chunk * 64 + b"tail")[3:3 + 64 * backend.CHUNK]))
+            self.assertEqual(reader.read(), b"l")
+        calls = 0
+        def cancel():
+            nonlocal calls
+            calls += 1
+            if calls == 3: raise backend.Cancelled("cancelled inside large read")
+        with backend.source_file(self.path) as source, backend.direct_reader(source, cancel) as reader:
+            with self.assertRaises(backend.Cancelled): reader.read(64 * backend.CHUNK)
+        self.assertEqual(calls, 3)
+        self.path.rename(self.path.with_suffix(".closed"))
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows direct offsets beyond 4 GiB")
+    def test_native_direct_sparse_offset_beyond_4gib(self):
+        import msvcrt
+        kernel = backend.ctypes.WinDLL("kernel32", use_last_error=True)
+        ioctl = kernel.DeviceIoControl
+        ioctl.argtypes = [backend.ctypes.c_void_p, backend.ctypes.c_uint32, backend.ctypes.c_void_p,
+                          backend.ctypes.c_uint32, backend.ctypes.c_void_p, backend.ctypes.c_uint32,
+                          backend.ctypes.POINTER(backend.ctypes.c_uint32), backend.ctypes.c_void_p]
+        ioctl.restype = backend.ctypes.c_int
+        offset = 2 ** 32 + 37; payload = bytes(range(251)) * 33
+        with self.path.open("wb") as output:
+            returned = backend.ctypes.c_uint32()
+            if not ioctl(msvcrt.get_osfhandle(output.fileno()), 0x900C4, None, 0, None, 0, backend.ctypes.byref(returned), None):
+                self.skipTest("Fixture filesystem does not support sparse files")
+            output.seek(offset); output.write(payload)
+        with backend.source_file(self.path) as source, backend.direct_reader(source) as reader:
+            reader.seek(offset - 13)
+            self.assertEqual(reader.read(64), bytes(13) + payload[:51])
+            reader.seek(offset + 507)
+            self.assertEqual(reader.read(), payload[507:])
+
+    @unittest.skipUnless(os.name == "nt", "Windows direct access fails closed")
+    def test_direct_reader_unavailable_does_not_fall_back(self):
+        with backend.source_file(self.path) as source:
+            kernel = Mock()
+            kernel.GetFileInformationByHandleEx.return_value = 0
+            with patch.object(backend.ctypes, "WinDLL", return_value=kernel):
+                with self.assertRaisesRegex(backend.SetupError, "direct file access is unavailable"):
+                    with backend.direct_reader(source): self.fail("unexpected reader")
+            kernel.ReOpenFile.assert_not_called()
+        self.assertEqual(backend.file_hash(self.path), self.expected)
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        (ROOT / "out").mkdir(exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=ROOT / "out" if os.name == "nt" else None)
+        self.folder = Path(self.temp.name)
+        self.root = self.folder / "portable"; self.root.mkdir()
+        # Existing installations keep their metadata location throughout recovery.
+        (self.root / ".launcher").mkdir()
+        self.external = self.folder / "sources"; self.external.mkdir()
+        self.iso = self.external / "owned.iso"; self.iso.write_bytes(image())
+        self.tu = self.external / "update.bin"; self.tu.write_bytes(TU)
+        self.expected = {name.casefold(): dict(path=name, size=len(data), sha256=sha(data)) for name, data in FILES.items()}
+        self.patches = [patch.object(backend, "expected_files", return_value=self.expected),
+                        patch.object(backend, "TU_SHA", sha(TU)), patch.object(backend, "PATCH_SHA", sha(PATCH)),
+                        patch.object(backend, "UPDATED_SHA", sha(UPDATED)), patch.object(backend, "game_running", return_value=False),
+                        patch.object(backend.update, "extract", side_effect=self.extract_update)]
+        for item in self.patches: item.start()
+        for name in (backend.PATCHER, backend.SHADER_PREP, backend.RUNTIME):
+            path=self.root/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(Path("/usr/bin/true").read_bytes() if backend.LINUX else b"bundled helper")
+            if backend.LINUX: path.chmod(0o755)
+        if backend.LINUX:
+            for name in ("xex_recomp", "clang++", "ld.lld"):
+                path=self.root/"compiler"/name;path.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile("/usr/bin/true",path);path.chmod(0o755)
+        self.events=[]
+        self.service=backend.Backend(self.root, reporter=lambda event, message="", **data: self.events.append(dict(event=event,message=message,**data)))
+        self.service.run_helper=self.helper
+        self.helpers=[]
+        for name in ("settings.toml", "saves/user.sav", "hdd/Content/profile.dat"):
+            path=self.root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b"preserve user data")
+
+    def tearDown(self):
+        for item in reversed(self.patches): item.stop()
+        self.temp.cleanup()
+
+    def extract_update(self, source, output):
+        self.assertEqual(source.read_bytes(), TU)
+        output.mkdir(parents=True, exist_ok=True)
+        (output/"default.xexp").write_bytes(PATCH)
+
+    def helper(self, command, phase, log):
+        self.helpers.append(phase)
+        if phase=="updating": Path(command[3]).write_bytes(UPDATED)
+        if phase=="shaders":
+            output=Path(command[-1]);(output/"cache").mkdir(parents=True)
+            (output/"cache/shaders.bin").write_bytes(CACHE)
+            backend.atomic_json(output/"shader-preparation.json",dict(schema=1,scope="guest-dxil"))
+        if phase=="compiling": (self.service.runtime_root/backend.GAME_CODE).write_bytes(Path("/usr/bin/true").read_bytes() if backend.LINUX else b"prepared game code")
+
+    def prepare(self): return self.service.prepare(self.iso,self.tu)
+
+    def active(self): return backend.read_json(self.root/".launcher/active.json")
+
+    def assert_userdata(self):
+        for name in ("settings.toml", "saves/user.sav", "hdd/Content/profile.dat"):
+            self.assertEqual((self.root/name).read_bytes(),b"preserve user data")
+
+    def test_fresh_install_uses_visible_launcher_folder_and_launches(self):
+        (self.root / ".launcher").rmdir()
+        self.service = backend.Backend(self.root, reporter=lambda *args, **kwargs: None)
+        self.service.run_helper = self.helper
+        self.assertEqual(self.service.state, self.root / "launcher")
+        self.assertFalse(self.service.state.exists())  # Status construction does not create metadata.
+        self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertFalse((self.root / ".launcher").exists())
+        self.assertTrue((self.service.state / "active.json").is_file())
+        self.assertTrue((self.service.state / "logs").is_dir())
+        real_popen = backend.subprocess.Popen
+        def intercept(command, *args, **kwargs):
+            return type("Child", (), {"pid": 321})() if command == [str(self.root / backend.RUNTIME)] else real_popen(command, *args, **kwargs)
+        with patch.object(backend.subprocess, "Popen", side_effect=intercept):
+            self.assertEqual(self.service.launch()["pid"], 321)
+        self.assert_userdata()
+
+    @unittest.skipIf(backend.LINUX, "Windows portable layout")
+    def test_fresh_organized_install_uses_visible_launcher_metadata(self):
+        self.organized_windows()
+        (self.root / ".launcher").rename(self.root / "launcher")
+        self.service = backend.Backend(self.root, reporter=lambda *args, **kwargs: None)
+        self.service.run_helper = self.helper
+        self.assertTrue(self.service.organized); self.assertEqual(self.service.state, self.root / "launcher")
+        self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertEqual({p.name for p in self.root.iterdir()}, {"assets", "game", "support", "launcher"})
+        for name in ("settings.toml", "saves/user.sav", "hdd/Content/profile.dat"):
+            self.assertEqual((self.root / "game" / name).read_bytes(), b"preserve user data")
+
+    def test_legacy_metadata_stays_in_place(self):
+        self.assertEqual(self.service.state, self.root / ".launcher")
+        self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(backend.Backend(self.root).install_state(deep=True)["ready"])
+        self.assertFalse((self.root / "launcher").exists()); self.assert_userdata()
+
+    def test_ambiguous_metadata_folders_fail_closed_even_when_empty(self):
+        (self.root / "launcher").mkdir()
+        before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*"))
+        with self.assertRaisesRegex(backend.SetupError, "Both launcher and .launcher"):
+            backend.Backend(self.root)
+        self.assertEqual(sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*")), before)
+        self.assert_userdata()
+
+    def test_metadata_file_is_not_a_folder(self):
+        legacy = self.root / ".launcher"; legacy.rmdir()
+        for path in (self.root / "launcher", legacy):
+            path.write_text("preserve")
+            with self.assertRaisesRegex(backend.SetupError, "must be a folder"): backend.Backend(self.root)
+            self.assertEqual(path.read_text(), "preserve"); path.unlink()
+
+    def test_cancellation_token_must_match_selected_metadata_folder(self):
+        legacy = self.root / ".launcher"
+        self.assertEqual(backend.Backend(self.root, legacy / "cancel-test").state, legacy)
+        with self.assertRaisesRegex(backend.SetupError, "Invalid cancellation"):
+            backend.Backend(self.root, self.root / "launcher/cancel-test")
+        legacy.rmdir()
+        self.assertEqual(backend.Backend(self.root, self.root / "launcher/cancel-test").state, self.root / "launcher")
+        with self.assertRaisesRegex(backend.SetupError, "Invalid cancellation"):
+            backend.Backend(self.root, legacy / "cancel-test")
+
+    @unittest.skipUnless(os.name == "nt", "Windows owned-stage readback recovery")
+    def test_inconsistent_stage_read_never_deletes_valid_archive_patch_or_xex(self):
+        original_digest = backend.digest
+        for name, data in (("Layer01.Arch02", FILES["Layer01.Arch02"]),
+                           (".setup/update/default.xexp", PATCH), ("default.xex", UPDATED)):
+            with self.subTest(path=name):
+                relative, stage = self.service.pending_stage()
+                target = stage / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
+                inode = target.stat().st_ino; before = target.stat().st_mtime_ns
+                def inconsistent(stream, cancel=lambda: None):
+                    return "a" * 64 if os.fstat(stream.fileno()).st_ino == inode else original_digest(stream, cancel)
+                with patch.object(backend, "digest", side_effect=inconsistent):
+                    self.assertTrue(self.prepare()["ready"])
+                self.assertEqual(target.read_bytes(), data); self.assertNotEqual(target.stat().st_ino, inode)
+                backups = list((stage / ".setup/readback-recovery").glob("*/original"))
+                self.assertEqual(len(backups), 1); self.assertEqual(backups[0].read_bytes(), data)
+                self.assertEqual(backups[0].stat().st_ino, inode); self.assertEqual(backups[0].stat().st_mtime_ns, before)
+                self.assertEqual(backend.read_json(backups[0].parent / "record.json")["path"], name)
+                self.assertEqual(backend.read_json(self.root / ".launcher/pending.json")["game"], relative)
+                self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows owned-stage readback recovery")
+    def test_transient_stage_read_recovers_and_still_compares_disc_source(self):
+        _, stage = self.service.pending_stage()
+        target = stage / "Layer01.Arch02"; target.write_bytes(FILES[target.name]); inode = target.stat().st_ino
+        original_digest = backend.digest; reads = 0; compared = []
+        def transient(stream, cancel=lambda: None):
+            nonlocal reads
+            if os.fstat(stream.fileno()).st_ino == inode:
+                reads += 1
+                if reads == 1: return "a" * 64
+            return original_digest(stream, cancel)
+        extract = backend.disc.extract_file
+        def compare(reader, entry, destination):
+            if destination == target: compared.append(destination.exists())
+            return extract(reader, entry, destination)
+        with patch.object(backend, "digest", side_effect=transient), \
+             patch.object(backend.disc, "extract_file", side_effect=compare):
+            self.assertTrue(self.prepare()["ready"])
+        self.assertEqual(compared, [True]); self.assertGreaterEqual(reads, 3)
+        self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows final destination readback recovery")
+    def test_inconsistent_final_read_keeps_stage_and_prevents_activation(self):
+        _, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+        original_digest = backend.digest; compiled = False
+        def helper(command, phase, log):
+            nonlocal compiled
+            self.helper(command, phase, log)
+            if phase == "compiling": compiled = True
+        def inconsistent(stream, cancel=lambda: None):
+            if compiled and os.fstat(stream.fileno()).st_ino == target.stat().st_ino: return "a" * 64
+            return original_digest(stream, cancel)
+        self.service.run_helper = helper
+        with patch.object(backend, "digest", side_effect=inconsistent):
+            with self.assertRaisesRegex(backend.SetupError, "Recovered file failed normal readback"): self.prepare()
+        self.assertEqual(target.read_bytes(), FILES[target.name])
+        self.assertFalse((self.root / ".launcher/active.json").exists()); self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows final readback recovery")
+    def test_final_recovery_refreshes_manifest_mtime_and_preserves_original(self):
+        _, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+        original_digest = backend.digest; stale_inode = None
+        def helper(command, phase, log):
+            nonlocal stale_inode
+            self.helper(command, phase, log)
+            if phase == "compiling":
+                # Make manifest capture and the recreated file's timestamp measurably different.
+                os.utime(target, ns=(1000000000, 1000000000)); stale_inode = target.stat().st_ino
+        def inconsistent(stream, cancel=lambda: None):
+            return "a" * 64 if os.fstat(stream.fileno()).st_ino == stale_inode else original_digest(stream, cancel)
+        self.service.run_helper = helper
+        with patch.object(backend, "digest", side_effect=inconsistent): self.assertTrue(self.prepare()["ready"])
+        item = next(row for row in backend.read_json(stage / ".setup-manifest.json")["files"] if row["path"] == target.name)
+        self.assertEqual(item["mtime_ns"], target.stat().st_mtime_ns)
+        self.assertNotEqual(item["mtime_ns"], 1000000000)
+        original = next((stage / ".setup/readback-recovery").glob("*/original"))
+        self.assertEqual(original.stat().st_ino, stale_inode); self.assertEqual(original.stat().st_mtime_ns, 1000000000)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows scoped recovery failure handling")
+    def test_recovery_copy_failure_cancellation_and_publication_rollback(self):
+        _, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+        data = FILES[target.name]; expected = sha(data); original_digest = backend.digest
+        for failure in ("direct", "temp", "cancel-before-move", "cancel-after-move", "publish", "final"):
+            with self.subTest(failure=failure):
+                target.write_bytes(data); inode = target.stat().st_ino
+                direct = backend.direct_hash; publish = backend.disc.publish_noreplace; copied = False; moved = False
+                def inconsistent(stream, cancel=lambda: None):
+                    if os.fstat(stream.fileno()).st_ino == inode: return "a" * 64
+                    if failure == "temp" and copied: return "b" * 64
+                    if failure == "final" and moved and target.exists() and os.fstat(stream.fileno()).st_ino == target.stat().st_ino:
+                        return "b" * 64
+                    return original_digest(stream, cancel)
+                def copy(source, cancel=lambda: None, output=None):
+                    nonlocal copied
+                    if output is not None:
+                        if failure == "direct": raise OSError("copy failed")
+                        copied = True
+                    return direct(source, cancel, output)
+                def move(source, destination):
+                    nonlocal moved
+                    if source.name == "replacement" and failure == "publish": raise OSError("publish failed")
+                    publish(source, destination)
+                    if source == target and destination.name == "original": moved = True
+                def cancel():
+                    if (failure == "cancel-before-move" and copied) or (failure == "cancel-after-move" and moved):
+                        raise backend.Cancelled("cancelled")
+                with patch.object(backend, "digest", side_effect=inconsistent), \
+                     patch.object(backend, "direct_hash", side_effect=copy), \
+                     patch.object(backend.disc, "publish_noreplace", side_effect=move), \
+                     patch.object(self.service, "cancelled", side_effect=cancel):
+                    with self.assertRaises((backend.SetupError, OSError)):
+                        self.service.verify_staged(stage, target, expected)
+                self.assertEqual(target.read_bytes(), data); self.assertEqual(target.stat().st_ino, inode)
+                self.assertFalse(list((stage / ".setup/readback-recovery").glob("*/replacement")))
+                self.assertTrue(self.service.verify_staged(stage, target, expected)); self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows scoped recovery ownership")
+    def test_recovery_rejects_active_unowned_external_and_changed_source(self):
+        relative, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+        target.write_bytes(FILES[target.name]); expected = sha(target.read_bytes())
+        with backend.source_file(target) as source: identity = backend.fingerprint(source)
+        mismatch = backend.ReadbackMismatch(target, identity)
+        with patch.object(backend, "verify_file", side_effect=mismatch):
+            backend.atomic_json(self.service.state / "active.json", dict(game=relative))
+            with self.assertRaisesRegex(backend.SetupError, "active installation"):
+                self.service.verify_staged(stage, target, expected)
+            (self.service.state / "active.json").unlink()
+            with self.assertRaises(ValueError): self.service.verify_staged(stage, self.iso, expected)
+            with self.assertRaisesRegex(backend.SetupError, "expected staged"):
+                self.service.verify_staged(stage, stage / "user.sav", expected)
+            with patch.object(backend, "fingerprint", return_value=[0] * 5):
+                with self.assertRaisesRegex(backend.SetupError, "changed before readback"):
+                    self.service.verify_staged(stage, target, expected)
+            with patch.object(backend.shutil, "disk_usage", return_value=type("Disk", (), {"free": 0})()):
+                with self.assertRaisesRegex(backend.SetupError, "Not enough free space"):
+                    self.service.verify_staged(stage, target, expected)
+            (stage / ".setup-owner.json").unlink()
+            with self.assertRaises(backend.SetupError): self.service.verify_staged(stage, target, expected)
+        self.assertEqual(target.read_bytes(), FILES[target.name]); self.assertEqual(self.iso.read_bytes(), image())
+        self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows recovery publication race")
+    def test_recovery_does_not_overwrite_raced_destination(self):
+        _, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+        target.write_bytes(FILES[target.name]); inode = target.stat().st_ino
+        original_digest, publish = backend.digest, backend.disc.publish_noreplace
+        def inconsistent(stream, cancel=lambda: None):
+            return "a" * 64 if os.fstat(stream.fileno()).st_ino == inode else original_digest(stream, cancel)
+        def race(source, destination):
+            if source.name == "replacement": target.write_bytes(b"raced destination")
+            publish(source, destination)
+        with patch.object(backend, "digest", side_effect=inconsistent), patch.object(backend.disc, "publish_noreplace", side_effect=race):
+            with self.assertRaises(FileExistsError): self.service.verify_staged(stage, target, sha(FILES[target.name]))
+        self.assertEqual(target.read_bytes(), b"raced destination")
+        original = next((stage / ".setup/readback-recovery").glob("*/original"))
+        self.assertEqual(original.stat().st_ino, inode); self.assertEqual(original.read_bytes(), FILES[target.name])
+
+    @unittest.skipUnless(os.name == "nt", "Windows process interruption during staged recovery")
+    def test_recovery_process_interruption_preserves_original_and_retries(self):
+        code = r'''
+import importlib.util, json, os, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("backend", sys.argv[1])
+b = importlib.util.module_from_spec(spec); spec.loader.exec_module(b)
+root, stage, target = map(Path, sys.argv[2:5])
+b.expected_files = lambda: json.loads(sys.argv[5])
+service = b.Backend(root, reporter=lambda *args, **kwargs: None)
+inode = target.stat().st_ino
+digest, publish = b.digest, b.disc.publish_noreplace
+b.digest = lambda stream, cancel=lambda: None: "a" * 64 if os.fstat(stream.fileno()).st_ino == inode else digest(stream, cancel)
+def interrupted(source, destination):
+    publish(source, destination)
+    if (sys.argv[7] == "backup" and destination.name == "original") or (sys.argv[7] == "publish" and source.name == "replacement"):
+        os._exit(19)
+b.disc.publish_noreplace = interrupted
+with service.lock(): service.verify_staged(stage, target, sys.argv[6])
+raise SystemExit("interruption point was not reached")
+'''
+        for point in ("backup", "publish"):
+            with self.subTest(point=point):
+                _, stage = self.service.pending_stage(); target = stage / "Layer01.Arch02"
+                target.write_bytes(FILES[target.name]); inode = target.stat().st_ino
+                result = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT / "launcher/setup_backend.py"),
+                                         str(self.root), str(stage), str(target), json.dumps(self.expected),
+                                         sha(FILES[target.name]), point], capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 19, result.stdout + result.stderr)
+                original = next((stage / ".setup/readback-recovery").glob("*/original"))
+                self.assertEqual(original.stat().st_ino, inode); self.assertEqual(original.read_bytes(), FILES[target.name])
+                self.assertEqual(target.exists(), point == "publish")
+                self.assertTrue(self.prepare()["ready"])
+                self.assertTrue(self.service.install_state(deep=True)["ready"])
+                self.assertEqual(target.read_bytes(), FILES[target.name]); self.assertEqual(original.stat().st_ino, inode)
+                self.assert_userdata()
+
+    @unittest.skipUnless(os.name == "nt", "Windows ISO source reads bypass inconsistent buffering")
+    def test_iso_inspection_copy_comparison_and_extraction_use_direct_source(self):
+        real_source = backend.source_file; buffered_iso_reads = []
+        class PoisonedBuffer:
+            def __init__(self, stream): self.stream = stream
+            def fileno(self): return self.stream.fileno()
+            def seek(self, *args): return self.stream.seek(*args)
+            def read(self, count=-1):
+                buffered_iso_reads.append(count)
+                return bytes(len(self.stream.read(count)))
+        @contextmanager
+        def opened(path):
+            with real_source(path) as stream:
+                yield PoisonedBuffer(stream) if Path(path).suffix == ".iso" else stream
+        before = self.iso.read_bytes()
+        with patch.object(backend, "source_file", side_effect=opened):
+            self.assertTrue(self.service.inspect_source("iso", self.iso)["valid"])
+            self.assertTrue(self.prepare()["ready"])  # Copies through the direct source adapter.
+            self.assertTrue(self.prepare()["ready"])  # Existing imported ISO equality check.
+            self.assertTrue(self.service.prepare(self.root / "assets/owned.iso", self.root / "assets/update.bin")["ready"])
+        self.assertEqual(buffered_iso_reads, [])
+        self.assertEqual(self.iso.read_bytes(), before)
+        self.assertEqual((self.root / "assets/owned.iso").read_bytes(), before)
+        self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    def test_unknown_existing_shader_cache_cannot_be_treated_as_absent(self):
+        relative, stage = self.service.pending_stage()
+        cache = self.root / self.service.cache_path; cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(b"unrecognized existing cache")
+        backup = stage / ".setup/previous-shaders.bin"; backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_bytes(CACHE)
+        record = dict(schema=1, game=relative, phase="committing", cache=self.service.cache_path,
+                      new_cache=sha(CACHE + b"new"), old_cache=sha(CACHE), previous_active=None)
+        backend.atomic_json(self.root / ".launcher/pending.json", record)
+        with self.assertRaisesRegex(backend.SetupError, "Shader cache changed"):
+            self.service.recover_commit()
+        self.assertEqual(cache.read_bytes(), b"unrecognized existing cache")
+        self.assertEqual(backup.read_bytes(), CACHE)
+        self.assertEqual(backend.read_json(self.root / ".launcher/pending.json"), record)
+
+    def organized_windows(self):
+        backend.atomic_json(self.root/".launcher/portable.json",dict(schema=1,layout=2))
+        for source_name,target_name in ((backend.RUNTIME,"game/"+backend.RUNTIME),
+                                       (backend.PATCHER,"support/"+backend.PATCHER),
+                                       (backend.SHADER_PREP,"support/"+backend.SHADER_PREP),
+                                       ("settings.toml","game/settings.toml"),
+                                       ("saves","game/saves"),("hdd","game/hdd")):
+            target=self.root/target_name;target.parent.mkdir(parents=True,exist_ok=True)
+            (self.root/source_name).rename(target)
+        (self.root/"payload/tools").rmdir();(self.root/"payload").rmdir()
+        self.service=backend.Backend(self.root,reporter=lambda *args,**kwargs:None)
+        self.service.run_helper=self.helper
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_organized_fresh_install_check_and_launch(self):
+        self.organized_windows()
+        self.assertEqual(self.service.runtime_root,self.root/"game")
+        calls=[]
+        def helper(command,phase,log):
+            calls.append((command,phase));self.helper(command,phase,log)
+        self.service.run_helper=helper
+        self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertEqual([str(command[0].relative_to(self.root)).replace("\\","/") for command,phase in calls],
+                         ["support/"+backend.PATCHER,"support/"+backend.SHADER_PREP,"game/"+backend.RUNTIME])
+        manifest=backend.read_json(self.root/self.active()["game"]/".setup-manifest.json")
+        self.assertEqual({item["path"] for item in manifest["prepared"]},
+                         {"game/"+backend.RUNTIME,"game/"+backend.GAME_CODE,"game/cache/shaders.bin"})
+        self.assertEqual({path.name for path in self.root.iterdir()}, {"assets","game","support",".launcher"})
+        for name in ("settings.toml","saves/user.sav","hdd/Content/profile.dat"):
+            self.assertEqual((self.root/"game"/name).read_bytes(),b"preserve user data")
+        child=type("Child",(),{"pid":321})()
+        with patch.object(backend.subprocess,"Popen",return_value=child) as launch:
+            self.assertEqual(self.service.launch()["pid"],321)
+            self.assertEqual(launch.call_args.args[0],[str(self.root/"game"/backend.RUNTIME)])
+            self.assertEqual(launch.call_args.kwargs["cwd"],self.root/"game")
+        # A correctly hashed legacy file list cannot authorize root executables.
+        for item in manifest["prepared"]:item["path"]=item["path"].removeprefix("game/")
+        manifest_path=self.root/self.active()["game"]/".setup-manifest.json"
+        backend.atomic_json(manifest_path,manifest);active=self.active()
+        active["manifest_sha256"]=backend.file_hash(manifest_path)
+        backend.atomic_json(self.root/".launcher/active.json",active)
+        self.assertFalse(self.service.install_state()["ready"])
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_organized_code_recovery_uses_game_paths(self):
+        self.organized_windows();self.prepare()
+        before={name:(self.root/name).read_bytes() if (self.root/name).exists() else None
+                for name in self.service.code_files}
+        relative,stage=self.service.pending_stage()
+        context=self.service.code_transaction(stage,relative);context.__enter__()
+        journal=backend.read_json(self.root/".launcher/code.json")
+        self.assertEqual([item["path"] for item in journal["files"]],list(self.service.code_files))
+        for name in self.service.code_files:
+            target=self.root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b"interrupted compile")
+        backend.Backend(self.root,reporter=lambda *args,**kwargs:None).recover_code()
+        for name,data in before.items():
+            self.assertEqual((self.root/name).read_bytes() if (self.root/name).exists() else None,data)
+        context.__exit__(None,None,None)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertFalse((self.root/backend.GAME_CODE).exists())
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_organized_cache_recovery_rejects_changed_layout(self):
+        self.organized_windows();self.prepare()
+        active=self.root/".launcher/active.json";relative,stage=self.service.pending_stage()
+        cache=self.root/"game/cache/shaders.bin";previous=cache.read_bytes()
+        backup=stage/".setup/previous-shaders.bin";backup.parent.mkdir(parents=True,exist_ok=True)
+        backup.write_bytes(previous);cache.write_bytes(CACHE+CACHE[8:])
+        record=dict(schema=1,game=relative,phase="committing",cache="game/cache/shaders.bin",
+                    new_cache=backend.file_hash(cache),old_cache=sha(previous),previous_active=backend.file_hash(active))
+        backend.atomic_json(self.root/".launcher/pending.json",record)
+        backend.atomic_json(self.root/".launcher/portable.json",dict(schema=1))
+        with self.assertRaisesRegex(backend.SetupError,"layout changed"):
+            backend.Backend(self.root,reporter=lambda *args,**kwargs:None).recover_commit()
+        self.assertTrue(backup.exists());self.assertFalse((self.root/"cache").exists())
+        backend.atomic_json(self.root/".launcher/portable.json",dict(schema=1,layout=2))
+        backend.Backend(self.root,reporter=lambda *args,**kwargs:None).recover_commit()
+        self.assertEqual(cache.read_bytes(),previous)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_organized_compile_failure_restores_ready_install(self):
+        self.organized_windows();self.prepare();original=(self.root/"game"/backend.GAME_CODE).read_bytes()
+        def fail(command,phase,log):
+            self.helper(command,phase,log)
+            if phase=="compiling":
+                (self.root/"game"/backend.GAME_CODE).write_bytes(b"partial runtime code")
+                raise backend.SetupError("compile interrupted")
+        self.service.run_helper=fail
+        with self.assertRaisesRegex(backend.SetupError,"compile interrupted"):self.prepare()
+        self.assertEqual((self.root/"game"/backend.GAME_CODE).read_bytes(),original)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_portable_layout_metadata_preserves_legacy_and_linux(self):
+        for metadata in (dict(schema=1),dict(schema=1,layout=1)):
+            backend.atomic_json(self.root/".launcher/portable.json",metadata)
+            self.assertEqual(backend.Backend(self.root).runtime_root,self.root)
+        if backend.LINUX:
+            backend.atomic_json(self.root/".launcher/portable.json",dict(schema=1,layout=2))
+            self.assertEqual(backend.Backend(self.root).runtime_root,self.root)
+        else:
+            for metadata in (dict(schema=2,layout=2),dict(schema=1,layout=3),dict(schema=1,layout=True),dict(schema=1,layout="2")):
+                backend.atomic_json(self.root/".launcher/portable.json",metadata)
+                with self.assertRaisesRegex(backend.SetupError,"layout"):backend.Backend(self.root)
+
+    def test_relocated_setup_cli_defaults_to_portable_root(self):
+        payload=self.root/"support/payload";payload.mkdir(parents=True)
+        for source,relative in ((ROOT/"launcher/setup_backend.py","setup_backend.py"),
+                                (ROOT/"tools/extract_xdvdfs.py","tools/extract_xdvdfs.py"),
+                                (ROOT/"tools/title_update/extract.py","tools/title_update/extract.py")):
+            target=payload/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
+        spec=importlib.util.spec_from_file_location("relocated_setup_fixture",payload/"setup_backend.py")
+        relocated=importlib.util.module_from_spec(spec);spec.loader.exec_module(relocated)
+        self.assertEqual(relocated.DEFAULT_ROOT,self.root)
+        with patch.object(relocated,"Backend",return_value=self.service) as create,patch.object(relocated,"emit"):
+            self.assertEqual(relocated.main(["status"]),0)
+            self.assertEqual(create.call_args.args[0],self.root)
+
+    def test_complete_import_update_prepare_and_verify(self):
+        self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertEqual(self.helpers,["updating","shaders","compiling"])
+        self.assertEqual((self.root/"assets/owned.iso").read_bytes(),self.iso.read_bytes())
+        self.assertEqual((self.root/"assets/update.bin").read_bytes(),TU)
+        self.assertEqual((self.root/self.active()["game"]/"default.xex").read_bytes(),UPDATED)
+        self.assertEqual(self.service.discover("tu"),self.root/"assets/update.bin")
+        self.assert_userdata()
+
+    def test_status_sources_never_create_installation(self):
+        result=self.service.status(self.iso,self.tu)
+        self.assertTrue(result["iso"]["valid"] and result["tu"]["valid"])
+        self.assertFalse(result["ready"])
+        self.assertFalse((self.root/"assets").exists())
+
+    def test_wrong_edition_tu_and_unsafe_names_rejected(self):
+        self.iso.write_bytes(image(dict(FILES, **{"evil.bin":b"bad"})))
+        with self.assertRaisesRegex(backend.SetupError,"file list"):self.prepare()
+        self.iso.write_bytes(image());self.tu.write_bytes(b"LIVEwrong")
+        with self.assertRaisesRegex(backend.SetupError,"update SHA"):self.prepare()
+        self.iso.write_bytes(image({"../evil":b"bad"}))
+        self.assertFalse(self.service.inspect_source("iso",self.iso)["valid"])
+        self.assertFalse((self.root/".launcher/active.json").exists());self.assert_userdata()
+
+    def test_non_executable_disc_corruption_never_commits(self):
+        corrupt=image();corrupt[35*2048]^=1;self.iso.write_bytes(corrupt)
+        with self.assertRaisesRegex(backend.SetupError,"failed verification"):self.prepare()
+        self.assertFalse((self.root/".launcher/active.json").exists());self.assert_userdata()
+
+    def test_helper_failure_retries_same_stage_and_same_imports(self):
+        def failed(command,phase,log):
+            if phase=="shaders":raise backend.SetupError("simulated shader failure")
+            self.helper(command,phase,log)
+        self.service.run_helper=failed
+        with self.assertRaisesRegex(backend.SetupError,"shader failure"):self.prepare()
+        pending=backend.read_json(self.root/".launcher/pending.json")["game"]
+        self.assertFalse((self.root/".launcher/active.json").exists())
+        self.service.run_helper=self.helper;self.prepare()
+        self.assertEqual(self.active()["game"],pending)
+        self.assertEqual(self.helpers.count("updating"),1)
+        self.assert_userdata()
+
+    def test_failed_repair_keeps_existing_active_data_and_cache(self):
+        self.prepare();active=(self.root/".launcher/active.json").read_bytes();cache=(self.root/"cache/shaders.bin").read_bytes()
+        def failed(command,phase,log):
+            if phase=="compiling":raise backend.SetupError("compiler failed")
+            self.helper(command,phase,log)
+        self.service.run_helper=failed
+        with self.assertRaisesRegex(backend.SetupError,"compiler failed"):self.prepare()
+        self.assertEqual((self.root/".launcher/active.json").read_bytes(),active)
+        self.assertEqual((self.root/"cache/shaders.bin").read_bytes(),cache)
+        self.assertTrue(self.service.install_state(deep=True)["ready"]);self.assert_userdata()
+
+    def test_commit_failure_rolls_back_cache(self):
+        self.prepare();active=(self.root/".launcher/active.json").read_bytes()
+        cache=self.root/"cache/shaders.bin";cache_before=cache.read_bytes()
+        real=backend.atomic_json
+        def fail(path,value):
+            if path.name=="active.json":raise OSError("pointer write failed")
+            return real(path,value)
+        with patch.object(backend,"atomic_json",side_effect=fail):
+            with self.assertRaisesRegex(OSError,"pointer write failed"):self.prepare()
+        self.assertEqual(cache.read_bytes(),cache_before)
+        self.assertEqual((self.root/".launcher/active.json").read_bytes(),active)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_restart_recovers_cache_before_and_after_pointer_commit(self):
+        self.prepare();old_active=(self.root/".launcher/active.json").read_bytes()
+        relative,stage=self.service.pending_stage();(stage/".setup").mkdir()
+        cache=self.root/"cache/shaders.bin";backup=stage/".setup/previous-shaders.bin"
+        record=dict(schema=1,game=relative,phase="committing",previous_active=sha(old_active),old_cache=sha(CACHE),new_cache=sha(CACHE+b"new"))
+        backend.atomic_json(self.root/".launcher/pending.json",record)
+        os.replace(cache,backup);cache.write_bytes(CACHE+b"new")
+        self.service.recover_commit()
+        self.assertEqual(cache.read_bytes(),CACHE);self.assertEqual((self.root/".launcher/active.json").read_bytes(),old_active)
+        backend.atomic_json(self.root/".launcher/pending.json",record)
+        # A committed generation may already have been played and grown its operational cache.
+        cache.write_bytes(CACHE+CACHE[8:]);backend.atomic_json(self.root/".launcher/active.json",dict(game=relative))
+        self.service.recover_commit()
+        self.assertEqual(cache.read_bytes(),CACHE+CACHE[8:])
+        self.assertEqual(backend.read_json(self.root/".launcher/pending.json")["phase"],"complete")
+
+    def test_failure_and_restart_restore_prior_compiled_code_and_stamps(self):
+        self.prepare();prior={name:(self.root/name).read_bytes() if (self.root/name).exists() else None for name in backend.CODE_FILES}
+        relative,stage=self.service.pending_stage();context=self.service.code_transaction(stage,relative);context.__enter__()
+        for name in backend.CODE_FILES:
+            path=self.root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b"new compiled output")
+        # A fresh backend recovers a persisted transaction without its old process/context.
+        backend.Backend(self.root,reporter=lambda *args,**kwargs:None).recover_code()
+        for name,value in prior.items():
+            self.assertEqual((self.root/name).read_bytes() if (self.root/name).exists() else None,value)
+        context.__exit__(None,None,None)
+        def failed(command,phase,log):
+            self.helper(command,phase,log)
+            if phase=="compiling":
+                (self.root/backend.GAME_CODE).write_bytes(b"changed before failure")
+                raise backend.SetupError("postcompile failure")
+        self.service.run_helper=failed
+        with self.assertRaisesRegex(backend.SetupError,"postcompile"):self.prepare()
+        self.assertTrue(self.service.install_state(deep=True)["ready"]);self.assert_userdata()
+
+    def test_partial_import_and_title_update_resume(self):
+        self.prepare();assets=self.root/"assets";partial=assets/(".import-"+"a"*32);partial.write_bytes(b"LIVEpartial")
+        backend.atomic_json(self.root/".launcher/import.json",dict(schema=1,temporary="assets/"+partial.name))
+        self.assertEqual(self.service.discover("tu"),assets/"update.bin")
+        relative,stage=self.service.pending_stage();patch_file=stage/".setup/update/default.xexp"
+        patch_file.parent.mkdir(parents=True);patch_file.write_bytes(b"partial update")
+        self.assertTrue(self.service.prepare()["ready"])
+        self.assertFalse(partial.exists());self.assertEqual(patch_file.read_bytes(),PATCH)
+
+    def test_corrupted_code_backup_never_becomes_rollback_authority(self):
+        self.prepare();original=(self.root/backend.GAME_CODE).read_bytes()
+        relative,stage=self.service.pending_stage();copy_stat=backend.shutil.copystat
+        def corrupt(source,destination,*args,**kwargs):
+            copy_stat(source,destination,*args,**kwargs)
+            data=bytearray(Path(destination).read_bytes());data[0]^=8;Path(destination).write_bytes(data)
+        with patch.object(backend.shutil,"copystat",side_effect=corrupt):
+            with self.assertRaisesRegex(backend.SetupError,"backup failed readback"):
+                with self.service.code_transaction(stage,relative):self.fail("must not compile")
+        self.assertEqual((self.root/backend.GAME_CODE).read_bytes(),original)
+        self.assertFalse((self.root/".launcher/code.json").exists());self.assert_userdata()
+
+    def test_corrupted_restore_copy_retains_recoverable_journal(self):
+        self.prepare();original=(self.root/backend.GAME_CODE).read_bytes()
+        relative,stage=self.service.pending_stage();context=self.service.code_transaction(stage,relative);context.__enter__()
+        (self.root/backend.GAME_CODE).write_bytes(b"new code")
+        copy=backend.shutil.copy2
+        def corrupt(source,destination,*args,**kwargs):
+            copy(source,destination,*args,**kwargs)
+            data=bytearray(Path(destination).read_bytes());data[0]^=8;Path(destination).write_bytes(data)
+        with patch.object(backend.shutil,"copy2",side_effect=corrupt):
+            with self.assertRaisesRegex(backend.SetupError,"Restored code failed readback"):
+                self.service.recover_code()
+        self.assertEqual((self.root/backend.GAME_CODE).read_bytes(),b"new code")
+        self.assertTrue((self.root/".launcher/code.json").exists())
+        self.service.recover_code();context.__exit__(None,None,None)
+        self.assertEqual((self.root/backend.GAME_CODE).read_bytes(),original)
+
+    def test_malformed_prepared_metadata_fails_closed(self):
+        self.prepare();active=self.active();manifest_path=self.root/active["game"]/".setup-manifest.json"
+        manifest=backend.read_json(manifest_path);manifest["prepared"]=[1,None,"bad"]
+        backend.atomic_json(manifest_path,manifest);active["manifest_sha256"]=backend.file_hash(manifest_path)
+        backend.atomic_json(self.root/".launcher/active.json",active)
+        self.assertFalse(self.service.install_state()["ready"])
+
+    def test_destination_bit_corruption_prevents_activation_and_retries(self):
+        def corrupt(command,phase,log):
+            self.helper(command,phase,log)
+            if phase=="compiling":
+                stage=Path(command[-1]);target=stage/"Layer01.Arch02"
+                before=target.stat();data=bytearray(target.read_bytes());data[17]^=8;target.write_bytes(data)
+                os.utime(target,ns=(before.st_atime_ns,before.st_mtime_ns))
+        self.service.run_helper=corrupt
+        with self.assertRaisesRegex(backend.SetupError,"Installed file failed verification"):self.prepare()
+        self.assertFalse((self.root/".launcher/active.json").exists())
+        self.assertFalse((self.root/backend.GAME_CODE).exists())
+        self.service.run_helper=self.helper;self.assertTrue(self.prepare()["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"]);self.assert_userdata()
+
+    def test_cancel_keeps_prior_install_and_retry_recovers(self):
+        self.prepare();active=(self.root/".launcher/active.json").read_bytes()
+        token=self.root/".launcher/cancel-test";self.service.cancel_file=token;token.write_text("cancel")
+        with self.assertRaises(backend.Cancelled):self.prepare()
+        self.assertEqual((self.root/".launcher/active.json").read_bytes(),active)
+        token.unlink();self.assertTrue(self.prepare()["ready"]);self.assert_userdata()
+
+    def test_collision_preserves_different_source(self):
+        (self.root/"assets").mkdir();collision=self.root/"assets/owned.iso";collision.write_bytes(b"user file")
+        with self.assertRaisesRegex(backend.SetupError,"different"):self.prepare()
+        self.assertEqual(collision.read_bytes(),b"user file");self.assert_userdata()
+
+    def test_import_readback_rejects_corrupt_copy_before_publishing(self):
+        original=self.iso.read_bytes();sync=backend.os.fsync
+        def corrupt(descriptor):
+            sync(descriptor)
+            for temporary in (self.root/"assets").glob(".import-*"):
+                if temporary.stat().st_size:
+                    with temporary.open("r+b") as stream:
+                        first=stream.read(1);stream.seek(0);stream.write(bytes([first[0]^8]))
+        with patch.object(backend.os,"fsync",side_effect=corrupt):
+            with self.assertRaisesRegex(backend.SetupError,"failed readback verification"):self.prepare()
+        self.assertEqual(self.iso.read_bytes(),original)
+        self.assertFalse((self.root/"assets/owned.iso").exists())
+        self.assertFalse(list((self.root/"assets").glob(".import-*")))
+        self.assertFalse((self.root/".launcher/active.json").exists());self.assert_userdata()
+        self.assertTrue(self.prepare()["ready"])
+
+    def test_timestamp_precision_change_hashes_bytes_without_rewriting_manifest(self):
+        self.prepare();stage=self.root/self.active()["game"];target=stage/"autoexec.cfg"
+        manifest=(stage/".setup-manifest.json").read_bytes();before=target.stat()
+        rounded=(before.st_mtime_ns//2000000000)*2000000000
+        os.utime(target,ns=(before.st_atime_ns,rounded))
+        self.assertTrue(self.service.install_state()["ready"])
+        self.assertEqual((stage/".setup-manifest.json").read_bytes(),manifest)
+        data=bytearray(target.read_bytes());data[0]^=8;target.write_bytes(data)
+        os.utime(target,ns=(before.st_atime_ns,rounded))
+        self.assertFalse(self.service.install_state()["ready"])
+
+    def test_readiness_detects_corruption_even_restored_mtime(self):
+        self.prepare();target=self.root/self.active()["game"]/"autoexec.cfg";info=target.stat()
+        target.write_bytes(b"x"*info.st_size);os.utime(target,ns=(info.st_atime_ns,info.st_mtime_ns))
+        self.assertFalse(self.service.install_state(deep=True)["ready"])
+
+    def test_runtime_shader_cache_growth_does_not_invalidate_installation(self):
+        self.prepare();cache=self.root/"cache/shaders.bin"
+        cache.write_bytes(CACHE+CACHE[8:])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        cache.write_bytes(b"wrong cache")
+        self.assertFalse(self.service.install_state()["ready"])
+
+    def test_active_path_escape_and_forged_prepared_list_rejected(self):
+        self.prepare();active=self.active();active["game"]="../saves";backend.atomic_json(self.root/".launcher/active.json",active)
+        self.assertFalse(self.service.install_state()["ready"]);self.assert_userdata()
+
+    def test_missing_component_and_running_game_fail_before_import(self):
+        with patch.object(backend,"game_running",return_value=True):
+            with self.assertRaisesRegex(backend.SetupError,"Close this copy"):self.prepare()
+        (self.root/backend.SHADER_PREP).unlink()
+        with self.assertRaisesRegex(backend.SetupError,"[Cc]omponent is missing"):self.prepare()
+        self.assertFalse((self.root/"assets").exists())
+
+    def test_installer_lock_refuses_concurrent_prepare(self):
+        with self.service.lock():
+            with self.assertRaisesRegex(backend.SetupError,"already running"):
+                with self.service.lock():pass
+
+    def test_cancel_path_and_linked_install_paths_rejected(self):
+        with self.assertRaisesRegex(backend.SetupError,"cancellation"):
+            backend.Backend(self.root,self.root/"settings.toml")
+        outside=self.folder/"outside";outside.mkdir()
+        if os.name=="nt":
+            result=subprocess.run(["cmd","/c","mklink","/J",str(self.root/"assets"),str(outside)],capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+        else:(self.root/"assets").symlink_to(outside,target_is_directory=True)
+        try:
+            with self.assertRaisesRegex(backend.SetupError,"linked|redirected"):backend.Backend(self.root)
+            self.assertEqual(list(outside.iterdir()),[])
+        finally:
+            if os.name=="nt":os.rmdir(self.root/"assets")
+            else:(self.root/"assets").unlink()
+
+    def test_launch_validates_and_uses_fixed_executable(self):
+        self.prepare()
+        real_popen=backend.subprocess.Popen
+        child=type("Child",(),{"pid":123})()
+        def intercept(command,*args,**kwargs):
+            return child if command==[str(self.root/backend.RUNTIME)] else real_popen(command,*args,**kwargs)
+        with patch.object(backend.subprocess,"Popen",side_effect=intercept) as launch:
+            self.assertEqual(self.service.launch()["pid"],123)
+            self.assertEqual(launch.call_args.args[0],[str(self.root/backend.RUNTIME)])
+            self.assertEqual(launch.call_args.kwargs["cwd"],self.root)
+            if backend.LINUX:
+                self.assertTrue(launch.call_args.kwargs["start_new_session"])
+                for name in ("stdin", "stdout", "stderr"):
+                    self.assertEqual(launch.call_args.kwargs[name], subprocess.DEVNULL)
+
+    def test_diagnostics_are_explicit_and_runs_are_separate(self):
+        self.prepare()
+        calls = []
+        real_popen = backend.subprocess.Popen
+        def launch(command, *args, **kwargs):
+            if command != [str(self.root / backend.RUNTIME)]:
+                return real_popen(command, *args, **kwargs)
+            calls.append(kwargs)
+            if kwargs["stdout"] != subprocess.DEVNULL:
+                kwargs["stdout"].write(b"fixture diagnostic output\n")
+            return type("Child", (), {"pid": 123})()
+        inherited = {"C2_DIAGNOSTICS": "1", "C2_INPUT_TRACE": "1", "XEX_TRACE_AUDIO_GRAPH": "1",
+                     "XEX_CAPTURE_DIR": "elsewhere", "XEX_PERF": "1", "KEEP_FOR_GAME": "yes"}
+        with patch.dict(os.environ, inherited), patch.object(backend.subprocess, "Popen", side_effect=launch):
+            self.service.launch()
+            normal = calls[-1]
+            for key in inherited:
+                if key != "KEEP_FOR_GAME": self.assertNotIn(key, normal["env"])
+            self.assertEqual(normal["env"]["KEEP_FOR_GAME"], "yes")
+            self.assertEqual(normal["stdout"], subprocess.DEVNULL)
+            self.assertEqual(normal["stderr"], subprocess.DEVNULL)
+            self.assertFalse((self.service.state / "diagnostics").exists())
+            for _ in range(2): self.service.launch(diagnostics=True)
+        folders = []
+        for call in calls[1:]:
+            self.assertEqual(call["env"]["C2_DIAGNOSTICS"], "1")
+            self.assertNotIn("C2_INPUT_TRACE", call["env"])
+            run = Path(call["env"]["XEX_CAPTURE_DIR"])
+            self.assertEqual(run.parent, self.service.state / "diagnostics")
+            self.assertEqual((run / "runtime.log").read_bytes(), b"fixture diagnostic output\n")
+            self.assertIs(call["stdout"], call["stderr"])
+            self.assertTrue(call["stdout"].closed)
+            folders.append(run)
+        self.assertNotEqual(*folders)
+
+    def test_diagnostics_flag_cannot_modify_setup(self):
+        for action in ("status", "check", "prepare", "cancel"):
+            with patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit) as failure:
+                backend.main([action, "--root", str(self.root), "--diagnostics"])
+            self.assertEqual(failure.exception.code, 2)
+
+    def test_real_helper_json_progress_and_raw_log(self):
+        log=self.root/"raw.log"
+        backend.Backend.run_helper(self.service,[sys.executable,"-c","print('{\"type\":\"progress\",\"stage\":\"compile\",\"done\":1,\"total\":2}');print('raw compiler diagnostic')"],"compiling",log)
+        self.assertIn(b"raw compiler diagnostic",log.read_bytes())
+        self.assertTrue(any(e.get("progress")==.5 for e in self.events))
+
+    def test_cancellation_remains_live_after_helper_closes_output(self):
+        (self.root/".launcher").mkdir(exist_ok=True);token=self.root/".launcher/cancel-eof";self.service.cancel_file=token
+        timer=threading.Timer(.3,lambda:token.write_text("cancel"));timer.start()
+        started=time.monotonic()
+        try:
+            with self.assertRaises(backend.Cancelled):
+                backend.Backend.run_helper(self.service,[sys.executable,"-c","import os,time;os.close(1);os.close(2);time.sleep(10)"],"compiling",self.root/"eof.log")
+        finally:timer.join()
+        self.assertLess(time.monotonic()-started,5)
+
+    def test_cancel_kills_only_owned_helper_tree(self):
+        marker=self.root/"unexpected-child-output"
+        script=self.root/"helper.py"
+        script.write_text("import subprocess,sys,time\nsubprocess.Popen([sys.executable,'-c',"+repr("import time;from pathlib import Path;time.sleep(1);Path("+repr(str(marker))+").write_text('bad')")+"])\nprint('child started',flush=True)\ntime.sleep(10)\n")
+        (self.root/".launcher").mkdir(exist_ok=True);token=self.root/".launcher/cancel-tree";self.service.cancel_file=token
+        timer=threading.Timer(.3,lambda:token.write_text("cancel"));timer.start()
+        try:
+            with self.assertRaises(backend.Cancelled):
+                backend.Backend.run_helper(self.service,[sys.executable,str(script)],"compiling",self.root/"tree.log")
+        finally:timer.join()
+        time.sleep(1.1);self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux boundary")
+    def test_linux_requires_real_native_components_before_import(self):
+        runtime = self.root / backend.RUNTIME
+        for invalid in (b"MZ" + b"\0" * 100, b"#!/bin/sh\nexit 0\n"):
+            runtime.write_bytes(invalid)
+            result = self.service.install_state()
+            self.assertFalse(result["ready"])
+            self.assertIn("ELF64", result["message"])
+            with self.assertRaisesRegex(backend.SetupError, "ELF64"):
+                self.prepare()
+            self.assertFalse((self.root / "assets").exists())
+        runtime.unlink()
+        self.assertIn("Native Linux component is missing", self.service.install_state()["message"])
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux boundary")
+    def test_linux_elf_permissions_architecture_and_load_bounds(self):
+        path = self.root / backend.RUNTIME
+        original = path.read_bytes()
+        backend.native_binary(path)
+        path.chmod(0o644)
+        with self.assertRaisesRegex(backend.SetupError, "not executable"):
+            backend.native_binary(path)
+        backend.native_binary(path, shared=True)  # Shared objects need readable bytes, not the executable bit.
+        path.chmod(0o755)
+        for position, value, pattern in ((18, 183, "x86-64"), (16, 1, "x86-64")):
+            damaged = bytearray(original); struct.pack_into("<H", damaged, position, value)
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(backend.SetupError, pattern): backend.native_binary(path)
+        damaged = bytearray(original)
+        offset = struct.unpack_from("<Q", damaged, 32)[0]
+        count = struct.unpack_from("<H", damaged, 56)[0]
+        for index in range(count):
+            at = offset + index * 56
+            if struct.unpack_from("<I", damaged, at)[0] == 1:
+                struct.pack_into("<Q", damaged, at + 8, len(damaged))
+                break
+        path.write_bytes(damaged)
+        with self.assertRaisesRegex(backend.SetupError, "load segment"): backend.native_binary(path)
+        path.write_bytes(original[:70])
+        with self.assertRaisesRegex(backend.SetupError, "x86-64"): backend.native_binary(path)
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux process identity")
+    def test_linux_running_game_matches_inode_and_replaced_path_only(self):
+        executable = self.root / backend.RUNTIME
+        shutil.copyfile("/usr/bin/sleep", executable)
+        executable.chmod(0o755)
+        other = self.folder / backend.RUNTIME
+        shutil.copy2(executable, other)
+        process = subprocess.Popen([str(executable), "30"], start_new_session=True)
+        try:
+            self.assertTrue(REAL_GAME_RUNNING(executable))
+            self.assertFalse(REAL_GAME_RUNNING(other))
+            alias = self.folder / "hardlink"
+            os.link(executable, alias)
+            self.assertTrue(REAL_GAME_RUNNING(alias))
+            replacement = self.root / "replacement"
+            shutil.copy2("/usr/bin/true", replacement)
+            os.replace(replacement, executable)
+            self.assertTrue(REAL_GAME_RUNNING(executable))
+        finally:
+            process.terminate(); process.wait(timeout=5)
+        self.assertFalse(REAL_GAME_RUNNING(executable))
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux file locks")
+    def test_linux_source_lock_and_symlink_refusal(self):
+        import fcntl
+        with self.iso.open("rb") as locked:
+            fcntl.flock(locked.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                with backend.source_file(self.iso): self.fail("locked source was opened")
+        linked = self.external / "linked.iso"; linked.symlink_to(self.iso)
+        with self.assertRaisesRegex(backend.SetupError, "linked|redirected"):
+            with backend.source_file(linked): self.fail("linked source was opened")
+        with backend.source_file(self.iso) as opened:
+            self.assertEqual(opened.read(), self.iso.read_bytes())
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_private_cxx_runtime_cannot_mask_host_driver_dependencies(self):
+        self.prepare()
+        path=self.root/"lib/libstdc++.so.6";path.parent.mkdir(exist_ok=True);path.write_bytes(b"old private runtime")
+        state=self.service.install_state()
+        self.assertFalse(state["ready"])
+        self.assertIn("private libstdc++",state["message"])
+        self.assertEqual(path.read_bytes(),b"old private runtime")
+        self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux loader")
+    def test_linux_loader_checks_real_dependencies_without_executing_entrypoint_or_path_tools(self):
+        executable=self.root/backend.RUNTIME
+        shutil.copyfile("/usr/bin/false",executable);executable.chmod(0o755)
+        with patch.dict(os.environ,{"PATH":"","PYTHONHOME":"/private/python","LD_LIBRARY_PATH":"/private/gtk"},clear=True):
+            backend.native_dependencies(self.root,[executable])
+        self.assertNotEqual(subprocess.run([str(executable)]).returncode,0)
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux loader")
+    def test_linux_loader_failure_is_actionable_and_prevents_imports(self):
+        with patch.object(backend.subprocess,"run",return_value=subprocess.CompletedProcess([],1,"","GLIBCXX_3.4.30 not found")):
+            with self.assertRaisesRegex(backend.SetupError,"system C\\+\\+ runtime.*GLIBCXX_3.4.30"):
+                backend.native_dependencies(self.root,[self.root/backend.RUNTIME])
+        with patch.object(backend,"native_dependencies",side_effect=backend.SetupError("system dependency unavailable")), \
+             patch.object(self.service,"inspect_iso") as inspect, patch.object(self.service,"import_source") as importing:
+            with self.assertRaisesRegex(backend.SetupError,"dependency unavailable"):self.prepare()
+            inspect.assert_not_called();importing.assert_not_called()
+        self.assertFalse((self.root/".launcher/active.json").exists())
+        self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux loader")
+    def test_linux_loader_timeout_and_malformed_interpreter_fail_closed(self):
+        executable=self.root/backend.RUNTIME
+        with patch.object(backend.subprocess,"run",side_effect=subprocess.TimeoutExpired("loader",10)):
+            with self.assertRaisesRegex(backend.SetupError,"Could not check Linux dependencies"):
+                backend.native_dependencies(self.root,[executable])
+        raw=bytearray(executable.read_bytes());offset=struct.unpack_from("<Q",raw,32)[0];count=struct.unpack_from("<H",raw,56)[0]
+        for index in range(count):
+            current=offset+56*index
+            if struct.unpack_from("<I",raw,current)[0]==3:
+                start=struct.unpack_from("<Q",raw,current+8)[0]
+                raw[start]=ord('x');break
+        executable.write_bytes(raw)
+        with patch.object(backend.subprocess,"run") as run:
+            with self.assertRaisesRegex(backend.SetupError,"unsupported Linux loader"):
+                backend.native_dependencies(self.root,[executable])
+            run.assert_not_called()
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_filesystem_preflight_precedes_source_reads_and_import(self):
+        with patch.object(backend.disc, "publish_noreplace", side_effect=OSError(errno.EINVAL, "unsupported mount")), \
+             patch.object(self.service, "inspect_iso") as inspect, \
+             patch.object(self.service, "import_source") as importing:
+            with self.assertRaisesRegex(OSError, "unsupported mount"):
+                self.prepare()
+            inspect.assert_not_called(); importing.assert_not_called()
+        self.assertFalse(list((self.root / "assets").glob(".publish-check-*")))
+        self.assertFalse((self.root / ".launcher/active.json").exists())
+        self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_filesystem_probe_does_not_remove_raced_destination(self):
+        destinations = []
+        def collide(source, target):
+            target.write_bytes(b"unrelated concurrent file")
+            destinations.append(target)
+            raise FileExistsError("destination already exists")
+        with patch.object(backend.disc, "publish_noreplace", side_effect=collide):
+            with self.assertRaises(FileExistsError):
+                self.service.check_publication()
+        self.assertEqual(destinations[0].read_bytes(), b"unrelated concurrent file")
+        self.assertEqual(list((self.root / "assets").glob(".publish-check-*")), destinations)
+        self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_publish_without_hardlinks_preserves_collisions_and_failures(self):
+        source, target = self.folder / "temporary", self.folder / "published"
+        source.write_bytes(b"owned complete temporary")
+        with patch.object(os, "link", side_effect=AssertionError("hard links are not portable")):
+            backend.disc.publish_noreplace(source, target)
+        self.assertFalse(source.exists())
+        self.assertEqual(target.read_bytes(), b"owned complete temporary")
+        source.write_bytes(b"replacement forbidden")
+        with self.assertRaises(FileExistsError):
+            backend.disc.publish_noreplace(source, target)
+        self.assertEqual(source.read_bytes(), b"replacement forbidden")
+        self.assertEqual(target.read_bytes(), b"owned complete temporary")
+        link = self.folder / "existing-link"; link.symlink_to(target)
+        with self.assertRaises(FileExistsError):
+            backend.disc.publish_noreplace(source, link)
+        self.assertTrue(link.is_symlink())
+        with patch.object(backend.disc.ctypes, "CDLL", return_value=object()):
+            with self.assertRaisesRegex(OSError, "no-replace rename is unavailable"):
+                backend.disc.publish_noreplace(source, self.folder / "unsupported")
+        self.assertTrue(source.exists())
+        self.assertFalse((self.folder / "unsupported").exists())
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_native_environment_excludes_launcher_libraries(self):
+        with patch.dict(os.environ, {"PYTHONHOME": "/private/python", "PYTHONPATH": "/private/gi",
+                                     "GI_TYPELIB_PATH": "/private/typelib", "LD_LIBRARY_PATH": "/private/gtk",
+                                     "C2_ORIGINAL_LD_LIBRARY_PATH": "/user/libs", "XEX_TRACE_AUDIO_GRAPH": "1",
+                                     "DISPLAY": ":0"}, clear=True):
+            env = backend.child_environment(self.root)
+            self.assertEqual(env["LD_LIBRARY_PATH"], str(self.root / "lib") + ":/user/libs")
+            self.assertEqual(env["DISPLAY"], ":0")
+            for key in ("PYTHONHOME", "PYTHONPATH", "GI_TYPELIB_PATH", "XEX_TRACE_AUDIO_GRAPH",
+                        "C2_ORIGINAL_LD_LIBRARY_PATH"):
+                self.assertNotIn(key, env)
+            backend.Backend.run_helper(self.service, ["/usr/bin/env"], "compiling", self.root / "environment.log")
+            actual = (self.root / "environment.log").read_text()
+            self.assertIn("LD_LIBRARY_PATH=" + str(self.root / "lib") + ":/user/libs", actual)
+            self.assertNotIn("/private/", actual)
+        with patch.dict(os.environ, {"LD_LIBRARY_PATH": "/private/gtk"}, clear=True):
+            self.assertEqual(backend.child_environment(self.root)["LD_LIBRARY_PATH"], str(self.root / "lib"))
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux subprocesses")
+    def test_linux_real_shell_and_elf_helpers_and_failed_exit(self):
+        log = self.root / "native.log"
+        backend.Backend.run_helper(self.service, ["/bin/sh", "-c", "printf 'native shell output\\n'"], "compiling", log)
+        self.assertIn(b"native shell output", log.read_bytes())
+        backend.Backend.run_helper(self.service, [self.root / backend.RUNTIME], "compiling", log)
+        with self.assertRaisesRegex(backend.SetupError, "Compiling failed"):
+            backend.Backend.run_helper(self.service, ["/bin/sh", "-c", "exit 7"], "compiling", log)
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux process group cancellation")
+    def test_linux_cancel_kills_descendant_after_parent_exit_and_preserves_other_group(self):
+        marker = self.root / "descendant-output"
+        child = "import signal,time;from pathlib import Path;signal.signal(signal.SIGTERM,signal.SIG_IGN);time.sleep(1);Path(" + repr(str(marker)) + ").write_text('bad')"
+        parent = "import subprocess,sys;subprocess.Popen([sys.executable,'-c'," + repr(child) + "]);print('parent exited',flush=True)"
+        unrelated = subprocess.Popen(["/usr/bin/sleep", "30"], start_new_session=True)
+        (self.root / ".launcher").mkdir(exist_ok=True)
+        token = self.root / ".launcher/cancel-group"; self.service.cancel_file = token
+        timer = threading.Timer(.3, lambda: token.write_text("cancel")); timer.start()
+        try:
+            with self.assertRaises(backend.Cancelled):
+                backend.Backend.run_helper(self.service, [sys.executable, "-c", parent], "compiling", self.root / "group.log")
+            time.sleep(1.1)
+            self.assertFalse(marker.exists())
+            self.assertIsNone(unrelated.poll())
+        finally:
+            timer.join(); unrelated.terminate(); unrelated.wait(timeout=5)
+
+    @unittest.skipUnless(backend.LINUX, "Native Linux manifest isolation")
+    def test_linux_rejects_windows_prepared_manifest_and_bad_shared_object(self):
+        self.prepare()
+        code = self.root / backend.GAME_CODE
+        code.write_bytes(b"MZ" + b"\0" * 100)
+        active = self.active(); manifest_path = self.root / active["game"] / ".setup-manifest.json"
+        manifest = backend.read_json(manifest_path)
+        for item in manifest["prepared"]:
+            if item["path"] == backend.GAME_CODE:
+                item.update(size=code.stat().st_size, sha256=backend.file_hash(code))
+        backend.atomic_json(manifest_path, manifest)
+        active["manifest_sha256"] = backend.file_hash(manifest_path)
+        backend.atomic_json(self.root / ".launcher/active.json", active)
+        self.assertIn("ELF64", self.service.install_state()["message"])
+        for item in manifest["prepared"]:
+            if item["path"] == backend.GAME_CODE: item["path"] = "Condemned2.dll"
+            if item["path"] == backend.RUNTIME: item["path"] = "Condemned2.exe"
+        backend.atomic_json(manifest_path, manifest)
+        active["manifest_sha256"] = backend.file_hash(manifest_path)
+        backend.atomic_json(self.root / ".launcher/active.json", active)
+        self.assertFalse(self.service.install_state()["ready"])
+
+
+if __name__=="__main__":unittest.main(verbosity=2)

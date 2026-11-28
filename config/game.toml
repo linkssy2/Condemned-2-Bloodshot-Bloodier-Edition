@@ -1,0 +1,37 @@
+includes = ["xdk6534.toml", "native_input.toml", "native_menu.toml", "native_graphics.toml", "native_prompts.toml", "native_quit.toml", "native_cinematics.toml", "native_video_frames.toml", "native_camera.toml", "native_melee_trace.toml", "native_wall_melee.toml", "native_autoaim.toml", "native_antenna.toml", "native_tool_wheel.toml", "native_corpse_grab.toml", "native_thrown_weapon.toml", "native_dropped_weapon.toml", "native_gate.toml", "native_saves.toml", "native_emitter_sound.toml", "native_combat_music.toml"]
+
+# Recompiler input for default.xex, written by xex_symbols
+
+[xex]
+path = "assets/default.xex"
+title = 0x534507EF
+entry = 0x821792C0
+out = "generated/game"
+partitions = 64
+library = "Condemned2.dll"  # <exe>.dll, which the executable delay loads
+
+# extra entry points
+[functions]
+
+# Diagnostic build only: XDK 6534 bindings are unresolved; zero preserves the SDK trap behavior.
+[symbols]
+# Unbound optional query/shader wrappers retain explicit missing-symbol traps.
+D3DDevice_CreateVertexShader = 0
+D3DDevice_CreatePixelShader = 0
+D3DQuery_Issue = 0
+D3DQuery_GetData = 0
+
+[data]
+
+# TU 0x201 vertical-blank queue: skip only the physical display-register write.
+[[hook]]
+at = 0x8265EB4C
+call = "HostDisplaysQueuedFrame"
+on_true = 0x8265EB58
+regs = []
+
+[[hook]]
+at = 0x8266AABC
+call = "EnableCpuFences"
+regs = ["r31"]
+

@@ -1,0 +1,105 @@
+# Evidence-only original-disc graphics map; not a complete launch configuration.
+# All addresses recovered from evidence/disc-image.bin and generated/disc comments.
+# Keep title-specific engine/interrupt/default-register hooks out of generic old-XDK HLE.
+[xex]
+path = "assets/base/default.xex"
+title = 0x534507EF
+entry = 0x821791F8
+xdk = 6534
+out = "generated/disc"
+library = "Condemned2.dll"
+
+[symbols]
+D3D_MakeSpace = 0x82666150
+D3D_SubmitIndirect = 0x82665588
+D3DDevice_Swap = 0x8265F2B0
+D3DDevice_DrawVertices = 0x826668E8
+D3DDevice_DrawIndexedVertices = 0x82666CD0
+D3DDevice_ClearF = 0x826609B8
+D3DDevice_Resolve = 0x82663E78
+D3DDevice_BeginTiling = 0x82660EE0
+D3DDevice_EndTiling = 0x82661378
+D3DDevice_SetPredication = 0x82660D70
+D3DDevice_SetViewport = 0x8265C3A0
+# Exact original routines retained for project hooks, never generic D3D_* aliases.
+Condemned2_D3DInitializeEngines = 0x8266AB08
+Condemned2_D3DInterruptHandler = 0x826650C8
+Condemned2_D3DVblankWorker = 0x8265EB70
+Condemned2_D3DSetDefaultRegisters = 0x82660BA0
+
+[layout]
+# Draw flush binds these buffers to GPU register numbers; evidence/xdk-draw-candidates.txt.
+Device_FetchConstants = 0x480
+Device_VsConstants = 0x780
+Device_BoolConstants = 0x2780
+# PROVISIONAL: 32 loop words fit the exact gap between the eight bool words
+# at 0x2780 and six clip planes at 0x2820. No linked loop setter/flush found.
+# This hypothesis may be tried live; it is not independently verified yet.
+Device_LoopConstants = 0x27A0
+Device_ConstantsDirty = 0
+Device_Reg2000 = 0x2880
+# 8265BB70 stores scissor coordinates at 0x28C4/0x28C8; 82659558 emits those
+# same arguments to GPU registers 0x2081/0x2082, with 0 for 0x2080.
+Device_Reg2080 = 0x28C0
+Device_Reg2100 = 0x28CC
+Device_Reg2180 = 0x2920
+Device_Reg2200 = 0x2934
+Device_Reg2280 = 0x2964
+Device_Reg2300 = 0x29B8
+Device_Reg2380 = 0x2A50
+# 826659E0..82665A08: CPU writes current fence and ring pointer when bit2 and dev+21532==0.
+Device_Writeback = 0x2A90
+Device_Fence = 0x2A9C
+Device_GpuFlags = 0x2ABD
+Device_GpuFlagCpuFences = 2
+# Normal MakeSpace -> 82665FC8 -> 82665930 advances the next fence by two.
+Device_KickFences = 1
+# Evidence/xdk-setters-tiling.txt, xdk-state-probe.txt, xdk-fences-declaration.txt.
+Device_VertexDeclaration = 0x2E2C
+Device_IndexBuffer = 0x3094
+Device_RenderTargets = 0x3098
+Device_DepthStencil = 0x30A8
+Device_StreamStrides = 0x30F0
+Device_PixelShader = 0x3194
+Device_VertexShader = 0x3198
+# 826683C8 uses six float4 planes starting at 10272.
+Device_ClipPlanes = 0x2820
+Device_RingWrite = 0x30
+Device_RingSegmentEnd = 0x34
+Device_RingLimit = 0x38
+Device_RingBase = 0x3A38
+Device_RingEnd = 0x3A3C
+Device_RingSegment = 0x3A40
+Device_RingSegmentStart = 0x3A50
+Device_TilingFlags = 0x2ABC
+Device_TilingOn = 0x20
+Device_TileCount = 0x31CC
+Device_TileRects = 0x31D0
+Device_TileRectsAligned = 0x32C0
+Device_TileRectsAlignedStride = 8
+Device_TilingTargets = 0x31B4
+Device_TilingExtent = 0x337C
+Texture_FetchConstant = 0x1C
+PixelShader_Literals = 0x28
+PixelShader_LiteralBase = 0x18
+VertexShader_Literals = 0x368
+VertexShader_LiteralBase = 0x20
+PixelShader_Container = 0x28
+PixelShader_Code = 0x18
+VertexShader_Container = 0x368
+VertexShader_Code = 0x20
+VertexDeclaration_Count = 0x18
+VertexDeclaration_Elements = 0x34
+IndexBuffer_Format = 0
+IndexBuffer_Address = 0x18
+# 82666FC0 rotates format left1 and masks top2 bits into GPU endian field.
+IndexBuffer_Endian = 29
+Shader_Info = 0x18
+ShaderInfo_Code = 0
+ShaderInfo_CodeSize = 4
+ShaderInfo_ProgramControl = 8
+ShaderInfo_ContextMisc = 12
+ShaderInfo_Interpolators = 20
+# Still unverified here: Shader_Magic, Query_Type,
+# PixelInfo_Inputs, VertexInfo_Skip/ElementCount/OutputCount/Elements.
+# Device_Vblank is intentionally absent: 6534 uses a queue incompatible with the old HLE.

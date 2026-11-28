@@ -1,0 +1,81 @@
+"""Offline release selection, network failure, and endpoint validation checks."""
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+import urllib.error
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "launcher"))
+import release_updates as updates
+
+
+def release(tag, **extra):
+    return dict(tag_name=tag, draft=False, published_at="2026-11-28T00:00:00Z", **extra)
+
+
+class Response(io.BytesIO):
+    def __init__(self, data, url=updates.API_URL):
+        super().__init__(data)
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
+
+class UpdateTests(unittest.TestCase):
+    def test_numeric_versions_and_optional_patch(self):
+        self.assertEqual(updates.version_key("v0.1"), updates.version_key("0.1.0"))
+        self.assertGreater(updates.version_key("0.10"), updates.version_key("0.9.99"))
+        for tag in (None, True, 1, "", "0.01", "0.1/dev", "0.2#evil", "v9999999.0", "0.2-beta", "0.2.3.4"):
+            self.assertIsNone(updates.version_key(tag), tag)
+
+    def test_published_prerelease_and_highest_number(self):
+        row = updates.select_release([release("v0.2", prerelease=True), release("v0.10"), release("v0.9")])
+        self.assertTrue(row["available"])
+        self.assertEqual(row["latest"], "0.10")
+        self.assertEqual(row["url"], updates.RELEASES_URL + "/tag/v0.10")
+
+    def test_drafts_unpublished_and_invalid_tags_do_not_count(self):
+        rows = [dict(release("v9.0"), draft=True), dict(release("v8.0"), published_at=None), release("nightly")]
+        row = updates.select_release(rows)
+        self.assertTrue(row["ok"])
+        self.assertFalse(row["available"])
+        self.assertIn("no published release", row["message"])
+
+    def test_current_and_older_release(self):
+        for tag in ("0.0", "v0.1", "0.1.0"):
+            self.assertFalse(updates.select_release([release(tag)])["available"])
+
+    def test_request_and_success(self):
+        def open_url(request, timeout):
+            self.assertEqual(request.full_url, updates.API_URL)
+            self.assertEqual(timeout, 8)
+            self.assertNotIn("Authorization", request.headers)
+            return Response(json.dumps([release("v0.2")]).encode())
+        self.assertTrue(updates.check_updates(open_url)["available"])
+
+    def test_bad_response_is_retryable(self):
+        for data in (b"not json", b"{}", b"[42]", b"[null]", b"x" * (updates.LIMIT + 1)):
+            result = updates.check_updates(lambda *_args, **_kwargs: Response(data))
+            self.assertFalse(result["ok"])
+            self.assertFalse(result["available"])
+
+    def test_redirect_cannot_change_source(self):
+        result = updates.check_updates(lambda *_args, **_kwargs: Response(b"[]", "https://example.com/"))
+        self.assertFalse(result["ok"])
+
+    def test_network_and_rate_limit_are_nonfatal(self):
+        for error in (TimeoutError(), urllib.error.URLError("offline"),
+                      urllib.error.HTTPError(updates.API_URL, 403, "limited", {}, None),
+                      urllib.error.HTTPError(updates.API_URL, 404, "missing", {}, None)):
+            def fail(*_args, **_kwargs):
+                raise error
+            result = updates.check_updates(fail)
+            self.assertFalse(result["ok"])
+            self.assertFalse(result["available"])
+            self.assertEqual(result["version"], "0.1")
+
+
+if __name__ == "__main__":
+    unittest.main()

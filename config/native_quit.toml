@@ -1,0 +1,3 @@
+# Exact TU key event5 wrapper. Live main-menu input proved keycode=r4.
+[symbols]
+GFx_KeyDown = 0x8221A630

@@ -1,0 +1,203 @@
+// Exercise the production settings writer in an isolated workspace directory.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include "core/posix_file.h"
+#endif
+#include <toml++/toml.hpp>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include "app/app.h"
+#include "../src/common/view_settings.cpp"
+
+namespace {
+std::filesystem::path test_root;
+bool fail_replace = false, fail_callback = false;
+bool motion_blur = true;
+bool film_grain = true;
+int checks = 0, loads = 0;
+void Check(bool ok, const char* label) {
+    ++checks;
+    if (!ok) { std::fprintf(stderr, "FAIL: %s\n", label); std::exit(1); }
+}
+#ifdef _WIN32
+BOOL TestMove(const wchar_t* from, const wchar_t* to, DWORD flags) {
+    if (fail_replace) { SetLastError(ERROR_ACCESS_DENIED); return FALSE; }
+    return MoveFileExW(from, to, flags);
+}
+#else
+int TestRename(const char* from, const char* to) {
+    if (fail_replace) { errno = EACCES; return -1; }
+    return ::rename(from, to);
+}
+#endif
+void TitleSave(void* value) {
+    if (fail_callback) throw std::runtime_error("title settings callback failed");
+    auto& table = *static_cast<toml::table*>(value);
+    table.insert_or_assign("mouse_sensitivity", 0.003);
+    table.insert_or_assign("input_bindings", toml::table{{"move_forward", toml::array{87, 0}}});
+    condemned2::SaveViewSettings(value);
+}
+void TitleLoad(const void* value) { ++loads; condemned2::LoadViewSettings(value); }
+std::string Read(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+void Write(const std::filesystem::path& file, const std::string& contents) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc); out << contents; out.close();
+    Check(bool(out), "fixture written");
+}
+}
+namespace app {
+const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}}, .load = TitleLoad, .save = TitleSave};
+std::filesystem::path ExeDir() { return test_root; }
+void* Window() { return nullptr; }
+#ifndef _WIN32
+Mode HostDesktop() { return {1280, 720}; }
+#endif
+std::recursive_mutex& UiLock() { static std::recursive_mutex lock; return lock; }
+}
+namespace audio { void SetOutputMode(uint32_t) {} }
+#ifdef _WIN32
+#define MoveFileExW TestMove
+#else
+#define rename TestRename
+#endif
+#include "../sdk/runtime/app/settings.cpp"
+#ifndef _WIN32
+#undef rename
+#endif
+namespace logx { void Write(Level, const char*, ...) {} }
+
+int main() {
+#ifdef _WIN32
+    test_root = std::filesystem::absolute("evidence") / ("settings-save-test-" + std::to_string(GetCurrentProcessId()));
+    Check(!std::filesystem::exists(test_root), "test directory is fresh");
+    std::filesystem::create_directories(test_root);
+    const auto file = test_root / "settings.toml";
+    const auto temporary = std::filesystem::path(file.wstring() + L".tmp." + std::to_wstring(GetCurrentProcessId()));
+#else
+    char pattern[] = "/tmp/c2-settings-XXXXXX";
+    const char* created = ::mkdtemp(pattern);
+    Check(created != nullptr, "isolated test directory created");
+    test_root = std::filesystem::path(created) / "portable settings \xC3\xA9";
+    std::filesystem::create_directory(test_root);
+    const auto file = test_root / "settings.toml";
+    const auto temporary = std::filesystem::path(file.string() + ".tmp." + std::to_string(getpid()));
+#endif
+    std::string error = "previous error";
+    app::Get().width = 1280; app::Get().height = 720; app::Get().render_percent = 75;
+    Check(app::Save(&error) && error.empty(), "new settings saved and error cleared");
+    auto parsed = toml::parse_file(file.string());
+    Check(parsed["width"].value<uint32_t>() == 1280 && parsed["render_percent"].value<uint32_t>() == 75, "runtime graphics serialized");
+    Check(parsed["mouse_sensitivity"].value<double>() == 0.003 && parsed["input_bindings"]["move_forward"].is_array(), "title controls serialized");
+    Check(!std::filesystem::exists(temporary), "success leaves no temporary file");
+    Check(parsed["motion_blur"].value<bool>() == true, "title option defaults to saved motion blur on");
+    Check(parsed["film_grain"].value<bool>() == true, "film grain defaults to saved on");
+    motion_blur = film_grain = false;
+    Check(app::Save(&error) && toml::parse_file(file.string())["motion_blur"].value<bool>() == false,
+          "motion blur off persisted by production option serializer");
+    Check(toml::parse_file(file.string())["film_grain"].value<bool>() == false,"film grain off persisted");
+    motion_blur = film_grain = true; app::Load();
+    Check(!motion_blur, "motion blur off restored through production Load");
+    Check(!film_grain,"film grain off restored through production Load");
+    motion_blur = film_grain = true;
+    Check(app::Save(&error), "motion blur on saved after off");
+    motion_blur = film_grain = false; app::Load();
+    Check(motion_blur, "motion blur on round trips through production Load");
+    Check(film_grain,"film grain on round trips through production Load");
+    const condemned2::ViewPreferences custom_view{135, 110, false, 125, 0xDA1234, true, false, 125};
+    Check(condemned2::SetViewPreferences(custom_view) && app::Save(&error), "custom view settings saved with production writer");
+    condemned2::SetViewPreferences({}); app::Load();
+    Check(condemned2::GetViewPreferences() == custom_view, "camera, HUD, reticle and cinematics round trip through production Load");
+    for (const char* invalid : {"world_fov_percent = -1", "weapon_fov_percent = 151", "reticle_percent = 201",
+                              "reticle_color = 16777217", "show_hud = 'false'", "movie_fill = 1", "cutscene_borders = []",
+                              "movie_zoom_percent = 99", "movie_zoom_percent = 151"}) {
+        auto invalid_view = toml::parse(std::string("[view]\n") + invalid);
+        condemned2::LoadViewSettings(&invalid_view);
+        Check(condemned2::GetViewPreferences() == custom_view, "malformed or unsupported view values preserve valid live settings");
+    }
+    auto wrong_view = toml::parse("view = 'invalid'"); condemned2::LoadViewSettings(&wrong_view);
+    Check(condemned2::GetViewPreferences() == custom_view,"invalid view section type is rejected");
+    Write(file, "unknown_root = 'preserve'\n[input_bindings]\nfuture_action = [123, 0]\nmove_forward = [88, 0]\n[future_table]\nvalue = 42\n[view]\nfuture_option = 23\n");
+    Check(app::Save(&error), "existing file atomically replaced");
+    parsed = toml::parse_file(file.string());
+    Check(parsed["unknown_root"].value<std::string>() == "preserve" && parsed["future_table"]["value"].value<int>() == 42, "unknown root and table preserved");
+    Check(parsed["view"]["future_option"].value<int>() == 23 && parsed["view"]["world_fov_percent"].value<uint32_t>() == 135,
+          "unknown view fields survive atomic replacement alongside current preferences");
+    Check(parsed["input_bindings"]["future_action"].is_array() && parsed["input_bindings"]["move_forward"].as_array()->get(0)->value<int>() == 87,
+          "nested unknown binding preserved while known binding updates");
+    app::Get().width = 1; app::Load();
+    Check(app::Get().width == 1280 && loads == 4, "saved settings reload with title callback");
+    std::string original = Read(file);
+    fail_replace = true; app::Get().width = 1920; motion_blur = film_grain = false;
+    Check(!app::Save(&error) && error.find(file.string()) != std::string::npos &&
+#ifdef _WIN32
+          error.find("atomic replacement") != std::string::npos,
+#else
+          error.find("Permission denied") != std::string::npos,
+#endif
+          "replacement failure reports path and cause");
+    Check(Read(file) == original && !std::filesystem::exists(temporary), "replacement failure preserves old file and cleans temporary");
+    Check(toml::parse_file(file.string())["motion_blur"].value<bool>() == true, "failed save preserves previous motion blur option");
+    Check(toml::parse_file(file.string())["film_grain"].value<bool>() == true,"failed save preserves previous film grain option");
+    fail_replace = false;
+    app::Get().aspect_mode = app::AspectMode::Widescreen;
+    app::Get().audio_output = audio::kOutputSurround71;
+    Check(app::Save(&error), "PC aspect and surround settings saved");
+    app::Get().aspect_mode = app::AspectMode::Standard;
+    app::Get().audio_output = audio::kOutputAuto; app::Load();
+    Check(app::Get().aspect_mode == app::AspectMode::Widescreen && app::Get().audio_output == audio::kOutputSurround71,
+          "aspect and 7.1 round trip through production settings");
+    Check(app::Widescreen(), "16:9 selection reports widescreen");
+    app::Get().aspect_mode = app::AspectMode::Standard;
+    Check(app::Widescreen(), "live presentation retains the guest boot aspect until restart");
+    Check(!app::IsWidescreen(app::AspectMode::Standard, {1920, 1080}), "4:3 selection overrides a wide display at boot");
+    app::Get().aspect_mode = app::AspectMode::Auto; app::Get().width = 1280; app::Get().height = 720;
+    Check(app::IsWidescreen(app::AspectMode::Auto, {1280, 720}), "automatic 16:9 detection");
+    app::Get().width = 640; app::Get().height = 480;
+    Check(!app::IsWidescreen(app::AspectMode::Auto, {640, 480}), "automatic 4:3 detection");
+    for (const auto mode : {app::AspectMode::Display, app::AspectMode::Ultrawide, app::AspectMode::Superwide}) {
+        app::Get().aspect_mode = mode;
+        Check(app::Save(&error), "experimental aspect setting saves");
+        app::Get().aspect_mode = app::AspectMode::Widescreen; app::Load();
+        Check(app::Get().aspect_mode == mode, "experimental aspect setting survives restart");
+        Check(app::IsWidescreen(mode, {640, 480}), "expanded host view retains the guest's widescreen mode");
+    }
+    Check(std::abs(app::PresentationAspect() - 32.f/9.f) < .0001f, "32:9 presentation is independent of the cached guest mode");
+    app::Get().aspect_mode = app::AspectMode::Ultrawide;
+    Check(std::abs(app::PresentationAspect() - 21.f/9.f) < .0001f, "21:9 presentation ratio");
+    app::Get().aspect_mode = app::AspectMode::Display; app::Get().width = 3440; app::Get().height = 1440;
+    Check(std::abs(app::PresentationAspect() - 3440.f/1440.f) < .0001f, "match-display preserves exact panel ratio");
+    app::Get().width = 640; app::Get().height = 480;
+    Check(std::abs(app::PresentationAspect() - 16.f/9.f) < .0001f, "match-display keeps original geometry on narrower output");
+    original = Read(file);
+    std::filesystem::create_directory(temporary);
+    Check(!app::Save(&error) && !error.empty(), "write failure observable");
+    Check(Read(file) == original, "write failure preserves old file");
+#ifndef _WIN32
+    Check(std::filesystem::is_directory(temporary), "conflicting temporary owned by another operation is preserved");
+    std::filesystem::remove(temporary);
+    std::filesystem::create_symlink(file, temporary);
+    Check(!app::Save(&error) && Read(file) == original && std::filesystem::is_symlink(temporary),
+          "temporary symlink rejected without modifying target or link");
+    std::filesystem::remove(temporary);
+#endif
+    fail_callback = true;
+    Check(!app::Save(&error) && error.find("callback failed") != std::string::npos, "title callback failure observable");
+    Check(Read(file) == original, "callback failure preserves old file");
+    fail_callback = false;
+    Write(file, "invalid = [\n"); original = Read(file);
+    Check(!app::Save(&error), "malformed original rejected without overwriting it");
+    Check(Read(file) == original && !std::filesystem::exists(temporary), "malformed original unchanged and no temporary remains");
+    std::filesystem::remove(file); std::filesystem::remove(test_root);
+#ifndef _WIN32
+    std::filesystem::remove(test_root.parent_path());
+#endif
+    std::printf("PASS: %d checked settings assertions; real isolated file I/O and injected replacement failure\n", checks);
+}

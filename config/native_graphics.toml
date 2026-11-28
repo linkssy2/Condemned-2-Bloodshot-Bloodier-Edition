@@ -1,0 +1,17 @@
+# Condemned 2 TU 0x201. Change velocity sampling only; preserve the shared
+# motion/afterimage pass and the sonic controller's native HDR/afterimage values.
+[symbols]
+# Type-5 material scalar upload; only exact k_fFilmGrain is overridden.
+NativeMaterialScalarUpload = 0x821425C0
+
+[[hook]]
+at = 0x8212FA98
+call = "ApplyMotionBlurSetting"
+regs = ["f13"]
+
+# Exact TU MaxFPS-only wait at the end of the completed engine frame.
+[[hook]]
+at = 0x82180760
+call = "UseHostFrameLimiter"
+on_true = 0x821807BC
+regs = ["r1"]

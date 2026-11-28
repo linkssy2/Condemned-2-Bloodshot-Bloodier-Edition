@@ -1,0 +1,11 @@
+# Native server command update, after both timed and queued commands finish.
+[[hook]]
+at = 0x82506708
+call = "TickCombatMusic"
+regs = ["r1", "r31"]
+
+# Pause notification also resets grace when server updates stop during menus.
+[[hook]]
+at = 0x8243AEAC
+call = "PauseCombatMusic"
+regs = ["r30"]

@@ -1,0 +1,3 @@
+# Exact TU 0x201 native GFx movie Display wrapper; all text remains in GFx.
+[symbols]
+GFxMovie_Display = 0x8221AE28

@@ -1,0 +1,7 @@
+# Exact TU0x201: native current-world save/catalog and selected archive loading.
+# Original functions retain storage/profile checks and asynchronous load errors.
+[symbols]
+Save_SelectMostRecent = 0x823549D0
+Save_LoadFailed = 0x8232B198
+Save_LoadMostRecentWorld = 0x823000B8
+Save_LoadInterfaceBundle = 0x82326D08

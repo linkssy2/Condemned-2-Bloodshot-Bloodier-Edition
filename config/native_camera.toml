@@ -1,0 +1,45 @@
+# Own TU0x201 projection/model-render paths; no camera or model state writes.
+[symbols]
+NativeViewportFrame = 0x822D88A8
+NativeFirstPersonBodyPreRender = 0x823A7D00
+NativeFirstPersonWeaponPreRender = 0x823B6ED8
+NativeBeginScene = 0x82123230
+NativeBeginMotionScene = 0x821236D8
+NativeAngleToTangent = 0x8212B1D0
+NativeRenderScene = 0x821234F8
+NativeObjectClip = 0x8213F480
+NativePreviousObjectClip = 0x821456F8
+
+# Before PreRenderPlayerViewport dispatch; current player in r24.
+[[hook]]
+at = 0x822D8B68
+call = "BeginViewProjection"
+regs = ["r24"]
+
+# Completed main scene descriptor at sp+192, used to exclude other draw views.
+[[hook]]
+at = 0x8212DAE8
+call = "ObserveViewScene"
+regs = ["r1"]
+
+# World-to-screen marker projection, before original bounds/visibility checks.
+[[hook]]
+at = 0x82342C30
+call = "ApplyWorldMarkerTangent"
+regs = ["r31", "f1"]
+
+[[hook]]
+at = 0x82342C60
+call = "ApplyWorldMarkerTangent"
+regs = ["r31", "f1"]
+
+# Fresh current/previous object-to-clip matrices, before native shader upload.
+[[hook]]
+at = 0x8213F638
+call = "ApplyViewModelClip"
+regs = ["r1"]
+
+[[hook]]
+at = 0x821457E4
+call = "ApplyPreviousViewModelClip"
+regs = ["r1"]

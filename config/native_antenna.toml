@@ -1,0 +1,13 @@
+# Own TU0x201, evidence/antenna-native-update-tu.txt and antenna-lifecycle-tu.txt.
+[symbols]
+NativeAntennaRelease = 0x823D3E08
+
+[[hook]]
+at = 0x823D4B90
+call = "ResetNativeAntennaMouse"
+regs = ["r26"]
+
+[[hook]]
+at = 0x823D5768
+call = "ApplyNativeAntennaMouse"
+regs = ["r17", "r31", "f30", "f31"]

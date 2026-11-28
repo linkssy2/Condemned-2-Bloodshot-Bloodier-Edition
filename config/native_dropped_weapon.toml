@@ -1,0 +1,35 @@
+# Exact TU0x201 dropped WeaponItem body; native shape, solver and pickup lifetime.
+[[hook]]
+at = 0x824E80A8
+call = "RegisterDroppedWeaponBody"
+regs = ["r1", "r31"]
+
+[[hook]]
+at = 0x824E8810
+call = "ForgetDroppedWeaponBody"
+regs = ["r3"]
+
+# Preserve the ignore flag until the original collision callback has returned.
+[[hook]]
+at = 0x824E773C
+call = "BeginDroppedWeaponContact"
+regs = ["r1", "r8", "r9", "r27", "r29", "r30"]
+
+[[hook]]
+at = 0x824E78C8
+call = "EndDroppedWeaponContact"
+regs = ["r1"]
+
+# Even slow supported motion must use the original physical-pose display path.
+[[hook]]
+at = 0x824E9CC0
+call = "SyncDroppedWeaponPose"
+on_true = 0x824E9CC4
+regs = ["r31"]
+
+# Restart the authored rest timer only while native corpse support is present.
+[[hook]]
+at = 0x824E9E68
+call = "KeepDroppedWeaponSupported"
+on_true = 0x824E9EB8
+regs = ["r1", "r31"]

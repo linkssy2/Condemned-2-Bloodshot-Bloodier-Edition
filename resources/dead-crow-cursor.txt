@@ -1,0 +1,16 @@
+Dead-crow menu cursor
+
+Generated with the built-in image_gen tool for this project, 2026-11-25.
+Source: dead-crow-cursor.png, 1280 x 1280 RGBA with transparent background.
+The original generated image is retained without pixel edits. Windows WIC
+renders it at 48 x 48 when creating the native application cursor; the beak
+hotspot is (3,6). The PNG is an RCDATA resource embedded in Condemned2.exe.
+There is no AppData cache or runtime dependency on an external image path.
+
+Exact generation prompt:
+Use case: stylized-concept
+Asset type: transparent mouse cursor sprite for a dark psychological horror PC game menu, designed to remain legible at 48 by 48 pixels.
+Primary request: a dead crow shaped mouse pointer. One isolated small dead crow lying limp on its side, diagonal silhouette, sharp closed beak pointing toward the upper-left corner as the precise click hotspot, rounded head just below-right of the beak, compact body extending lower-right, one limp wing and three short ragged tail feathers, curled talons conveying a lifeless bird. No gore.
+Style: restrained distressed ink silhouette, charcoal-black fill with a thin continuous pale bone-white outer outline, very sparse muted gray feather accents. Strong simple angular contour. Fits the grim distressed aesthetic of Condemned 2 Bloodshot.
+Composition: bird fills a square canvas with a small transparent margin; beak is the upper-leftmost point, body contained lower-right. Flat readable UI icon, no perspective scene.
+Constraints: genuinely transparent background, one crow only, no text, no letters, no frame, no glow, no ground, no drop shadow, no arrow graphic, no watermark. Crisp closed outline; no wispy semitransparent background effects.

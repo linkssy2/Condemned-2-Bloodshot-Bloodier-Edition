@@ -1,0 +1,7 @@
+# TU 0x201, independently decoded with XEXRecomp's ppc::Decode/Text.
+# evidence/crt-{setjmp,longjmp}-analysis.txt: both Kind::Code (0), no helper bypass.
+# Reference longjmp 0x8281FCEC is an internal conditional branch, not the ABI entry.
+# Symbols also seed functions in XEXRecomp; no extra entries are necessary.
+[symbols]
+Crt_SetJmp = 0x8281FFE0
+Crt_LongJmp = 0x8281FCC0

@@ -1,0 +1,51 @@
+# Exact TU0x201 client unarmed impact. These wrappers retain original traces.
+[[hook]]
+at = 0x823A649C
+call = "CompleteWallMeleeQuery"
+regs = ["r1", "r3", "r30"]
+
+[[hook]]
+at = 0x823A6500
+call = "CompleteWallMeleeSurface"
+regs = ["r1", "r3", "r30"]
+
+[[hook]]
+at = 0x823A6544
+call = "EndWallMeleeImpact"
+regs = ["r1"]
+
+# Native attack episode and animation-key context, before impact dispatch.
+[[hook]]
+at = 0x823ADF40
+call = "BeginWallRecoilAttack"
+regs = ["r1"]
+
+[[hook]]
+at = 0x823AD310
+call = "CaptureWallRecoilAttack"
+on_true = 0x823AD314
+regs = ["r1", "r3"]
+
+# The private early query reuses this native routine but emits an effect only
+# after a verified solid recovery. The ordinary later key keeps native FX.
+[[hook]]
+at = 0x823A6540
+call = "SkipEarlyWallMeleeEffect"
+on_true = 0x823A6544
+regs = ["r1", "r3", "r4", "r30"]
+
+# A validated local solid contact cancels only its still-current Fire episode,
+# then enters the original authored PostFire setter and both channel cleanups.
+[[hook]]
+at = 0x823BA010
+call = "BeginSolidMeleePostFire"
+on_true = 0x823BA0A8
+regs = ["r1", "r16", "r25", "r27", "r28"]
+
+# Fist punches use ConditionalSubAction Main/Post, with Action=None. Consume
+# solid contact at the native stage decision, preserving advance and completion.
+[[hook]]
+at = 0x82377FAC
+call = "BeginSolidConditionalPost"
+on_true = 0x82377FB0
+regs = ["r1", "r31"]

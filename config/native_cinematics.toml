@@ -1,0 +1,26 @@
+# Condemned2 TU0x201. Dedicated draw-only two-quad cinematic letterbox routine.
+[symbols]
+NativeCinematicBorders = 0x82350658
+
+# Completed frontend video quad atsp+112; source96/100,target88/92.
+[[hook]]
+at = 0x8236793C
+call = "ApplyFrontendMovieFill"
+regs = ["r1"]
+
+# Exact2D primitive interface after mode3/texture setup, before the movie quad.
+[[hook]]
+at = 0x8236799C
+call = "DrawFrontendMovieBars"
+regs = ["r1", "r3"]
+
+[[hook]]
+at = 0x82328078
+call = "DrawIngameMovieBars"
+regs = ["r1", "r3"]
+
+# Completed ingame video quad atsp+160; source112/116,target100/96.
+[[hook]]
+at = 0x82327FA0
+call = "ApplyIngameMovieFill"
+regs = ["r1"]

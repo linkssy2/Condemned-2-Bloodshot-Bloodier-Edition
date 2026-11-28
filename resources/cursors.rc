@@ -1,0 +1,3 @@
+#include "cursor_ids.h"
+1 ICON "condemned2.ico"
+C2_CROW_CURSOR RCDATA "dead-crow-cursor.png"

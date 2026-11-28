@@ -1,0 +1,34 @@
+# Condemned 2 TU 0x201. Native ranged-direction assist gate, after manual basis.
+# Enabled is identity; disabled uses the existing MaxPercent==zero branch.
+[[hook]]
+at = 0x823B613C
+call = "ApplyAutoAimSetting"
+regs = ["f26", "f29"]
+
+# Ordinary melee camera focus: private input boolean, before its native BEQ.
+# Target acquisition, attack collision and authored special moves remain native.
+[[hook]]
+at = 0x82340E78
+call = "ApplyMeleeFocusSetting"
+regs = ["r11"]
+
+# Read-result overrides only; native weapon database values are never changed.
+[[hook]]
+at = 0x8230A924
+call = "ApplySoftLockPitchSetting"
+regs = ["f1"]
+
+[[hook]]
+at = 0x8230A960
+call = "ApplySoftLockYawSetting"
+regs = ["f1"]
+
+[[hook]]
+at = 0x8230AB3C
+call = "ApplyCircleStrafeSetting"
+regs = ["f1"]
+
+[[hook]]
+at = 0x823923A0
+call = "ApplyStrafingSoftLockSetting"
+regs = ["f1"]

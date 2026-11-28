@@ -1,0 +1,21 @@
+# Exact TU0x201 Bink frame lifecycle. Diagnostics require C2_VIDEO_TRACE;
+# the close hook always completes queued reads before native buffers are freed.
+[[hook]]
+at = 0x82132DDC
+call = "TraceMovieAllocation"
+regs = ["r29"]
+
+[[hook]]
+at = 0x82132F0C
+call = "TraceMovieDecodedFrame"
+regs = ["r31"]
+
+[[hook]]
+at = 0x82134470
+call = "TraceMovieTextureBinding"
+regs = ["r30", "r31"]
+
+[[hook]]
+at = 0x82132998
+call = "FinishMovieFrameReads"
+regs = ["r27"]

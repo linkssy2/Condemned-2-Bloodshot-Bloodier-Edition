@@ -1,0 +1,3248 @@
+{
+  "files": [
+    {
+      "category": "source",
+      "path": ".gitattributes",
+      "sha256": "c097b920734e9f78faf0f2c22bdd4eef18ea881b80d289e94d87574d628d8697",
+      "size": 34
+    },
+    {
+      "category": "source",
+      "path": ".gitignore",
+      "sha256": "630eea7edd1b90cca81ba9dd4627baf39f4d48df75bdf4d8a266e85cfcbb7912",
+      "size": 343
+    },
+    {
+      "category": "source",
+      "path": "CMakeLists.txt",
+      "sha256": "fea642ffa37a0ddb39dbd3e8fea1ac08e7b6b430b04a920bc54238ef5f32ccd9",
+      "size": 5148
+    },
+    {
+      "category": "source",
+      "path": "CMakePresets.json",
+      "sha256": "2db0526c7962d2655eccf90eef1ccad5972961da592c6d490fddd177c50a3e22",
+      "size": 1299
+    },
+    {
+      "category": "source",
+      "path": "CONTROLS.md",
+      "sha256": "b645a3eec38784ce1a584df0997901b3bf59f3ac523d65a67c7cb9b8684fea95",
+      "size": 8075
+    },
+    {
+      "category": "source",
+      "path": "LICENSE",
+      "sha256": "2dd3e54c984442f9098544fb74c2c561089058411142d4469c569b5bb4f2f2df",
+      "size": 1086
+    },
+    {
+      "category": "source",
+      "path": "Play Condemned 2.cmd",
+      "sha256": "80d645ab7288d99b6cd3ced60c655f171cb8670da8ad0240462053a0a725eb14",
+      "size": 466
+    },
+    {
+      "category": "source",
+      "path": "README.md",
+      "sha256": "1b63d53cc27e373dd2281aaf4922f100752f5a64d49ab4cd5c786feca324d7c4",
+      "size": 7912
+    },
+    {
+      "category": "source",
+      "path": "VC-RUNTIME.txt",
+      "sha256": "ad5ba42d3fd5f0828bee57ac266326643187f89035f2fea20271d158fbc69fde",
+      "size": 1044
+    },
+    {
+      "category": "source",
+      "path": "build.bat",
+      "sha256": "3dcb316aec7bac08f0e0ba5515c02cff192ef58a806f275bced258e7a4e144bb",
+      "size": 4369
+    },
+    {
+      "category": "source",
+      "path": "config/crt.toml",
+      "sha256": "ea5b005ac007f2a7b0028aed4c2144fd0df9086807ef3dde4274f4bebb2af4ad",
+      "size": 374
+    },
+    {
+      "category": "source",
+      "path": "config/game.toml",
+      "sha256": "e1b72da881ca60222dd875ab469dde5c3568611f20b0fd5d03db55313e0432af",
+      "size": 1375
+    },
+    {
+      "category": "source",
+      "path": "config/native_antenna.toml",
+      "sha256": "2a113c1f74bc40626e7f720817a5e2d36dc34f893749d8647717c4c78969b205",
+      "size": 296
+    },
+    {
+      "category": "source",
+      "path": "config/native_autoaim.toml",
+      "sha256": "5edf950f945486d0948a4b53bfedcd04c8993da2e9d982c15e7491b470ae1082",
+      "size": 842
+    },
+    {
+      "category": "source",
+      "path": "config/native_camera.toml",
+      "sha256": "17e9c027224429a04ea05915e602912b328dfefac55e8b0ba3971eb03daf6f16",
+      "size": 1153
+    },
+    {
+      "category": "source",
+      "path": "config/native_cinematics.toml",
+      "sha256": "480f7a8ddac45a0f293495d84798f2ff18893cc635a39d2c55ba7d45536c4605",
+      "size": 636
+    },
+    {
+      "category": "source",
+      "path": "config/native_combat_music.toml",
+      "sha256": "c9fce0356a1c636771dc28d25760071373668e84ee5f756f38cad27e5677efdd",
+      "size": 293
+    },
+    {
+      "category": "source",
+      "path": "config/native_corpse_grab.toml",
+      "sha256": "e00d31e611e362d2668580416c36784e36e6dee0b55364fca6a7606c21a5a814",
+      "size": 648
+    },
+    {
+      "category": "source",
+      "path": "config/native_dropped_weapon.toml",
+      "sha256": "66009afe4897e2177279385e2c1fdc0a8554aa33109491f4ac4652b277760f95",
+      "size": 852
+    },
+    {
+      "category": "source",
+      "path": "config/native_emitter_sound.toml",
+      "sha256": "337852e6eb762ecc925bed77f7f61b16dbb18c3f5a6d685e8c8a5ec62a846ef7",
+      "size": 187
+    },
+    {
+      "category": "source",
+      "path": "config/native_gate.toml",
+      "sha256": "9696e73a250d32b41a2dfd1862bbd80a8364f3cbe5a24780a96d5bfa8cb870f2",
+      "size": 199
+    },
+    {
+      "category": "source",
+      "path": "config/native_graphics.toml",
+      "sha256": "a031d7dcbd00f36359307dc25f70794742a65b24ae2e6eec8340829ee13965e3",
+      "size": 512
+    },
+    {
+      "category": "source",
+      "path": "config/native_input.toml",
+      "sha256": "4d762dbf893ca6db802d4cba573aa701af50f29b2a44b763f396ad5b0b6fd64c",
+      "size": 1358
+    },
+    {
+      "category": "source",
+      "path": "config/native_melee_trace.toml",
+      "sha256": "2a5da9f0f4e8e8ec7922148da53c20746afd8c208ea2cf8a4f6952074a271b88",
+      "size": 938
+    },
+    {
+      "category": "source",
+      "path": "config/native_menu.toml",
+      "sha256": "87fc16e64d0f337c7099ed17520598df3919af7a4a0bb72b386405d6b1a9f0b5",
+      "size": 371
+    },
+    {
+      "category": "source",
+      "path": "config/native_prompts.toml",
+      "sha256": "64d71e92c22c418d102b6d0af5d97eb630c04252cac618835ee7c21bcc4c0703",
+      "size": 116
+    },
+    {
+      "category": "source",
+      "path": "config/native_quit.toml",
+      "sha256": "e3ffc49cc5e9d8fff587692cd0f887870aff9332cd4c38f93c7d81149f9e50fa",
+      "size": 106
+    },
+    {
+      "category": "source",
+      "path": "config/native_saves.toml",
+      "sha256": "f1b5f99561d213c6b07bea9d7a4e8ffa8b323a02e80a19cecd47d755a611392b",
+      "size": 312
+    },
+    {
+      "category": "source",
+      "path": "config/native_thrown_weapon.toml",
+      "sha256": "cb8d498651913e0525be1de67ef48d58cb2b7229fd0c3191e35936bf39c9d71f",
+      "size": 1203
+    },
+    {
+      "category": "source",
+      "path": "config/native_tool_wheel.toml",
+      "sha256": "fd722025bdb879e62806368e1f52eda36e94781cb119b0702ac874763879c000",
+      "size": 249
+    },
+    {
+      "category": "source",
+      "path": "config/native_video_frames.toml",
+      "sha256": "929c4a2e078c0d5e00f4fdf782c9318be9892413a7f10c7c27f44ad2b5ce31e7",
+      "size": 451
+    },
+    {
+      "category": "source",
+      "path": "config/native_wall_melee.toml",
+      "sha256": "19cc3e4f146298072018b80ced1df5658c188c92cbec1309d25c8b0ad30f5a25",
+      "size": 1371
+    },
+    {
+      "category": "source",
+      "path": "config/xdk6534-audio.toml",
+      "sha256": "dd3a25e7a2cfb7495a21f528503d9291da5c84dc11838e45fae3fc36fab3e2cc",
+      "size": 2559
+    },
+    {
+      "category": "source",
+      "path": "config/xdk6534-disc-candidate.toml",
+      "sha256": "6ef7868b3b40fe64131d96d5fa3d904d69ed61f9ea4f309b2c99974fa33791c3",
+      "size": 3756
+    },
+    {
+      "category": "source",
+      "path": "config/xdk6534-shader.toml",
+      "sha256": "d646a23834dfcf589f691406c6d7b18b5dc8c075fd9193b8522fc2fc62f923b4",
+      "size": 753
+    },
+    {
+      "category": "source",
+      "path": "config/xdk6534.toml",
+      "sha256": "9cba7bf3fc731c2d741abd3f4a6f64fc55091f591e435c290ed6833f15fb562e",
+      "size": 4387
+    },
+    {
+      "category": "source",
+      "path": "docs/BUILDING.md",
+      "sha256": "e5e1fed1e5999014ce821bbecb7c1e973d93b87afd5b20235e52eea19a13f2d9",
+      "size": 3364
+    },
+    {
+      "category": "source",
+      "path": "docs/INSTALL.md",
+      "sha256": "154eb8ebbc2ccf7fc703b54c23f98fc1590248b1245fe1eb194b1c5b1e8bf63a",
+      "size": 10154
+    },
+    {
+      "category": "source",
+      "path": "docs/RELEASE_NOTES_0.1.md",
+      "sha256": "684bd26d749775baad2b87154e2f5fdcbb77815004952fa579d732ce590e7e4a",
+      "size": 4986
+    },
+    {
+      "category": "presentation",
+      "path": "docs/images/forensic-examination.png",
+      "provenance": "Documentation screenshot; presentation exception",
+      "sha256": "a96d83796ea80cbc52ac47c234ec06e01f40787ec89469700b58305801949845",
+      "size": 990594
+    },
+    {
+      "category": "presentation",
+      "path": "docs/images/launcher.png",
+      "provenance": "Documentation screenshot; presentation exception",
+      "sha256": "cc6ae5644cde911a9207fe6defbe04b61de724671faa31a592fc7a1f9e94af37",
+      "size": 1085207
+    },
+    {
+      "category": "presentation",
+      "path": "docs/images/pc-controls.png",
+      "provenance": "Documentation screenshot; presentation exception",
+      "sha256": "7b362bed72304576ac44bdde9a81ca664e5aa6bdab069bbd3808312d0e6595eb",
+      "size": 1201683
+    },
+    {
+      "category": "source",
+      "path": "launcher/Launcher.cs",
+      "sha256": "2b9a676550181c50b90c25728843f182ce1a61c117f492a6c6f17e0b39aee70c",
+      "size": 41564
+    },
+    {
+      "category": "source",
+      "path": "launcher/MainWindow.xaml",
+      "sha256": "52c3e75b346e12499ad62ba7d4e29c5691db04569366ff9078ad2c851606cf24",
+      "size": 15700
+    },
+    {
+      "category": "source",
+      "path": "launcher/README.md",
+      "sha256": "b77aa5ec545f075de00f68c60526245dd5f82c0a66d0d53cc74a8951ce710417",
+      "size": 3747
+    },
+    {
+      "category": "source",
+      "path": "launcher/app.manifest",
+      "sha256": "c89b0838691d27b944e01d7c2e51ab680a3d2b7151ef53403faf90f6e3d1b162",
+      "size": 763
+    },
+    {
+      "category": "source",
+      "path": "launcher/assets/CREDITS.md",
+      "sha256": "5ca37f70542bc58afc0b568441a83fc214668b0761276aaab671651050190ab0",
+      "size": 2146
+    },
+    {
+      "category": "presentation",
+      "path": "launcher/assets/cover-bloodier-title.png",
+      "provenance": "Edited retail cover; final baked Bloodier Edition title",
+      "sha256": "d6f380c703a3c63a66ea972491e87999010fd84e8c94dd8f7b660d1db8f6e35f",
+      "size": 2695624
+    },
+    {
+      "category": "presentation",
+      "path": "launcher/assets/menu-background.png",
+      "provenance": "Extracted native menu background",
+      "sha256": "b9abf43a801ee1dd1637a9d7a964f34520555ff9f2d3ca402e77560c3e50d9cb",
+      "size": 819778
+    },
+    {
+      "category": "presentation",
+      "path": "launcher/assets/menu-brush.png",
+      "provenance": "Extracted native menu selection brush",
+      "sha256": "0bdfb6cb8b3c4de5f9c56d73482d86d35ebf4a13b956cecb134320a05fad7fdd",
+      "size": 28337
+    },
+    {
+      "category": "presentation",
+      "path": "launcher/assets/menu-spiral.png",
+      "provenance": "Extracted native menu target",
+      "sha256": "6e4fb529d8c971b463a904db9a4ec66cad330856c606492995f0dfb200000475",
+      "size": 7818
+    },
+    {
+      "category": "source",
+      "path": "launcher/disc_manifest.json",
+      "sha256": "2513aed3bf6c5efdb957af56e651a6f466071771720259d02e8bb4a932ed797d",
+      "size": 16582
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/BloodierEdition.sh",
+      "sha256": "d6b6701c85b067a3a34baceea896dfe6a6e96702cf6b6e91b8653b781a07e542",
+      "size": 749
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/README.md",
+      "sha256": "b62989a94962b9dc4241e0f03f45ea616f0015c1e842a43644e1815d4ca0cda6",
+      "size": 4426
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/bootstrap.py",
+      "sha256": "653bb63af69d47fffdf749417ef85bbe5389fc01b78e8814024bd9dcf2cc36d8",
+      "size": 2563
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/check.sh",
+      "sha256": "9f3860339981d2b05320f341229ace2c1addb6f2e3cbe3e20383c55210e02807",
+      "size": 278
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/launcher.py",
+      "sha256": "8fccde67cf670f5ef0b073b568f6ce2c4ac935bc686b963798a99a234f195359",
+      "size": 43461
+    },
+    {
+      "category": "source",
+      "path": "launcher/linux/test_launcher.py",
+      "sha256": "31f07af2dc9a504d7d262c0037906dd5b36b23cfd7f8766fba973a613357e7c9",
+      "size": 20573
+    },
+    {
+      "category": "source",
+      "path": "launcher/release_updates.py",
+      "sha256": "3e05d2ba077faa4eaf4f65c01fe308cb299a3a0fea171efea483a33e7aeefefb",
+      "size": 3153
+    },
+    {
+      "category": "source",
+      "path": "launcher/setup_backend.py",
+      "sha256": "64a6675533030b792469b8d7eac00cb1547b99de71f69562cc472c0c6842417c",
+      "size": 66517
+    },
+    {
+      "category": "source",
+      "path": "linux/CMakeLists.txt",
+      "sha256": "fb8839da0a6f04a38fec94196bd56bfc6a6563ffd9871faf8059cca88af4939f",
+      "size": 10365
+    },
+    {
+      "category": "source",
+      "path": "linux/README.md",
+      "sha256": "08b6aaa2258567ef43535353c9281505ec278ea4e8d95df346ceec72ec87c062",
+      "size": 9062
+    },
+    {
+      "category": "source",
+      "path": "release.bat",
+      "sha256": "1dc4aaa40cd0c215bf5ab015c7c2f454ee3f24027f901eb2b31ffcf63fa69e7f",
+      "size": 1933
+    },
+    {
+      "category": "presentation",
+      "path": "resources/condemned2.ico",
+      "provenance": "Native target adapted as executable/window icon",
+      "sha256": "b47139da4c12158b6b9e6a619ed118cdfb58a5ede5610c9c1835f0c647a01741",
+      "size": 77205
+    },
+    {
+      "category": "source",
+      "path": "resources/cursor_ids.h",
+      "sha256": "556de30dc9c2bbd3302ffb28cff02d4475f732805e85ed8e7a05b2151b2f2eca",
+      "size": 41
+    },
+    {
+      "category": "source",
+      "path": "resources/cursors.rc",
+      "sha256": "27ce3aa8f3395d6778df33c9aade03b4fc9a2038348bbc87cd8cc81d01948b82",
+      "size": 93
+    },
+    {
+      "category": "presentation",
+      "path": "resources/dead-crow-cursor.png",
+      "provenance": "Authored generated crow cursor; resources/dead-crow-cursor.txt",
+      "sha256": "3b57d0b90f9d2845e9b91df6efa47d2477102db7d6ee8d2520ecf3fe4313117d",
+      "size": 966346
+    },
+    {
+      "category": "source",
+      "path": "resources/dead-crow-cursor.txt",
+      "sha256": "4e6dbcd80866e40752e191eee156c171701acdc7c94321aff4883b71cda69374",
+      "size": 1714
+    },
+    {
+      "category": "presentation",
+      "path": "resources/fonts/MiramontePro.ttf",
+      "provenance": "Original game UI font",
+      "sha256": "79743db7d1560e7139960b6ea416d8bae9814a89145c245251638f67534fa3d2",
+      "size": 71464
+    },
+    {
+      "category": "presentation",
+      "path": "resources/fonts/MiramonteProBold.ttf",
+      "provenance": "Original game UI font",
+      "sha256": "63c9528e25c457733ba582ac90b99e67909a5b39ee5c898536785598a2d66afe",
+      "size": 71464
+    },
+    {
+      "category": "source",
+      "path": "resources/game_entry.rc",
+      "sha256": "fd7a05ff663c903229ff4dfb47c913269e45a5855cd4c6aae7b11694161ba0be",
+      "size": 24
+    },
+    {
+      "category": "source",
+      "path": "sdk/LICENSE",
+      "sha256": "66cd6fcdd1923bb334bdb80fb0aac78707862bac8d990e7a8598ca1aefedd7d4",
+      "size": 1084
+    },
+    {
+      "category": "source",
+      "path": "sdk/README.md",
+      "sha256": "da7b95f65f8b4a89b4c814b2d2055da297c4dbacd158207babfc296328127641",
+      "size": 7520
+    },
+    {
+      "category": "source",
+      "path": "sdk/SDK_VERSION",
+      "sha256": "3d097c315a1c543040f548da4c7051265e94c77211a2411ced1d4621344270de",
+      "size": 7
+    },
+    {
+      "category": "source",
+      "path": "sdk/THIRD_PARTY.txt",
+      "sha256": "780a989f84aae8f13c89dd121cb94b581e802bb62ded20d9ee949d70acb265ed",
+      "size": 3817
+    },
+    {
+      "category": "source",
+      "path": "sdk/cmake/XexRecomp.cmake",
+      "sha256": "4a00c5dd5ac205fb0ad9a8283b5093d9fd75d039a216ed2e209250ebd604d4a7",
+      "size": 12632
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/README.md",
+      "sha256": "333ab34315dedf77b459a3b8429ea420782160a20771a20b6def954efb3123ea",
+      "size": 2034
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/app_headless.cpp",
+      "sha256": "97ca4f116d0bfb03f7c1b6f28a8de05b1b83d2439b1f88c890b9199c646636fa",
+      "size": 1358
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/audio_headless.cpp",
+      "sha256": "8e65e916a591285cfe3a295a5fff2b0bcaaf3c5640b082968d59b9a63ee5209f",
+      "size": 405
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/build.sh",
+      "sha256": "cad2b5975b382ea9800528e94f2c3ff00295e8e8e403d20f9f037bd79b9d2bfa",
+      "size": 3136
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/compat/dxgiformat.h",
+      "sha256": "18555109ea3e8df43e0d565253d26259712419a5000c88b2cef9375e33db25d3",
+      "size": 1248
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/compat/windows.h",
+      "sha256": "f4bb7356fbfc656226bf4a316e658d530428ad0db7e7706803c9fa8c6d829b3e",
+      "size": 1388
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/compat/winsock2.h",
+      "sha256": "8c47fbe72dcb928d0eac7eb4ed13fb53105eacf24f42f5635116a84d96a112d2",
+      "size": 4925
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/compat/ws2tcpip.h",
+      "sha256": "aecb9819eb04bf5ad6cd2535cfac9b1bed5ef7946e551eff2224759862e16294",
+      "size": 14
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/gpu_headless.cpp",
+      "sha256": "faa5c74e77f603ac96c0d2a1872f3740306898d63a746585c171abf3d5d0e6b8",
+      "size": 1501
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/harness.h",
+      "sha256": "1cd8f1efb7538df36e09d6f2ab686d3174e4de1d917a3383ccbecc15e907427f",
+      "size": 211
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/main_test.cpp",
+      "sha256": "1ed255d8f7e0fbeb0d0a00d8e6e3493fca3aac2981154abd1bac110c04a124b2",
+      "size": 1591
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/pad_script.cpp",
+      "sha256": "80128697bb595ce95edad5f4b8f25b9f392e8d03c84afd6ac1865bda354c90f5",
+      "size": 3461
+    },
+    {
+      "category": "source",
+      "path": "sdk/harness/run.sh",
+      "sha256": "11fc0e1dd4fb2bd43ec5d9d666901cb3b1f3e505583b46f59fb3642dca24a01c",
+      "size": 1448
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/app.h",
+      "sha256": "47070ae5a0bc11fc33ac9e39a3f616057dd658e8aa8604c2186c7fd01873ca74",
+      "size": 9586
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/focus_pause.cpp",
+      "sha256": "4f036395901c2e8a4ee4958cb5668b72d032595a043dec2fda0d3cd538414d8d",
+      "size": 1140
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/focus_pause_linux.cpp",
+      "sha256": "286530c026b29e8c817efa5af2b87c0e371db09a630058a71c6c56b7a09a70c6",
+      "size": 616
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/game_code.cpp",
+      "sha256": "2d3871172e4715457f7e59c3dde81c1bc882d5c85481897dd8cb8074716cec7f",
+      "size": 45106
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/game_code_linux.cpp",
+      "sha256": "a61cb2b3ab2cb711547e01dabe2c536291da4f247f209952fa8961d8055fa335",
+      "size": 13591
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/game_files.cpp",
+      "sha256": "ef9e463c5b748cb954a20c263b6f165c66c758dc9d7c09f7d0a830b7e7aaf1ba",
+      "size": 6589
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/handover.cpp",
+      "sha256": "b3d48211cf8ae752cf344f6af0f5ccad77aeaa9d91910cee6c341eed5fe5a7da",
+      "size": 3189
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/host_events.h",
+      "sha256": "808bbfaff77a269fbb7b7d36398d613b41b341f41da5eb2e49037d9a967ef75f",
+      "size": 1807
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/host_keys_linux.cpp",
+      "sha256": "e298c808e52730a25b28df499ffb80626d41267db96fc993b8bcdecbe5f738e1",
+      "size": 2183
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/host_window.h",
+      "sha256": "78f8246127d01de0e67f9de0135588c8fdea9139745a2b95bacdd77a71466f68",
+      "size": 1423
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/imgui_sdl3.cpp",
+      "sha256": "4fbbcff870ceac7a324f73e95301192e430c49a7a330023d4e023746a62b4b50",
+      "size": 294
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/installed_game.h",
+      "sha256": "2a25362055b36721994af5b68f8d73302b1139ec6208277c31252bef675c6289",
+      "size": 6821
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/main.cpp",
+      "sha256": "7f8fe206f9c5214f82cfcec8bddb7bd8560898cba8a500a882be11a2eba27920",
+      "size": 14157
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/main_linux.cpp",
+      "sha256": "a966b22fade746182ee458f740705d32dbe9d8ce49c6f7e941eb1e5fb3f2486d",
+      "size": 14134
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/settings.cpp",
+      "sha256": "1c3dbeeb7701d387bfe9c234d2b677dd6543cea8a81c7a87dde79bfe90dc58e7",
+      "size": 14199
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/splash.cpp",
+      "sha256": "a35f9f59dc13a36bcf441c74292a087ccb48c1bc27c9bb5a78c20d89bd99461d",
+      "size": 5058
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/system_info.cpp",
+      "sha256": "4d441ff413901de0c3ce31cb9c211bf750c3d823d5e376c54a45c702b406b739",
+      "size": 3653
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/app/system_info_linux.cpp",
+      "sha256": "c770a9d73ba2bb135708abc810ca1828a315bfbe2d5574b0b06fd010f9f13c4e",
+      "size": 941
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xaudio2.cpp",
+      "sha256": "11500de1e9be33eca98aafa4ebb752125bd6b0cfec49421056a70bf4bb3e5c33",
+      "size": 22024
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xaudio2.h",
+      "sha256": "28d51d0a98adace7e459ce728f553a604e31476b62c7a4680a1e5922759b88b9",
+      "size": 3307
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xma.cpp",
+      "sha256": "42005bf304d24c9a053abec490433297049a2fc8eb602d043390b2ad409da524",
+      "size": 8396
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xma_decode_trace.h",
+      "sha256": "2b692fea8116a22c79640750f37f6887b01f0a484aaa92fd318cfe64ab9ff003",
+      "size": 2932
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xma_decoder.cpp",
+      "sha256": "8e60cff07ef9feaff6570242e3b13a951619fc597a0c1943fcc51c8cddf800f1",
+      "size": 9419
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/audio/xma_decoder.h",
+      "sha256": "89e29c4c1cb2a37ed2ceb76972b3a3e5cd51f327bf280bd2b71c5590c8b8846b",
+      "size": 916
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/diag.h",
+      "sha256": "5151c81ccae79ddcbe074cd5ea932cc23b871ae2dad46afc4db48a9eaefbe04d",
+      "size": 1490
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/input.cpp",
+      "sha256": "449f8d0dcdc6294218c7d1c8bd36cad500ffdcf982138db84e9322832bef963a",
+      "size": 6745
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/input.h",
+      "sha256": "56500052915f68647d97dfdff9155381d50142e15adf3b9a987edd9c68359c58",
+      "size": 1465
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/log.cpp",
+      "sha256": "7c59f210c5ebdbd4259e5359629b37f111fe7c53ebf26a0ee65c29703d9de928",
+      "size": 3539
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/log.h",
+      "sha256": "347bb178e5febadd1540516c0161e64ac33eba233a0d5552eef54e698b6a8f0f",
+      "size": 1789
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/core/posix_file.h",
+      "sha256": "12f7e3217c2b7dedb0f0683c2c600c5ce33db7786f9884b7fcb55ae72292fee4",
+      "size": 2645
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/dispatch.cpp",
+      "sha256": "5d92b0045d496ef98dd1bf21b1e0b3fcf4dabc842ba1b387d893d394f9e08504",
+      "size": 15019
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/dispatch.h",
+      "sha256": "00c2c3a5d8a45067b04bb0126c718cdd7d844e575b65a04976a4a1df43a34661",
+      "size": 819
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/freestanding/cmath",
+      "sha256": "66526d6f08108a1f1550e41630ca2e1526b399a3a53a0f9e8aabed159ec055a4",
+      "size": 1651
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/freestanding/cstdint",
+      "sha256": "23b69c813f5e46b1df40b394454776f8159a40eb22f976d09655bf3b3aa39b2e",
+      "size": 642
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/freestanding/cstring",
+      "sha256": "2cc37418483c7cf96685f2c0c3766d7477086ff8a2f9d95f73d6f364d6dbb998",
+      "size": 347
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/freestanding/limits",
+      "sha256": "32b1e310b9f867ddbbfa1e4ee77b2c6c7285413c100f3920500a792c2905fd67",
+      "size": 253
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/freestanding/type_traits",
+      "sha256": "54119b603c345f56e6b0d3314b49734ea35a2042a9dfd87b387210e57e70f657",
+      "size": 75
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/ppc_context.h",
+      "sha256": "6d4ef702a1081c3511bb9a9068e162b95649233b62aa9e353d1f4ce5dfff1276",
+      "size": 1866
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/ppc_ops.h",
+      "sha256": "3ae0a35010aded3f879454611a4c809ed53b330d203c1b1af033bc4417edb450",
+      "size": 13724
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/cpu/ppc_vmx.h",
+      "sha256": "157359b6954f2c3a4f51b9efd7240ab5b59f950046fc28d95f12887636aac30a",
+      "size": 25842
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/backend.h",
+      "sha256": "60db4f2ba6704d2e87ce954d5b5ee9c72a77b34b2ab041445e92731c2e1bea2e",
+      "size": 2958
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/capture_mesh.h",
+      "sha256": "b70e72d32ba57cd622b764d353d5f85640977e6839c2a07e2c9bf0d6e95b18f7",
+      "size": 2758
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/compiler.cpp",
+      "sha256": "e55e5085b9f403524bec1b51699b5018713a77e8cbd42d7be480b807f1556e53",
+      "size": 13837
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/compiler.h",
+      "sha256": "e3c90fd558c1f7fd934badeaf7deca88b831615e66a87f6d45e3e985278c03f8",
+      "size": 834
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/d3d12.cpp",
+      "sha256": "812cf9cdf306d3825850c6ab2a1c18fa7ef6a8c3477ad0e86fd8a5fd0dac2654",
+      "size": 178435
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/depth_formats.h",
+      "sha256": "cae5d692ec8fda8bdbddc661f6d625f69541008743de1a22a364cc50ae6ac5d1",
+      "size": 1089
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/ext.h",
+      "sha256": "007da732efdc8c9930bb5bf069bbb41d9a5e712e8b0d2bb14bcc8771278e6d06",
+      "size": 7425
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/gamma_ramp.h",
+      "sha256": "b514de2f40ac531764a66b7bbcb0700222231f35be4c8478506d9e0db1565eef",
+      "size": 1062
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/imgui_native.cpp",
+      "sha256": "f18a6dc5ba42d8e991f7e71f2587416c91a9daa94a472c242e5c6bae845131db",
+      "size": 1472
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/imgui_native.h",
+      "sha256": "1fb3932ebf22199eaf1661475108c1947530f7fabce46dd385ba06d5a027f994",
+      "size": 322
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/latency.cpp",
+      "sha256": "6ccc0de73c7eaf217b3e3d15ee5ec5c6add55edd6c9d00207cc086e887c4d70d",
+      "size": 6343
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/latency.h",
+      "sha256": "55d1ed427b8522be8a87b22459b9ec27f06bdb28eba89238e766635e57220199",
+      "size": 764
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/native_d3d12.h",
+      "sha256": "3fc43491e6c5f78a8fe68eca2d3f2d3a26b5e0f43737ff75b775ca1fb86f6de2",
+      "size": 1691
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/native_event.h",
+      "sha256": "7d50e33b06251aa0bd064428a56e18ff0a08fc19261b53bae94759dc84ef097c",
+      "size": 973
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/native_swapchain.cpp",
+      "sha256": "2651ca1a827b680a3eea952af741ad82d821080f2bc4bd73297c0c3cfe1bc166",
+      "size": 2726
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/native_swapchain.h",
+      "sha256": "f213a65600ade598961462a60e64176ab1db86d4269fce85e47de636d68e7cc4",
+      "size": 800
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/present_trace.h",
+      "sha256": "3d121015efc41bd6aa75b98784439c7063afb7c051c7549d6e876fe1e604f5a4",
+      "size": 1678
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/resolve_shader.h",
+      "sha256": "9c08f87fc08dbdab701b261c0a6c6585b74fe2b37883072c9e6577273fbec42e",
+      "size": 1459
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/sampler.h",
+      "sha256": "dd7a1307721134b37e940fd01f397a8c9141bfba1d1c0d16ef2855290387c30b",
+      "size": 2296
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/shaders.cpp",
+      "sha256": "32673ca5e03bb252690309918dbb6c98b03a512950179f6b6f0659c6f0c676ec",
+      "size": 44001
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/shaders.h",
+      "sha256": "ff87e02f395ba8fe42bf7947557b46dbcdce66f520d2f1d60cb680899df2949a",
+      "size": 5138
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/state.h",
+      "sha256": "a6cbe1fdfea6dff8a5b4a93845106a52c7f5199caf8297e3e04a5a9fb4233820",
+      "size": 5452
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/texturedumper.cpp",
+      "sha256": "840466c9ab879022cbf2d5b09186d51d71208e6a8f46b0ba2689e65ab0bde793",
+      "size": 28008
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/texturedumper.h",
+      "sha256": "6cbde58fc738c2b2889c95ad07e86be2cffd4ecf87056790431f0a21f0d6f298",
+      "size": 1948
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/threaded.cpp",
+      "sha256": "36e78438e632fc2cc0322101ad50b95403cd62661085f9a7fca4374f95b3a4ed",
+      "size": 25805
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/xenos_format.cpp",
+      "sha256": "9a5fcd2e83d6366aa1e0e5d3299aa4be133db43a421bb478922f1993cdec7cae",
+      "size": 17415
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/gpu/xenos_format.h",
+      "sha256": "528439557847f729bf1436a28b578b33e01b1ff439db351a368f7c3d5d612b09",
+      "size": 5495
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/boot.cpp",
+      "sha256": "eb5dba73485352847ede628fc3ae564a20441d4beff18cb9c6690cf8c45b54f3",
+      "size": 3803
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/crypto.cpp",
+      "sha256": "711e49a2e66842b3a7af5bebee859037e9ec8725a47d627f8c7cdc6227c20b4c",
+      "size": 2356
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/crypto.h",
+      "sha256": "270b6c7b318451a539733868d3361f8467eefbe22c58c822556433483a5d50cf",
+      "size": 311
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/disc.cpp",
+      "sha256": "553f2bd660d24d93288b72308cca5ffb12270e837b89b9dfb3d6ae9805f38e17",
+      "size": 7153
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/disc.h",
+      "sha256": "f4b7e72444a9c20e3aec5e8800649b8428821ea04365d979bb4a3762ff90bafe",
+      "size": 1946
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/exports.h",
+      "sha256": "b44799e119bd7b8c4ccc94f0f21b869846caa79545931d52ef205562e18ed770",
+      "size": 1025
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/files.cpp",
+      "sha256": "9b9110cb1bb9183d94466f5409d172604c9e5a6b5229d54747ad56ad87400324",
+      "size": 33013
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/guest_time.cpp",
+      "sha256": "e0763711765764d54c9367e1f600f9bb759bd2f766f93a3bb0d0c054ace96cbe",
+      "size": 1311
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/kernel.h",
+      "sha256": "4f33438d59a4630028657a09b9a4daf960d4f1d407d3de6787825e86a2e26b5a",
+      "size": 11533
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/memory.cpp",
+      "sha256": "348135c1de40a0a517f6b3874d9da3e0c511223da6e8f3a14de66f29cae0c069",
+      "size": 25726
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/memory.h",
+      "sha256": "42b3deb9ce7ca1fd167465db0130505e4c849f2077165cda344fcad73468ff60",
+      "size": 3549
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/objects.cpp",
+      "sha256": "ee4991cd086fc3960b85211afe1f90351d9d444b8aa6d1b5dc3725464eb8a1f2",
+      "size": 14493
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/rtl.cpp",
+      "sha256": "374e0ccd07b479ca1bf291cc06d114b3d78967da93cb715c2fb7fbb993fadfe8",
+      "size": 15050
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/threads.cpp",
+      "sha256": "53528fb700f73edc72f6bfe5664979ef2f9f94e8d26b760f1cbdf2667f1131b4",
+      "size": 10872
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/video.cpp",
+      "sha256": "b0288647f0e55e04fad3a64d93a69630674aa0cb8f5eb2cb5c2a20c04f4e7391",
+      "size": 4510
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/kernel/xboxkrnl.cpp",
+      "sha256": "20f3aa6291c70f33366f365c45480b13d69350d723298e6b2a4541dba7611a40",
+      "size": 25983
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/achievements.cpp",
+      "sha256": "5522d73afc11d854d2aa0ff24eefb7d04e275d4d3dcbc52086d8806b51f1e3f7",
+      "size": 7486
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/content.cpp",
+      "sha256": "32edc2983362c86943d423c0f0564e94d896b41d80fa661223ed043f947923d0",
+      "size": 11825
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/input.cpp",
+      "sha256": "cee1fc0f358eeaaef0818eebe015898043b1295ba41b37d08e6c810d8f7aeccb",
+      "size": 3049
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/net.cpp",
+      "sha256": "d234ba57fec3e7c48ac0bb850add83cfacb1c340c33ddd59dad0eb3a8023bd07",
+      "size": 42671
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/net_linux.h",
+      "sha256": "e2ee6f532b60dc48c67ef2ed5c187b9045ef2f92a53155e0667d4430aed6704f",
+      "size": 3268
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/notify.cpp",
+      "sha256": "d4bb6c69d2b84560859135c3d16fe21afae4188331184abceb943230bea680ff",
+      "size": 2243
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/stats.cpp",
+      "sha256": "45f9f2f2d8fb6b913fb7c272a3f15998aac5c8bc1df22fafa5eb935b0a9bf957",
+      "size": 15187
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/user.cpp",
+      "sha256": "4a06a74d260ae040c6e21012bb0134fb78c3149a906ecdcf6cdddddda3a77f92",
+      "size": 7170
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/voice.cpp",
+      "sha256": "edad6f3d40223735300d47cb32f70853b62cb898fd2f5a35935cbf233af92d3d",
+      "size": 14580
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/voice.h",
+      "sha256": "1815a1743f2cbde33de253d08daae8e57c85eb5ea15e632ef544127dc880e790",
+      "size": 315
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/xam.cpp",
+      "sha256": "1d211207886aa800c287d3b556d2c6284d5ec9b708f6d39cd7eb56616cba8457",
+      "size": 11667
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xam/xam.h",
+      "sha256": "2b1ee23df979b5f11a9724b3ab0725eeb48b155e60f6a44ab88ab4ab9d0a8857",
+      "size": 3512
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/audio_glitch_trace.h",
+      "sha256": "9a95431be474faad8a49d14438c57e6d2d64f1afd57a4d644daac494afecd5df",
+      "size": 5401
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/audio_graph_trace.h",
+      "sha256": "0c5ec658d825811ea76205e0d0b379b90aadade40b2f88e7cd78c415306e0f05",
+      "size": 6957
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/d3d9.cpp",
+      "sha256": "935b370da69c94c1de510df83cde48283a9899908cd6fd810581462fb7455a65",
+      "size": 65919
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/frame_pacing_trace.h",
+      "sha256": "e1df1a18dfc1f938f9cd5e82eeabf66944a5ed4adc1eca0723727205c00455da",
+      "size": 1510
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/graphics_sync.h",
+      "sha256": "89a5bd8a83d667912cb1d8f08c1ab82310a5cd7ecaf97b7ba3c792ac7b2fb2c1",
+      "size": 136
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/hle.h",
+      "sha256": "eeae43818e5df3aef8915cf473cecda11532d056e723680db5c36ebf2e742430",
+      "size": 2417
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/layout.h",
+      "sha256": "a8832f149a780370d511b85827705b73dc4497fe481ba0b2a955d3832219d67b",
+      "size": 10305
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/setjmp.cpp",
+      "sha256": "6baefab5d57f49160596e81ed0cc0edf6e915c0c915e33d4c2dd36d5f2d1c3ae",
+      "size": 1023
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xdk/xaudio.cpp",
+      "sha256": "912cb69c19da480acd9791fd069a0c8a864a00224c7eaa2e774ee4e21dc4e058",
+      "size": 59660
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xex/lzx.cpp",
+      "sha256": "39115562b06ffba32cd079878349cd905a62b541de74af6bf92255f82ae92b9f",
+      "size": 10367
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xex/lzx.h",
+      "sha256": "64442adb7a26a998b13cad3ab8dab744e507e1d46e04487d42380154b8f60f94",
+      "size": 339
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xex/xex.cpp",
+      "sha256": "be50d79073e71fc461795f7fc4668f4ec6cec19365ae7e8363ee35ece5a424ed",
+      "size": 15488
+    },
+    {
+      "category": "source",
+      "path": "sdk/runtime/xex/xex.h",
+      "sha256": "8a2dda3ef4eeafd023a4d6ae549ca737c931c66f9943a3e0410aafb70c4bd45f",
+      "size": 2850
+    },
+    {
+      "category": "source",
+      "path": "sdk/third_party/bcdec/README.md",
+      "sha256": "eadf01246e8a0bb3e1fb3996f12fa71a9923ae2ad51c044be56b69da826f1ea3",
+      "size": 361
+    },
+    {
+      "category": "source",
+      "path": "sdk/third_party/bcdec/bcdec.h",
+      "sha256": "134520764d96f70a27db814173616c89ad85db95fbd3328417c7a8c77e7ca189",
+      "size": 79434
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/LLVM-LICENSE.txt",
+      "sha256": "a9ed3eae930adbc631b83300b78ab5d228c9b1e4560d64ec4b4ea2bcf69f4569",
+      "size": 15420
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/analysis.cpp",
+      "sha256": "26e89ac665e34c4754143fa4bbbf2cb435255eb1484579b7e9c5780b61d91d05",
+      "size": 24629
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/analysis.h",
+      "sha256": "4a4dc64f1913de4f0e16e958aff39796667de0bc3c6a83608b713524cc946c6c",
+      "size": 5058
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen.cpp",
+      "sha256": "7b548bb6b52d7cda24c6b526f1bda4b642355fcf7d1b4026430a5960a881fab7",
+      "size": 13813
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen.h",
+      "sha256": "767c05e3769caedd1fb4be1303d2bab8b56c6c634e7205503f789ce30b1dcc8e",
+      "size": 7588
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen_emit.cpp",
+      "sha256": "9bd6434a5ff75f478775b20b84cf16f89bc76ace4233f1cfb264d281c65390a8",
+      "size": 23871
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen_fp.cpp",
+      "sha256": "d256e2d13fe70bb3bf3157088d21701896a7117516ba47f5571572c46e081c29",
+      "size": 6236
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen_int.cpp",
+      "sha256": "7fc1c9657db1fde245775627b867deee4be8afc7e7d6c364b3b5b72cf939a847",
+      "size": 24213
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/codegen_vmx.cpp",
+      "sha256": "08c2cc8b0c0ed4d013716708dc7ea234f0b27e7f5fd7d8b1225397469081af45",
+      "size": 22340
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/main.cpp",
+      "sha256": "dfb6feabcf7a646adad74d65575e70874b9caf36a5a09a06fcc1573644e3f010",
+      "size": 12116
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/ppc_decode.cpp",
+      "sha256": "b6cb1a2c94f5a1bb8f955574f1749de7425a519c7ab9223d25f492e9468c9af7",
+      "size": 4502
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/recomp/ppc_decode.h",
+      "sha256": "91a2d34468bfd40b1ecaa640227bf4bfea6dbcc57b83b2c0f29d9589a098e756",
+      "size": 22992
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/sdk_sync/sdk_games.example.toml",
+      "sha256": "ff3d3adeed72e07117291a4f3b5ce7560679ae3e29e3f3bcc2cbdf74b0980d35",
+      "size": 581
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/sdk_sync/sdk_sync.py",
+      "sha256": "15fc54405f361879f27088474e14266bfb045177af3e4ca6d75ae2aa1cbc1205",
+      "size": 13080
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/symbols/main.cpp",
+      "sha256": "6082d451deab0be827b66cd05a84c0e930175cae63bbf60dd00d0c299ccc1a34",
+      "size": 21716
+    },
+    {
+      "category": "source",
+      "path": "sdk/tools/symbols/xex2pe.py",
+      "sha256": "ccaaff87f933936e2d36c76556f1fca51c046ba3156e2a76c7f6f950884eefb6",
+      "size": 3246
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/2417/layout.toml",
+      "sha256": "45b3ac939ac796cffe623b48fba2d169a7c62ecb155343aa44e620c68e71280d",
+      "size": 4165
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/2417/signatures.toml",
+      "sha256": "a8082d355857cac557e8645bac387f009a163294a99166e8413bbf8cc5029306",
+      "size": 12831
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/3215/layout.toml",
+      "sha256": "8e616145cd326b51164a2b5899aee4326d4192b7a591fc1bd8fa7548f7303688",
+      "size": 5042
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/3215/signatures.toml",
+      "sha256": "2c7289ae427d9ccc929ffca0cae6fe6ff2b51ea730efc32d370bae1c41d11dbc",
+      "size": 14763
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/3529/layout.toml",
+      "sha256": "ffae4945a26267160886daf84311c2c74268ae7b7b4434d85ae40bc91b67b57d",
+      "size": 3872
+    },
+    {
+      "category": "source",
+      "path": "sdk/xdk/3529/signatures.toml",
+      "sha256": "f97e8e537c8d624176eeacb8195ff4021381957cdc08be06788a796697ebc945",
+      "size": 12254
+    },
+    {
+      "category": "source",
+      "path": "src/common/afterimage_shader.cpp",
+      "sha256": "049dae75c6aee491aa2382a44b14f0b4126695339c4e199c98ce90ce8e141f8d",
+      "size": 11568
+    },
+    {
+      "category": "source",
+      "path": "src/common/afterimage_shader.h",
+      "sha256": "9a960bfbf0c1cb9763849f4a52e812bde0ec1bc4a6d6c8001e16b420c2968770",
+      "size": 231
+    },
+    {
+      "category": "source",
+      "path": "src/common/game_info.cpp",
+      "sha256": "a4c1754ca5d03f01a08724495075cb71694c3d8a7aa3b4f810cf744fdd1b19b8",
+      "size": 2895
+    },
+    {
+      "category": "derived-presentation-source",
+      "path": "src/common/gps_prompt_font.h",
+      "provenance": "Rasterized Miramonte presentation glyphs, not gameplay data",
+      "sha256": "fb5051cbecef37b58ef32dd8fb4b7e9b5aa0c346d1918b75b00974b988845858",
+      "size": 12090
+    },
+    {
+      "category": "source",
+      "path": "src/common/gps_prompt_shader.cpp",
+      "sha256": "fe4db8a8bd4a071be4b871787e60bf75991df5f17864dfb3913b0b2ef6db30b2",
+      "size": 6586
+    },
+    {
+      "category": "source",
+      "path": "src/common/gps_prompt_shader.h",
+      "sha256": "d4425ffa140aed91be15848260c0a9a005642ad169f1c30f380c37d9813216c4",
+      "size": 911
+    },
+    {
+      "category": "source",
+      "path": "src/common/graphics_settings.cpp",
+      "sha256": "fb89636a49c9e5b0300ce24f15b953f7f41c4a07322bf743a605dc47c0a89de0",
+      "size": 558
+    },
+    {
+      "category": "source",
+      "path": "src/common/graphics_settings.h",
+      "sha256": "967b220e4a7c0d1cc773d8d52201bafa966d2f78a6cb79d8d224d1dfaf9bc2ac",
+      "size": 308
+    },
+    {
+      "category": "source",
+      "path": "src/common/input.cpp",
+      "sha256": "83b67679d140c3c55b128b841432be500adf1272b519c6329c57cd424e9b1d47",
+      "size": 69374
+    },
+    {
+      "category": "source",
+      "path": "src/common/input.h",
+      "sha256": "d755232d309ee741da212d7a912833ee7540fee6eabca7c2a0ae8a3213db1740",
+      "size": 5852
+    },
+    {
+      "category": "source",
+      "path": "src/common/key_names.cpp",
+      "sha256": "a14a15a99f977889962c9d8b30fe6f143bff44582b383d7ee5114b08075356a5",
+      "size": 1371
+    },
+    {
+      "category": "source",
+      "path": "src/common/menu_cursor.cpp",
+      "sha256": "135c79ae6c588727c6ae765c6525c57d3d98409944327b832645168a9f2d7919",
+      "size": 4397
+    },
+    {
+      "category": "source",
+      "path": "src/common/menu_cursor.h",
+      "sha256": "e5c69c38c3ab40f19d8c5eae39afdf6a076d7f11d1914fd2bd5a06a9bf971020",
+      "size": 259
+    },
+    {
+      "category": "derived-presentation-source",
+      "path": "src/common/native_option_shapes.h",
+      "provenance": "Measured native option outline geometry",
+      "sha256": "0f6d7cac9a645488ece9c87b0fb7ee8c6b31d067ef8df9b28bc16ef46d8e1d88",
+      "size": 1176
+    },
+    {
+      "category": "source",
+      "path": "src/common/native_options.cpp",
+      "sha256": "2f53ecdfae90cc400c6829a6f85e91f4aeaab2efc9cb968cdb2a724f5d3e4225",
+      "size": 8492
+    },
+    {
+      "category": "source",
+      "path": "src/common/native_options.h",
+      "sha256": "77f127ca5d8585abebbf2674b5ab14b1613cb0bf1c661dfa61a8091c3faa9b5c",
+      "size": 3499
+    },
+    {
+      "category": "source",
+      "path": "src/common/native_prompts.h",
+      "sha256": "850772fc0223da74c04c48b61b96ec4ae1254b13871d5583a7b151fc77e8fd6f",
+      "size": 422
+    },
+    {
+      "category": "source",
+      "path": "src/common/pc_save.cpp",
+      "sha256": "98e1a8a0248d7d408b6fb4cc8f31031a0f46cb36d230dba700656f1fa7b673b3",
+      "size": 4172
+    },
+    {
+      "category": "source",
+      "path": "src/common/pc_save.h",
+      "sha256": "8ba4b56ea50ed6afdb28ab0f83714a2d78945033a2993fb157e5555f6604b74a",
+      "size": 520
+    },
+    {
+      "category": "source",
+      "path": "src/common/save_history.cpp",
+      "sha256": "8a1c576b02f15d17d61415f270a4b07170147647729865a77e5ef2917e2ad1ba",
+      "size": 24132
+    },
+    {
+      "category": "source",
+      "path": "src/common/save_history.h",
+      "sha256": "3ebf89a94076384deb633de532397b47b47b3d8e3fb3badbcc22580d8e29bd60",
+      "size": 867
+    },
+    {
+      "category": "source",
+      "path": "src/common/settings_menu.cpp",
+      "sha256": "a9c6f3163ba85b7bc6b2d194ab4b9c679ce4139382b3653ac90faf81b368fdcc",
+      "size": 75782
+    },
+    {
+      "category": "source",
+      "path": "src/common/settings_menu.h",
+      "sha256": "03a00c05f792092c67ab2fb419cac590fd5aed4432a85ff209ece9e4839d319f",
+      "size": 858
+    },
+    {
+      "category": "source",
+      "path": "src/common/view_settings.cpp",
+      "sha256": "f2c632d282e9ce3954bff8f1535623f0d5e0c47c9a2a119b876f3ac259696553",
+      "size": 2742
+    },
+    {
+      "category": "source",
+      "path": "src/common/view_settings.h",
+      "sha256": "ac963d6eaedf97ae2b98c8d3359c0f1eefb0a9224da1fcac512eb120c9c3e828",
+      "size": 810
+    },
+    {
+      "category": "source",
+      "path": "src/game/antenna_hooks.cpp",
+      "sha256": "541b94f8c4b0236ea33d910d51064e9e6fe3f55129e76d778018105ebf2bd1a0",
+      "size": 3013
+    },
+    {
+      "category": "source",
+      "path": "src/game/antenna_hooks.h",
+      "sha256": "c14e08caf9efa7f63576f8e857dc265904c701d393349e8dd121cc8899a4385c",
+      "size": 156
+    },
+    {
+      "category": "source",
+      "path": "src/game/autoaim_hooks.cpp",
+      "sha256": "764c8f0400a850979be0c274b10ee8ec0662684a0c2bb28e8a4b566b320b2de5",
+      "size": 2562
+    },
+    {
+      "category": "source",
+      "path": "src/game/combat_music_hooks.cpp",
+      "sha256": "42171772b754f5866d92168fc4cc9345ca31992e50202f19aa006a665bca4d1c",
+      "size": 7058
+    },
+    {
+      "category": "source",
+      "path": "src/game/combat_music_hooks.h",
+      "sha256": "2fd004c652c5b1a8cb7250e9ac44923dd360f0031882ac32658873487ac31e9c",
+      "size": 144
+    },
+    {
+      "category": "source",
+      "path": "src/game/corpse_grab_hooks.cpp",
+      "sha256": "1eb02400340ee03a7301552209446c56e40e71a6c9b8359602200667c50630c8",
+      "size": 46231
+    },
+    {
+      "category": "source",
+      "path": "src/game/corpse_grab_hooks.h",
+      "sha256": "99d57a15a7e30c93a4b1c221d08263c2ade3e26c693504de1f2a5f6d260615e2",
+      "size": 1781
+    },
+    {
+      "category": "source",
+      "path": "src/game/corpse_walk.h",
+      "sha256": "9f3616be130c9e683e852ba9015de0a586211d57f6320ff3e4fb1779d8882ca7",
+      "size": 9651
+    },
+    {
+      "category": "source",
+      "path": "src/game/corpse_weapon_contact.h",
+      "sha256": "f0e65c852657c346cbda0ee35238e9315ac7c8cd61a0840ef804d366feaaefe3",
+      "size": 8951
+    },
+    {
+      "category": "source",
+      "path": "src/game/dropped_weapon_hooks.cpp",
+      "sha256": "2c2f759878caf84cd2e912a1eef1681d5b14f43b8e3f99954a81aa6927c09b7b",
+      "size": 3590
+    },
+    {
+      "category": "source",
+      "path": "src/game/dropped_weapon_hooks.h",
+      "sha256": "06778443a8ff01bed780a716379c00dd7f7f581599039a5c580e5406eb5176f3",
+      "size": 412
+    },
+    {
+      "category": "source-metadata",
+      "path": "src/game/dumpster_material_data.h",
+      "provenance": "Material association fingerprints/indices; no playable mesh",
+      "sha256": "e80f6b207f32a39a9e67cad9f833f1f0adf596501adb98cf2f6b44a83625b619",
+      "size": 1185
+    },
+    {
+      "category": "source",
+      "path": "src/game/emitter_sound_hooks.cpp",
+      "sha256": "836cf29106c4d63ca028c6f74cf8a37ebe40f32f17ace09680e26dc033bb5178",
+      "size": 3251
+    },
+    {
+      "category": "source",
+      "path": "src/game/emitter_sound_hooks.h",
+      "sha256": "96ba5590134a7fa81d59e4f734c9ca6425c9c344c615a262d6abfe5b8a09b1d7",
+      "size": 98
+    },
+    {
+      "category": "source",
+      "path": "src/game/film_grain_hooks.cpp",
+      "sha256": "68daafe8248ea432f16e938a31e5ab78aaa00d768d083cb5403cd0c94d238c2d",
+      "size": 2519
+    },
+    {
+      "category": "source",
+      "path": "src/game/forensic_input.cpp",
+      "sha256": "b9f3340818345b68f43837f9005358889eca82a1e3347c538ba78373f49d981b",
+      "size": 6529
+    },
+    {
+      "category": "source",
+      "path": "src/game/forensic_input.h",
+      "sha256": "f7d3e466dc86096438ecf0cf33dd20a956ec05b41a3b17f04975580a0fd7bc86",
+      "size": 849
+    },
+    {
+      "category": "source",
+      "path": "src/game/gate_hooks.cpp",
+      "sha256": "349b658eddf54a1a7f43c67297dd59ee264c1a000d688bf5cebc1b55ba5ac93f",
+      "size": 5802
+    },
+    {
+      "category": "source",
+      "path": "src/game/graphics_hooks.cpp",
+      "sha256": "331c5ddf27c880f9997aafb6b2402205c30a98dfe39a57e4d9375dd44eda5b7d",
+      "size": 1237
+    },
+    {
+      "category": "source",
+      "path": "src/game/hooks.cpp",
+      "sha256": "383d366a9cb7a48083b3d8525064b200ada1bfa50fee9c9b04ab0760358ab6fb",
+      "size": 1080
+    },
+    {
+      "category": "source",
+      "path": "src/game/input_hooks.cpp",
+      "sha256": "f0e45b95f267d24c4df67aa5f88d0f415ee62561488b525abf2000a33008deb8",
+      "size": 11034
+    },
+    {
+      "category": "source",
+      "path": "src/game/input_hooks.h",
+      "sha256": "6bca297c5a83cc0bcc2330c2b3b1cba7ed156b4f5453f71975886d20f2748f69",
+      "size": 96
+    },
+    {
+      "category": "source",
+      "path": "src/game/main_menu_availability.cpp",
+      "sha256": "5fcda7ee266de12c6a785cd45226947863798aa8170ac55f19e0dc843e1b3082",
+      "size": 6312
+    },
+    {
+      "category": "source",
+      "path": "src/game/main_menu_availability.h",
+      "sha256": "73277a2221f41fc1e17d0ba396532c24709e237845acad37462fbf3b8dd76329",
+      "size": 567
+    },
+    {
+      "category": "source",
+      "path": "src/game/melee_impact_filter.cpp",
+      "sha256": "bc50b70b7ee269fb853118f87f8b34f734fbbe150f95c0b64299fae99540d40b",
+      "size": 5463
+    },
+    {
+      "category": "source",
+      "path": "src/game/melee_impact_filter.h",
+      "sha256": "dc190110a54d307480f5eb718804760bc6cf5701886622c20a668b613e303a64",
+      "size": 96
+    },
+    {
+      "category": "source",
+      "path": "src/game/melee_post_clip.h",
+      "sha256": "6b9e24cd30fefc6dd409fb308ce37e8160ec565ebd5d1e60ece77045463c7b8f",
+      "size": 6673
+    },
+    {
+      "category": "source",
+      "path": "src/game/melee_trace.cpp",
+      "sha256": "f92e90572bcf3f9bfae33bd6a6760a005770515caa50356b25fb7da43bdc460c",
+      "size": 8862
+    },
+    {
+      "category": "source",
+      "path": "src/game/melee_trace.h",
+      "sha256": "2b2582c08d01a5d776f540b0464aa46ff3f5b930f997bcfc5deaac8f09e4372f",
+      "size": 483
+    },
+    {
+      "category": "source",
+      "path": "src/game/menu_hooks.cpp",
+      "sha256": "d7231d60ef18a9443b698fdba817222ddea92259c301d020851c296a35e3c05f",
+      "size": 9523
+    },
+    {
+      "category": "source",
+      "path": "src/game/menu_hooks.h",
+      "sha256": "720e13610dc077372b29e667fc39ea1144af97f039e140e944e59bfbdb322585",
+      "size": 841
+    },
+    {
+      "category": "source",
+      "path": "src/game/menu_mouse_hooks.cpp",
+      "sha256": "f9627a9f2f1c5fd3c728dc39016c8dabb5eca522882672518f91455d05026182",
+      "size": 58239
+    },
+    {
+      "category": "source",
+      "path": "src/game/menu_mouse_hooks.h",
+      "sha256": "fcac83904478e6db773145d8ddead6bba76d2c087ea54d82f39d3cfe81c6261e",
+      "size": 168
+    },
+    {
+      "category": "source",
+      "path": "src/game/native_gfx.h",
+      "sha256": "69ce37b637c508ef5fe2cfc707b472034163d61ce9733550741d4d5df527f345",
+      "size": 10109
+    },
+    {
+      "category": "derived-presentation-source",
+      "path": "src/game/native_menu_geometry.h",
+      "provenance": "Measured native UI hit regions/transforms",
+      "sha256": "7ce8b9ba53ac9964b24d90cf807d568ea67fd981e838979a32d9216556f38389",
+      "size": 58251
+    },
+    {
+      "category": "source",
+      "path": "src/game/native_mouse_multiplayer.inl",
+      "sha256": "716f0a8e33370c949ac8d3fe4de2fa6607de5084733208ff8f24f0a37514a3e7",
+      "size": 20865
+    },
+    {
+      "category": "source",
+      "path": "src/game/native_video_frames.cpp",
+      "sha256": "349e34b1542bc03c79e49c89140bb31918120cb735af8f34c03ea38c18544086",
+      "size": 3596
+    },
+    {
+      "category": "source",
+      "path": "src/game/native_video_frames.h",
+      "sha256": "a5d3306399c31cb6230dadf185d5c274863320caf1c5492b6aeece1856ef9287",
+      "size": 242
+    },
+    {
+      "category": "source",
+      "path": "src/game/options_bridge.cpp",
+      "sha256": "8b53294ea28a1d45e4bf81f18493352696dfc64b61eb60acf14c9524fe80451b",
+      "size": 37306
+    },
+    {
+      "category": "source",
+      "path": "src/game/options_bridge.h",
+      "sha256": "2fbc267eaba095d0f349aa4640a83cbe093b0557619e5dfb5f4ca0324548b20a",
+      "size": 860
+    },
+    {
+      "category": "source",
+      "path": "src/game/prompt_hooks.cpp",
+      "sha256": "c2fa6d2b9fe8889dabc1355dab84e8880e30196ad5955f4926ff6d200be27371",
+      "size": 56407
+    },
+    {
+      "category": "source",
+      "path": "src/game/quit_hooks.cpp",
+      "sha256": "1bb1aa51e1ba463b0dbc1c3491bf0300a02d2dcb59f1af3691b2dce840102fd3",
+      "size": 5913
+    },
+    {
+      "category": "source",
+      "path": "src/game/quit_hooks.h",
+      "sha256": "9059bf9f19b67d3d53a66cdc3f035be62159b9f179ec321805580c58308a8955",
+      "size": 169
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_hooks.cpp",
+      "sha256": "f193e241c748dc0400d22d455cc7206b38f8f58fd14490ebe13f0ddc463d0aca",
+      "size": 17992
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_hooks.h",
+      "sha256": "4553263617c7fcc306ad3c42d0c66b39b40845d474b7078aba6b17ce6340e1fc",
+      "size": 851
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_notice.cpp",
+      "sha256": "8179ed9297fbb3425e0f64848edab14e9f5fef3e3abbf88f758505367b5af02b",
+      "size": 2581
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_notice.h",
+      "sha256": "bff17551a556f2f43da8b746cb273b3aa62f1a6b3a3e32ac8f389abe1a056579",
+      "size": 563
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_storage.cpp",
+      "sha256": "097ee5c5ba223e2e806558081184ea0db774393542cb15e792016b2e2e03c8ce",
+      "size": 9235
+    },
+    {
+      "category": "source",
+      "path": "src/game/save_storage.h",
+      "sha256": "8091b968106d3b3dac23c7660f140f0ca783cd779e01ee8305de230dd84ce7c4",
+      "size": 74
+    },
+    {
+      "category": "source",
+      "path": "src/game/thrown_flight_hooks.cpp",
+      "sha256": "568b13d047a7661076438ae8cef38ded0724da79b3b8fc7de3b953b2dfad1322",
+      "size": 11621
+    },
+    {
+      "category": "source",
+      "path": "src/game/thrown_rest_hooks.cpp",
+      "sha256": "74d315b626e2737faeb0e6541af1b9abd38f98963edec951cc44dd5cb21155fa",
+      "size": 1998
+    },
+    {
+      "category": "source",
+      "path": "src/game/thrown_weapon_hooks.cpp",
+      "sha256": "e29795c08185a3973553d19e07373f9a40ae416767bd1528a7922f26da59a6c4",
+      "size": 7016
+    },
+    {
+      "category": "source",
+      "path": "src/game/thrown_weapon_hooks.h",
+      "sha256": "56f9dd1a50230881cb507ac9a0820e66e663a0920ad520ccd74069e6ea134dbb",
+      "size": 659
+    },
+    {
+      "category": "derived-presentation-source",
+      "path": "src/game/tool_arrow_pixels.h",
+      "provenance": "Measured native arrow silhouette; native pixels loaded from user data",
+      "sha256": "4530d4de5b4a8917b7b63533a81becea775ad5f7c32c0c4556161100c5377401",
+      "size": 12933
+    },
+    {
+      "category": "source",
+      "path": "src/game/tool_wheel.cpp",
+      "sha256": "f0d018258816924b50986d6e854219871a01562c2e9059d70bcabefcb9ace868",
+      "size": 23792
+    },
+    {
+      "category": "source",
+      "path": "src/game/tool_wheel.h",
+      "sha256": "2da2251ef1cc5ac24bbe83053eaecc5731037472c9af69709b1c439109b98efc",
+      "size": 260
+    },
+    {
+      "category": "source",
+      "path": "src/game/tool_wheel_hooks.cpp",
+      "sha256": "799ecf9f96588068bf7885448ba47448687050dd560023045ec1d40382554735",
+      "size": 1188
+    },
+    {
+      "category": "source",
+      "path": "src/game/tool_wheel_hooks.h",
+      "sha256": "ef15a40180b303d021b61926b69979a6b98cd52f161990dbf6e654865b36d214",
+      "size": 103
+    },
+    {
+      "category": "source",
+      "path": "src/game/tutorial_mask.h",
+      "sha256": "3cb33ea42ab6a52a86a5306d486272b6a571efd109777fa66a48fae21743e5d6",
+      "size": 2997
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_camera_hooks.cpp",
+      "sha256": "0fa34ba77ffaf3e7678fed1fd45987c5bffbcb8bc1a58c965946b0d2ecab5411",
+      "size": 10881
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_camera_hooks.h",
+      "sha256": "08b9a21b488d1eabdfca190d8d50b2eaa1adea08a1915a4d046fd5c18a4a987f",
+      "size": 332
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_cinematic_hooks.cpp",
+      "sha256": "30d75a3aa3e90f48f109802dfdb1abe56cafe412003f250206153658ce363f86",
+      "size": 9696
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_cinematic_hooks.h",
+      "sha256": "b0e57ebb1323f54d9420e719b02e55dd08fc6984d0d25ff562c69026806c0a5b",
+      "size": 273
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_hud_hooks.cpp",
+      "sha256": "f47ce5e8fd832ae785c6a84cbf06e7802199498248bf5532814e61b8586dbb70",
+      "size": 8678
+    },
+    {
+      "category": "source",
+      "path": "src/game/view_hud_hooks.h",
+      "sha256": "2cd127942efbd2d12d92383fcb4cf9f7f8a1f541f2a73ac1c996e7303f802ab3",
+      "size": 613
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_melee_hooks.cpp",
+      "sha256": "b3d4ac8839b48d1dd8d313acf146301bd5aa8998c9d13e6ef0a04a51fb35a6c7",
+      "size": 7583
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_melee_hooks.h",
+      "sha256": "508e68f3966ab861f3357a3b41346bb288e7ab48228a5d7813fe24e5a170a30a",
+      "size": 216
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_recoil.cpp",
+      "sha256": "3814e222699d3573be4238f6e7952f716de61d40aa568e1488b08426c64bc829",
+      "size": 27878
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_recoil.h",
+      "sha256": "df38fe94946305e7a851bc654591f0de9d5c4e3704f53cb2f6959755cb479ed0",
+      "size": 1660
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_surface.cpp",
+      "sha256": "36c76892a226ff6c67f47a6d6a682fe7671513678798d4ac12a28f9d9ab98e48",
+      "size": 15967
+    },
+    {
+      "category": "source",
+      "path": "src/game/wall_surface.h",
+      "sha256": "d2557e711977227633bf84e02dae54df5e32cd04f0dffc3eb6ebea89092607d0",
+      "size": 937
+    },
+    {
+      "category": "source",
+      "path": "tools/audit_imports.py",
+      "sha256": "696e3c92bffe17a8d478f75d0e3d6e1272ea7718ea4cb64bf805610c303f9d4d",
+      "size": 3694
+    },
+    {
+      "category": "source",
+      "path": "tools/audit_wall_translation.py",
+      "sha256": "a42a3c3a3853493ec4c6c6ffaa1562b276842a80c12aa54737dc99ef426f670b",
+      "size": 3653
+    },
+    {
+      "category": "source",
+      "path": "tools/build_gps_prompt_font.cmd",
+      "sha256": "aee13b6886ace77797c3557f82795ab07bb66cfeaf8abae6d65dd8d2baebcf6e",
+      "size": 685
+    },
+    {
+      "category": "source",
+      "path": "tools/build_gps_prompt_font.cpp",
+      "sha256": "9aa936ad030cc01ffb3a7d2f650ab5f2da6dfd0b23ecc1cb772f333c8a97da0f",
+      "size": 4471
+    },
+    {
+      "category": "source",
+      "path": "tools/build_launcher.ps1",
+      "sha256": "c89d1eb681e992b033bd4646f3f5d64d0d78ca03ab311573cd2516e3284e3fb5",
+      "size": 2592
+    },
+    {
+      "category": "source",
+      "path": "tools/build_linux.sh",
+      "sha256": "0f5a27b1888bae5d8cbe78218ec194c47caa25f3892f46e67aee9446f7a7d7ef",
+      "size": 501
+    },
+    {
+      "category": "source",
+      "path": "tools/build_linux_ffmpeg.sh",
+      "sha256": "99630302e34103ff5561c46cb7364969f3c544732334675cd8f719dcac513b37",
+      "size": 1204
+    },
+    {
+      "category": "source",
+      "path": "tools/build_native.cmd",
+      "sha256": "03737b79f0467a90fe3db68d95f296162f67ebb2f2bf9b0cf4c4806a6cbe6187",
+      "size": 822
+    },
+    {
+      "category": "source",
+      "path": "tools/build_ppc_dump.cmd",
+      "sha256": "14d365f1d0ec8cb4f3b855499624b082e4a577f3c319df629b61872d881bd4d4",
+      "size": 758
+    },
+    {
+      "category": "source",
+      "path": "tools/build_shader_prep.cmd",
+      "sha256": "c09a18abaf8cc197430b8b6c7be40aeade220ad5ad26a3c5f719f56ced1210ff",
+      "size": 969
+    },
+    {
+      "category": "source",
+      "path": "tools/build_tools.cmd",
+      "sha256": "feb92016b5984b04cf18f4520254a675632ccfae156abeec5317fae3237aee7b",
+      "size": 1192
+    },
+    {
+      "category": "source",
+      "path": "tools/dumpster_surface_capture.h",
+      "sha256": "d35abd6ce9aa086ed55201bd9bbaa4894fc44b8b305a1319dcc8fc5fe92be72e",
+      "size": 13867
+    },
+    {
+      "category": "source",
+      "path": "tools/extract_game_code_path_fixture.py",
+      "sha256": "a4ab0b491442a2571b6935bac688530df6a59095d1f724ae404c3fde978379ec",
+      "size": 800
+    },
+    {
+      "category": "source",
+      "path": "tools/extract_xdvdfs.py",
+      "sha256": "624834b1ae0abd662a01aae35dbb7a174386a5092a34553105d7fd760e392a50",
+      "size": 13686
+    },
+    {
+      "category": "source",
+      "path": "tools/game_entry.cpp",
+      "sha256": "89dede02d514d86bac9e4a5f90e9d12d0fee4796049b7085b74389215ade63de",
+      "size": 2316
+    },
+    {
+      "category": "source",
+      "path": "tools/generate_native_menu_geometry.py",
+      "sha256": "bd1301a1213f43818e2e14f93d9f5aa9fbaf0ad1831d67b293679fb524eaf863",
+      "size": 8195
+    },
+    {
+      "category": "source",
+      "path": "tools/model_afterimage_temporal.py",
+      "sha256": "48674abbdd8a3311822c6986fd30f468c865c1c2258f910161be66c216671834",
+      "size": 5771
+    },
+    {
+      "category": "source",
+      "path": "tools/native_options_mouse_fixture.cpp",
+      "sha256": "e406c5984c94127c8edc9cdf32b4345d30b5f1fc394b7b707f57647c1f4a7eb6",
+      "size": 2468
+    },
+    {
+      "category": "source",
+      "path": "tools/package_launcher.py",
+      "sha256": "56ef8538f572ffe56c7a8f9503c4d1a5be742cc11a367ea696c7a651e0ebec83",
+      "size": 8686
+    },
+    {
+      "category": "source",
+      "path": "tools/package_launcher_linux.py",
+      "sha256": "3e62ee20d5ec0030ec6ef6c6e46e849f7e5f75f2d24d5697eba1ee03f336e057",
+      "size": 12100
+    },
+    {
+      "category": "source",
+      "path": "tools/package_source.py",
+      "sha256": "0621590fd6306ca5e0e1f160a22b03426f0bda9cddffe55954a772ac2563ffcc",
+      "size": 15675
+    },
+    {
+      "category": "source",
+      "path": "tools/ppc_dump.cpp",
+      "sha256": "72f979c823f450f47717b21ccd85b405cd18daa2c91308770e55c5408c5bc8ef",
+      "size": 2213
+    },
+    {
+      "category": "source",
+      "path": "tools/prepare_imgui_linux.py",
+      "sha256": "12afa6020b6118c9374a0bac86638e294b2a2b0f66cb0c08b65fa450db5a46d8",
+      "size": 2245
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_afterimage_msaa.cmd",
+      "sha256": "67e3114096655f192ee0fed1451991533bfbe7e8f32e0574b9b3159fc7372636",
+      "size": 909
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_afterimage_msaa.cpp",
+      "sha256": "3a700bcc8624b7aa149a284176907c44257e4e1d57a2998532afe2ed7764c324",
+      "size": 9412
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_afterimage_precision.cmd",
+      "sha256": "572836bf36a728f1337c607acb6b18f491807474c1f3f66964a3b081ee4d61e0",
+      "size": 924
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_afterimage_precision.cpp",
+      "sha256": "dbf9fe0a24092dca330a22b80888df2e12f4bcc5909e28c5cccc58a5b85da3c0",
+      "size": 18558
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_audio_output.cmd",
+      "sha256": "81568eddd1c51795e6cb9c6bfed45fba30d3406214ac3e5bf3b91af6db5b785d",
+      "size": 673
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_audio_output.cpp",
+      "sha256": "a9b85e7067165eaa9cf21b65f342e8545c56a61c8cde44abab26cd79031678f2",
+      "size": 4527
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_camera_xrefs.py",
+      "sha256": "0dddc6a06a2e35fb702551f549acbd0901a4e5a63f0066f4ded6e68e01c986e3",
+      "size": 1020
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_corpse_state.py",
+      "sha256": "1d71ba5c2f07752736f7df0ed39b5a8cb3a6a08ce93684da3b4236d6c6a1100e",
+      "size": 10369
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_motion_history.cmd",
+      "sha256": "1ab4cdd5f853ee0c2d1a149732cbaea5349bb42861ff2c8ee3fe3e7c91520573",
+      "size": 767
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_motion_history.cpp",
+      "sha256": "c40b4611f8042f98ba23c639803ae5ac69ed8aabdaa7d2a024d1fc0aa740d0ee",
+      "size": 13329
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_view_interfaces.py",
+      "sha256": "76ff630d918ac40894d915616798d0b9dfe479c0ec9bd02c3b3382fe5da967a5",
+      "size": 2343
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_wall_recoil.py",
+      "sha256": "866bfb8e54434d2a04f80331e6479d1cac7287051dfe5a9eaab599430c90ea71",
+      "size": 3367
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_xma_decoder.cmd",
+      "sha256": "8aa50df6a051388b46957831f0a004f75ae6fb67dee30e31d3c6a2d8806f85fd",
+      "size": 833
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_xma_decoder.cpp",
+      "sha256": "479c52642a7561b7cabae90d4d5f1889157d423763e46d89e444d5b41d6e49d1",
+      "size": 2799
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_xma_pcm.cmd",
+      "sha256": "05e8c319998d5f1622f22479bef27316a3d8db20546b0f8c59157d3b3beb9d82",
+      "size": 1083
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_xma_pcm.cpp",
+      "sha256": "3fc45b0b618e1d4ecff6959ff5f1fddc5a9ea479fa5f9dd7693552d4c9efb25e",
+      "size": 3114
+    },
+    {
+      "category": "source",
+      "path": "tools/read_default_bindings.py",
+      "sha256": "d2396eac4fee5a67a968028ec35f191aa0ca0f96c9d774779de4e2f3e5f83029",
+      "size": 4165
+    },
+    {
+      "category": "source",
+      "path": "tools/read_minidump.py",
+      "sha256": "c032ea3ccd8f9679be11f84f45d4f97adac91bab7ff24c06cb3646e80eb62ff3",
+      "size": 2330
+    },
+    {
+      "category": "source",
+      "path": "tools/read_nvapi_pacing.py",
+      "sha256": "e7561daf1fc7d531a21456232c6e866e70b8b8c4ce7b8b07975abf0974d0f8db",
+      "size": 6358
+    },
+    {
+      "category": "source",
+      "path": "tools/read_prompt_alpha.cmd",
+      "sha256": "7c80bc2fbc04b3d3ab5406edd51a2ecf73c6bbea917b4f0ce6de631d59287b7c",
+      "size": 752
+    },
+    {
+      "category": "source",
+      "path": "tools/read_prompt_alpha.cpp",
+      "sha256": "60bee90dc09d17e9344a7b34ec229e386f77e9c681f7efc6a39889034d43070a",
+      "size": 3815
+    },
+    {
+      "category": "source",
+      "path": "tools/read_prompt_texture_placement.py",
+      "sha256": "6eb8cede15886220511e4600414f04bce4cf3cbfcbd7e2806c9a6b2bfc940251",
+      "size": 3125
+    },
+    {
+      "category": "source",
+      "path": "tools/run_probe.ps1",
+      "sha256": "fb85877e5ecb4a93acf670f810cdc29d4610720842427621e180e63b28e5c286",
+      "size": 1878
+    },
+    {
+      "category": "source",
+      "path": "tools/shader_prep.cpp",
+      "sha256": "0a2432b22518e3b3160334d5f897ab515882da5a0c59353d5dc3dc45fa8a850b",
+      "size": 10881
+    },
+    {
+      "category": "source",
+      "path": "tools/shader_prep_assets.h",
+      "sha256": "be258bd47e5deec243ad2484790ec5336d2be252da7038579c475bed85867b97",
+      "size": 8523
+    },
+    {
+      "category": "source",
+      "path": "tools/stage_linux_runtime.py",
+      "sha256": "445f301677dbcb0266fc62976efed1c1ae1b15785995a3a3c362ff9422a28d57",
+      "size": 14251
+    },
+    {
+      "category": "source",
+      "path": "tools/test_afterimage_route.cpp",
+      "sha256": "8ce013e4aa3c48fd087cca336bdd564ec816924faf9b0190d102d5bc00effc98",
+      "size": 9434
+    },
+    {
+      "category": "source",
+      "path": "tools/test_antenna_hooks.cpp",
+      "sha256": "ad36bb93a974c4430852c321c910986e58517302e498d615f3083375fe84e761",
+      "size": 6423
+    },
+    {
+      "category": "source",
+      "path": "tools/test_audio_gain_ramp.cpp",
+      "sha256": "d382645f9114049cd274694af2b70f91cbeea6d36868c1c791a5b3ca3e222a1f",
+      "size": 10935
+    },
+    {
+      "category": "source",
+      "path": "tools/test_audio_glitch_trace.cpp",
+      "sha256": "2ea4267cf11c7d9177e2dca557f00e78ad2671cc5d76f68faed54546b79ae87b",
+      "size": 4450
+    },
+    {
+      "category": "source",
+      "path": "tools/test_audio_graph_trace.cpp",
+      "sha256": "c81efa02586bf1df30c425aa1e8b30dda8ca72d91904451cfb953a147519dd58",
+      "size": 10539
+    },
+    {
+      "category": "source",
+      "path": "tools/test_audio_output.cpp",
+      "sha256": "8ad280e1f312ab581c82bc774aba1862d1c42b2974423a17f7e41d2d459a93bd",
+      "size": 5711
+    },
+    {
+      "category": "source",
+      "path": "tools/test_autoaim_hook.cpp",
+      "sha256": "f28b6bc3c37958cc5f4283c056d2be9c165bb4136ef7605a8b3c48e1f4f5af4c",
+      "size": 10251
+    },
+    {
+      "category": "source",
+      "path": "tools/test_capture_mesh.cpp",
+      "sha256": "a55adeea6fa1bbad062fa136e140089af01b90191679356a399e99f787642a73",
+      "size": 5435
+    },
+    {
+      "category": "source",
+      "path": "tools/test_combat_music.cpp",
+      "sha256": "44bc3691bc22b2b19717822b7b2e808dce7d800027111d3e6d57edae917adddf",
+      "size": 11604
+    },
+    {
+      "category": "source",
+      "path": "tools/test_content_flags.cpp",
+      "sha256": "6498de95a06f2cc6235bbd90e5b5038d071631fa0c78568e9e50935a88cf75c1",
+      "size": 4960
+    },
+    {
+      "category": "source",
+      "path": "tools/test_content_flags.py",
+      "sha256": "3c1fad74aaad2c98241a7ac3170b51ed80397d78ee4ef6844d15634561c321a5",
+      "size": 2765
+    },
+    {
+      "category": "source",
+      "path": "tools/test_content_metadata.cpp",
+      "sha256": "713d7399d7dd689ab33431f23fe420665dc4ac29deaa9e9bcec2d7ff14004cdf",
+      "size": 1936
+    },
+    {
+      "category": "source",
+      "path": "tools/test_corpse_grab.cpp",
+      "sha256": "235dab6786a80afd8d2767f4e02cbf8f3618a310e3b344bd00cc615a85cdbb9d",
+      "size": 54695
+    },
+    {
+      "category": "source",
+      "path": "tools/test_corpse_walk.inc",
+      "sha256": "c22694d7a658a905f31186590f3a7472d8e7426a1488b5850ad16fa87f5ac924",
+      "size": 12556
+    },
+    {
+      "category": "source",
+      "path": "tools/test_depth_formats.cpp",
+      "sha256": "caa5f89a4b03ec2eef2f1a2e67332ac0ed813818f3073fab93db791068dd9330",
+      "size": 3505
+    },
+    {
+      "category": "source",
+      "path": "tools/test_diagnostics.cpp",
+      "sha256": "760fd02cd3c76e2b7674f6611b35f3f0b1e2ba7aa6b58c46ef4ae3eb0907e2eb",
+      "size": 2846
+    },
+    {
+      "category": "source",
+      "path": "tools/test_diagnostics.py",
+      "sha256": "95080c4b1461fcf39d0782697cbf9a372a198e0ce993546055fd937d49b9a41f",
+      "size": 1969
+    },
+    {
+      "category": "source",
+      "path": "tools/test_display_gamma.cpp",
+      "sha256": "040ea6644db456a3e1c0bc7def126b6835a07565150018ac7b7d4230785e42fe",
+      "size": 9568
+    },
+    {
+      "category": "source",
+      "path": "tools/test_dropped_weapon.cpp",
+      "sha256": "d060258f5afc5b9008a773402036080ac7aa5cdc5fc0fc882c649da9cf46d123",
+      "size": 10964
+    },
+    {
+      "category": "source",
+      "path": "tools/test_dumpster_surface.inc",
+      "sha256": "299ebf1c75fada484fb790e1a30230d56cf0ae0e2993ee2f8d5f5fe4b3991fd7",
+      "size": 7369
+    },
+    {
+      "category": "source",
+      "path": "tools/test_emitter_sound.cpp",
+      "sha256": "5666352223ce65dcdd6d301a3a645f2c5470c0766a0170d1dd5f282edafe5782",
+      "size": 7022
+    },
+    {
+      "category": "source",
+      "path": "tools/test_film_grain_hook.cpp",
+      "sha256": "fc5bca48eddfa33e0f09e0f7213e72802a4d0230c28179f051b19ac9256b552a",
+      "size": 7456
+    },
+    {
+      "category": "source",
+      "path": "tools/test_frame_pacing_trace.cpp",
+      "sha256": "a79ac19a7e9fea9488fe886ff03111f87f6a65b03dc505ccd1e06685e47301cc",
+      "size": 3057
+    },
+    {
+      "category": "source",
+      "path": "tools/test_game_code_paths.cpp",
+      "sha256": "433eea50158544eee15e6d4b5944c0ec110f8f5e16dac9075f90933dc77bdae2",
+      "size": 1022
+    },
+    {
+      "category": "source",
+      "path": "tools/test_game_code_processes.cpp",
+      "sha256": "71ab5f69cdc4183e1cad41f0543feb1491ed78bb96b9c3c2a05ff8ff0b065e98",
+      "size": 5405
+    },
+    {
+      "category": "source",
+      "path": "tools/test_game_code_stamp.cpp",
+      "sha256": "0c6e1bab8ebf161be3735e03dee26556cd75182577c5ad9b89c92aa88d82e7b8",
+      "size": 3162
+    },
+    {
+      "category": "source",
+      "path": "tools/test_game_entry.cpp",
+      "sha256": "db7675c0529ca5f780bc403f3068553baabce8efa2c495e207d2f6764f39d67a",
+      "size": 3064
+    },
+    {
+      "category": "source",
+      "path": "tools/test_gate.cpp",
+      "sha256": "58cd027462bb4c0b34570a843ee2454d54c5f9b96ce0fac2a789af7e3a52f04a",
+      "size": 8829
+    },
+    {
+      "category": "source",
+      "path": "tools/test_gps_prompts.cpp",
+      "sha256": "4140ae69195fadcfcbb90f455420528fe1c0aff6d2a8e509193f26b4d77efcc1",
+      "size": 11752
+    },
+    {
+      "category": "source",
+      "path": "tools/test_installed_game.cpp",
+      "sha256": "e8dcf9c38a3703b8e24ea0c7858eeb225252f6d7c6fcdb5e8a5e15164f6561cc",
+      "size": 6989
+    },
+    {
+      "category": "source",
+      "path": "tools/test_keyboard_input.cpp",
+      "sha256": "43d7d35823a76ad2e15363d521397dce2e4f5a1debeb1068908b55a6c2685052",
+      "size": 125663
+    },
+    {
+      "category": "source",
+      "path": "tools/test_launcher.cs",
+      "sha256": "cdfafc27db2ea4e62ae6fc611cf5b97a32fd8eb95dce6a7ff08197062aca733e",
+      "size": 23851
+    },
+    {
+      "category": "source",
+      "path": "tools/test_linux_game_code.cpp",
+      "sha256": "00e04de2d582d69c3096f2c193544052b85d9a033c4b43a496ea8dd0df1d8a1a",
+      "size": 3841
+    },
+    {
+      "category": "source",
+      "path": "tools/test_linux_game_code.py",
+      "sha256": "cdc78f702bf869cc0159c6a34e8e706fde2aae50c23827d4bf1f64a028bca199",
+      "size": 4739
+    },
+    {
+      "category": "source",
+      "path": "tools/test_linux_input.cpp",
+      "sha256": "55284dcb08582b86baaecea5676f03814bedaddf003c17e58748e9105bedeb52",
+      "size": 4880
+    },
+    {
+      "category": "source",
+      "path": "tools/test_linux_net.cpp",
+      "sha256": "1489a8429b779785f9b38aa486f3b16df3b934258bd0524676b910e8ad522eff",
+      "size": 6750
+    },
+    {
+      "category": "source",
+      "path": "tools/test_melee_impact_filter.cpp",
+      "sha256": "d918ed7b901555f6491caff1e83a893fab24f7bce3e9925bf41e1437ec4a207b",
+      "size": 10337
+    },
+    {
+      "category": "source",
+      "path": "tools/test_melee_post_clip.cpp",
+      "sha256": "3dd3a33a173afddfe0d1fe66497432bcc75ae11c7efc160dc3c040023035df46",
+      "size": 9906
+    },
+    {
+      "category": "source",
+      "path": "tools/test_melee_trace.cpp",
+      "sha256": "35723206b6abbfd56afec9b85d1dd942ad59c77eedfe6314f1d7df4a704ce40c",
+      "size": 12304
+    },
+    {
+      "category": "source",
+      "path": "tools/test_menu_cursor.cpp",
+      "sha256": "20007407bf3f28aa5592b6296947480f3ddd20ed1933898bc5aad88e1dea095e",
+      "size": 6246
+    },
+    {
+      "category": "source",
+      "path": "tools/test_motion_blur_hook.cpp",
+      "sha256": "2f35abad793ab7c0a64dfceb91566da11ade9176dbab01dfe97fd96a2e746d24",
+      "size": 8122
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_gpu_present.cpp",
+      "sha256": "9b36b0ce1d29191ec537ab492fa6da8f23b08147c8dea070eff3ef20eadb0622",
+      "size": 7513
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_input_hooks.cpp",
+      "sha256": "9b3934707df3a3621dfeb96d012aaf5ddc4e4ebc38d1af6a4db7fbc543f99908",
+      "size": 31510
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_menu_hooks.cpp",
+      "sha256": "3545fe347bb9cde8c4fe8433470e4c1dd9947f277bb069280289d1e08cc7d7ea",
+      "size": 26309
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_menu_mouse.cpp",
+      "sha256": "ddf2ce8d5eeff29070103567ea97a2ecb83c27202972b73ff1d5572c1b65d0d6",
+      "size": 208391
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_prompts.cpp",
+      "sha256": "d03e7a3246a59aab4f5638993add8422a339bcf8ebf4dc166228a37c7c07efa8",
+      "size": 184409
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_save_hooks.cpp",
+      "sha256": "ca27afb1499e3e41f57a8cf5e0c0d7601a1a110119e3c3b46be70b335c650356",
+      "size": 29963
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_texture_io.cpp",
+      "sha256": "5b0bd8fc2e0b94731c2b5cb933bf36993d0436bc8f4bb5b8f8ffaeab8511a0e1",
+      "size": 3049
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_tool_wheel.cpp",
+      "sha256": "9f64a9653b4fcd0449bda221370bac8b6f59034d76a245c35101781cef30daee",
+      "size": 4963
+    },
+    {
+      "category": "source",
+      "path": "tools/test_native_video_frames.cpp",
+      "sha256": "db4c5d2e06c40b07ea161c76f005a7a43f3df9359c280a984573da543675b59e",
+      "size": 6061
+    },
+    {
+      "category": "source",
+      "path": "tools/test_options_bridge.cpp",
+      "sha256": "9520f32991c82aa9fb124dfc25ec2935549c01d1a9933992d3c41e22cd7f3342",
+      "size": 68603
+    },
+    {
+      "category": "source",
+      "path": "tools/test_package_launcher.py",
+      "sha256": "2921e182983b026fe36310859f26bd9a3e08d2bc5dbca03e52c921911a271835",
+      "size": 6533
+    },
+    {
+      "category": "source",
+      "path": "tools/test_package_launcher_linux.py",
+      "sha256": "2a3570b99eb5f6cf3a751ff86ed5816baf2bfc1524bc381b211b5f3fbe2c099f",
+      "size": 2731
+    },
+    {
+      "category": "source",
+      "path": "tools/test_package_source.py",
+      "sha256": "c7afd0d988aac237639dc5991beec18c3ab04f1ea34fa448a35b995c3f75abd7",
+      "size": 10328
+    },
+    {
+      "category": "source",
+      "path": "tools/test_pc_save.cpp",
+      "sha256": "f4d21207d311c6760164e6e739ec2f983940d9b71eeafce15deebb00bddcf13e",
+      "size": 5659
+    },
+    {
+      "category": "source",
+      "path": "tools/test_pc_save_linux.cpp",
+      "sha256": "97a538c8bd2d6107da0f285423254fb77e866cb53035afd7fb679dac48b9d6fe",
+      "size": 3908
+    },
+    {
+      "category": "source",
+      "path": "tools/test_read_container.cpp",
+      "sha256": "9b7500d5a420e0040d31d6f4ac1dbdef14a48960971ae743ee88102ccb18f6cb",
+      "size": 6148
+    },
+    {
+      "category": "source",
+      "path": "tools/test_read_container.py",
+      "sha256": "3ce48fe2009998dd326ffcddcd0901f1f4fe8bab357f73f71f5085bf78267553",
+      "size": 3777
+    },
+    {
+      "category": "source",
+      "path": "tools/test_release_updates.py",
+      "sha256": "dbb18821c0b06d364dd2ed5fa22fca1a16d57567b45961423725e2bfdbac10b4",
+      "size": 3415
+    },
+    {
+      "category": "source",
+      "path": "tools/test_samplers.cpp",
+      "sha256": "eb3a27ea4d66875500f60c1f71ff4d4894b2f509913de84853378e70858c8e6c",
+      "size": 5989
+    },
+    {
+      "category": "source",
+      "path": "tools/test_save_history.cpp",
+      "sha256": "907121ead860726440c20a5bafef3694d96248c309b6a62a64e2406c60d29199",
+      "size": 15289
+    },
+    {
+      "category": "source",
+      "path": "tools/test_save_history_linux.cpp",
+      "sha256": "62aec8a102ab08b9f35d647bc9e85e96d0e3461ecae5945dd0a50258e21d2f51",
+      "size": 5159
+    },
+    {
+      "category": "source",
+      "path": "tools/test_save_storage.cpp",
+      "sha256": "c4aaec7ee783407be3952608e88922cc5dd1234a20a831015da65ed5a45c9ca1",
+      "size": 7648
+    },
+    {
+      "category": "source",
+      "path": "tools/test_settings_menu.cpp",
+      "sha256": "d5d9f3e5c95ebc89c4770cbf427e3e932711772a04d11bb7feec0a72d949b185",
+      "size": 139349
+    },
+    {
+      "category": "source",
+      "path": "tools/test_settings_persistence.cpp",
+      "sha256": "89e5bb65250b54066505caeb552e23953a74f5bc464e24af9b4c3f1307efec34",
+      "size": 12059
+    },
+    {
+      "category": "source",
+      "path": "tools/test_setup_backend.py",
+      "sha256": "6035b9759a6cc58a939718fa3e6c01c4648a059b8de4a20fbd23fb4d24f6c8a6",
+      "size": 81979
+    },
+    {
+      "category": "source",
+      "path": "tools/test_shader_prep.cpp",
+      "sha256": "6e9c283b36ffbb55b93b20bb7a454060431368bce71245e7dfff3854f89151bc",
+      "size": 5256
+    },
+    {
+      "category": "source",
+      "path": "tools/test_shader_prep_cache.cpp",
+      "sha256": "4e32b0667ec91ba2212fd654aa3986af3cbd23b52fccc2abb342a713b73c4954",
+      "size": 3100
+    },
+    {
+      "category": "source",
+      "path": "tools/test_shader_translation.cpp",
+      "sha256": "61ac940306919edbedbbea096a252e598c92fe6d571f7291bd9fa63200341f5a",
+      "size": 5740
+    },
+    {
+      "category": "source",
+      "path": "tools/test_stage_linux_runtime.py",
+      "sha256": "551d645e6cb2e0fb1777e6e253b8c09495d673195c28d7ce8773066c30a29012",
+      "size": 4859
+    },
+    {
+      "category": "source",
+      "path": "tools/test_thrown_flight.cpp",
+      "sha256": "5bd802f2df11297b67bcca2d52b995ed819b4e45879051eab2451f1e19afa900",
+      "size": 15307
+    },
+    {
+      "category": "source",
+      "path": "tools/test_thrown_rest.cpp",
+      "sha256": "eed9c2b728e38396314130faa560b498db8a0da61f72d76841b49d05338b9db1",
+      "size": 6444
+    },
+    {
+      "category": "source",
+      "path": "tools/test_thrown_weapon_hooks.cpp",
+      "sha256": "e6d0382fc9959a85cd0e35c3340722ecfc7535e5c413a3c1c0cb9ce0b94e4d77",
+      "size": 10720
+    },
+    {
+      "category": "source",
+      "path": "tools/test_tutorial_mask.cpp",
+      "sha256": "e44eb9fcd1426852797d8ed9c8836ed23b391638b66bd02c47e26cd8836e4344",
+      "size": 4622
+    },
+    {
+      "category": "source",
+      "path": "tools/test_view_camera.cpp",
+      "sha256": "bb632ac098199548a79ba18891e800f56049af755f9e8859a19f057d43b2ce39",
+      "size": 22875
+    },
+    {
+      "category": "source",
+      "path": "tools/test_view_cinematics.cpp",
+      "sha256": "3fde916bfa044d74ea1baab6a86be46a25851ee8f0bc97bb5c96e80851a874a1",
+      "size": 19597
+    },
+    {
+      "category": "source",
+      "path": "tools/test_view_hud.cpp",
+      "sha256": "1c9351e8ffdbe30e90a5f3cdf50869d1535a08b7245eb97d79a1446e6bb0e539",
+      "size": 14370
+    },
+    {
+      "category": "source",
+      "path": "tools/test_wall_melee.cpp",
+      "sha256": "5d3c42ef566bb673d99f99e81d11ef14268f50d65c9f1103729b2ac2909db490",
+      "size": 14036
+    },
+    {
+      "category": "source",
+      "path": "tools/test_wall_recoil.cpp",
+      "sha256": "42b84fe71ee8c8a088b557e49429ebfa8643f80a5ac95145dc669444e7cc12a6",
+      "size": 39258
+    },
+    {
+      "category": "source",
+      "path": "tools/test_wall_surface.cpp",
+      "sha256": "193b61f9bdd8ec1e75c1fa87f09cecf8884990fd5c44245cfe70cff42d570cfc",
+      "size": 10003
+    },
+    {
+      "category": "source",
+      "path": "tools/test_weapon_contact.inc",
+      "sha256": "a8211c44ae415374e5a04c5b65c5029077d8244cf579fc4abdf74db49f1bfe4f",
+      "size": 16724
+    },
+    {
+      "category": "source",
+      "path": "tools/test_xma_decode_trace.cpp",
+      "sha256": "ef340a23e1f69cae70a156738aa50d138fde953276ce5fb6746658fb3c74c548",
+      "size": 5191
+    },
+    {
+      "category": "source",
+      "path": "tools/test_xma_pcm.cpp",
+      "sha256": "cd0eb941303a828860cc0b4b564eaa433a0f49bb860944868d1d08f3c56b3a33",
+      "size": 5990
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/LICENSE.Xenia",
+      "sha256": "369ea6b0f7ba57544067e9d470ca82a927da787fb0a749b11cb55f1fd0ba47ae",
+      "size": 1481
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/README.md",
+      "sha256": "4ff6ec8fafcc6ca9902d3579e9467ec6af268d45682836914c232de0b1a38f7a",
+      "size": 2736
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/apply.cpp",
+      "sha256": "c6101e1e4e6cee512cd21f0e9ad1bfcc0b14c07eef598e02ae748d3ec1a2dce4",
+      "size": 12074
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/build.cmd",
+      "sha256": "1a3974ede594c37bb2ea652eb75e097b214a70df427dc83f78a9e6221d499d05",
+      "size": 906
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/extract.py",
+      "sha256": "7d26a1d802cd9ee8ba038504e12ce3f7ce96e525788694f7c61a228061d8ebc9",
+      "size": 5020
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/COPYING.LIB",
+      "sha256": "a190dc9c8043755d90f8b0a75fa66b9e42d4af4c980bf5ddc633f0124db3cee7",
+      "size": 26430
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/lzx.h",
+      "sha256": "53bdf5734c7166c9e46de6c87027140c8fc19be98135ca121f4b61ae6fb84ad6",
+      "size": 10516
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/lzxd.c",
+      "sha256": "a1f3f37f794f87b39c0d52693a7c628b41b0709269448828684f48c06bb1b5c9",
+      "size": 35316
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/mspack.h",
+      "sha256": "aa5dbdfa6d6074d120e88e60172c6f234881b1cf055bfc7e1e8dd45eda0018e1",
+      "size": 90809
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/readbits.h",
+      "sha256": "6da79652195d5cfd7323de246a4843de4df42c45cd6c0c7cce572c71fe64251c",
+      "size": 8367
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/readhuff.h",
+      "sha256": "b924296e24666621be3864d2de1f3f8c9fc422d1c1ca6bf07b8e40cdd9258388",
+      "size": 6446
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/mspack/system.h",
+      "sha256": "62af1fae3d013dbb6c7903def419299231cbf98400fadb60c5f7e95aa1a490d0",
+      "size": 3350
+    },
+    {
+      "category": "source",
+      "path": "tools/title_update/test_update.py",
+      "sha256": "3d8136c22db4adecabf2cb3da81f16f36c30679b2e9efd18222e7a48d333848d",
+      "size": 3687
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_afterimage_route.cmd",
+      "sha256": "0ea36f01357fe3b0025b25c3c5424f3b9879f5c770cf40236247b500056e1e93",
+      "size": 862
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_afterimage_shader.cmd",
+      "sha256": "907991adfaa1b52f6ad8974778effe7b19c31da33a85eee0a5ae96cb75fc008f",
+      "size": 164
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_antenna.cmd",
+      "sha256": "c443b07a35be851876cb58651bdb6f77b990e33b12e16534a953b026afb5e980",
+      "size": 680
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_format.cmd",
+      "sha256": "a5376697320fdb92cc7eb8b9ba05d0624f948b31fa270830ce0870b9186c2261",
+      "size": 724
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_format.cpp",
+      "sha256": "190b74ec6bb8c47250d6b2b793e5091f2310bef3c1785bf263c0f3b65326da6a",
+      "size": 7381
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_gain_ramp.cmd",
+      "sha256": "ba7af50317b16a195a22bdc836cac87759e660ee3cb3a783fd577e9dec9b6225",
+      "size": 731
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_glitch_trace.cmd",
+      "sha256": "c4501b46675673d035e9989c1dc87c0d0801e660faed6beff08945d0614d2bd6",
+      "size": 661
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_graph_trace.cmd",
+      "sha256": "a45315b3ba773751e7f3b0cf71eb4aff4a7cbbea5bbfc7eb839b549f739d6ecc",
+      "size": 737
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_output.cmd",
+      "sha256": "d57cc12cf03295533a67b2e2cbe01f9222997e1d30147c184a9e6a872a1f75ab",
+      "size": 674
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_reverb.cmd",
+      "sha256": "6b79bd18cbd64986b682497bf960eadeec4685ce32e6465a7dc4d214c71e5732",
+      "size": 725
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_audio_reverb.cpp",
+      "sha256": "3a31f52a577f4c1e00e582f61f98144ad34d6c57dc78e0819880588a9ab049ef",
+      "size": 2081
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_autoaim.cmd",
+      "sha256": "84cb1f90e4e5c84d35b4b528ae9c46601634b2afe5eb164f052355cc5154685e",
+      "size": 677
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_capture_mesh.cmd",
+      "sha256": "a180e25b0386b88f84a85fa51f53e9c08b4ef4830c9d8fa8c3db26e67e4c9f8c",
+      "size": 617
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_combat_music.cmd",
+      "sha256": "156bb645fc5412285bced1eeef23cb09f04974d9ed8b223442e8ae1676b8fdd5",
+      "size": 677
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_corpse_grab.cmd",
+      "sha256": "a482bce29e8284c82a6c2bba0617791080a062e618cb1d9621af3512fc96e44c",
+      "size": 674
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_depth_formats.cmd",
+      "sha256": "ddb7ee358e5b616b22e05efcf7986e1fcbd7fb47c76fbca6f78406e2c02f4c07",
+      "size": 620
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_diagnostics.cmd",
+      "sha256": "79554206bb1eea74b5a3004272085cbeb81cbc8d1faeb97d9b23d5f07cf0e19a",
+      "size": 1128
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_display_gamma.cmd",
+      "sha256": "df130f162cd46a1e51b153169dc86e4353ca6d4bbc106d9a223acd6dd3f96184",
+      "size": 684
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_dropped_weapon.cmd",
+      "sha256": "e62bdfbc593b242de57b3b82d41083c0176ba3ccc84b8aebed90d2f23447e22e",
+      "size": 877
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_emitter_sound.cmd",
+      "sha256": "84ca500f7f3e7971af668363796f8668a0771d2c1ed071598e73eb95a4d8f204",
+      "size": 680
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_film_grain.cmd",
+      "sha256": "7fea71e8cad37fa3c75d00f17f473d0ffe07e1fddeb366ab3faf0ee66767356e",
+      "size": 689
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_frame_pacing_trace.cmd",
+      "sha256": "1620ae9570937052efa340e1524d45b90bde8122fe3322935fa1b9aaebdfbcaa",
+      "size": 672
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_game_code_processes.cmd",
+      "sha256": "59a30604d580868f3a3c6204be2ddbd7e984041dc3e5092eedf1f524369abdc8",
+      "size": 690
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_game_code_processes.py",
+      "sha256": "ffea279c5ac4b3ff5d90d52a6c73df9ee26a579d402b59442cbc8c82e4ecbe6a",
+      "size": 1072
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_game_code_stamp.cmd",
+      "sha256": "0af438206491b56b7050a976fdfeae5c034707f416cd6ba8e9c4126fa0e405ae",
+      "size": 768
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_game_code_stamp.py",
+      "sha256": "ae2966f33f893c2e42f4bbe2e5b5514f21b34d888a08eced73a0aae9499f44fa",
+      "size": 1248
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_gate.cmd",
+      "sha256": "f59b8612f8f0078fdcf06a74f4afc731c4575f8e105f3eb490b562217daffb69",
+      "size": 653
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_gps_prompts.cmd",
+      "sha256": "c4eaa060bad7222aec4b05ba755db782a930d8afce0d094eea377e335aa1d286",
+      "size": 811
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_gpu_windows_port_guard.cmd",
+      "sha256": "86ceae48d31d1ebee9db42be31ecd97ef4ce63d913b942f6b3cd3d6101b13911",
+      "size": 1398
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_indirect_branches.py",
+      "sha256": "986a9b0be6ae82217f998fa9ca9b375b8755b608b45d40b2a34703d3661ed934",
+      "size": 6600
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_keyboard_input.cmd",
+      "sha256": "99bef415a7f936f87a1ad9518d8e13e7e945874b7f1a1cd33df13e3f74acdeff",
+      "size": 984
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_launcher.ps1",
+      "sha256": "c0a5eabf8730f48b206155d582a71e3853b95d0f60981e4e0976715815a741c6",
+      "size": 995
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_launcher_bundle.py",
+      "sha256": "ed962be232d3225006f1c1fac06614b0cbfa01ef4565015c907a426081eee888",
+      "size": 2511
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_melee_impact_filter.cmd",
+      "sha256": "ac06005f527e66a2cad5b861f241aa1f8aec36dd1dcb72975e0c76df1842ad3b",
+      "size": 769
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_melee_post_clip.cmd",
+      "sha256": "8b208aed0227043945cdb3c3422cf2d93c21cd630a1e104127513e75d1a3f742",
+      "size": 686
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_melee_trace.cmd",
+      "sha256": "8d9f17b839361c55c9469e35f157675ea529db8ef93ec28a75dbf2a31be11e96",
+      "size": 748
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_menu_cursor.cmd",
+      "sha256": "9cdde07ded2639ba4c1ea94eaa23593b31b46230e0887d28ea3bddcccb548c2c",
+      "size": 901
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_motion_blur.cmd",
+      "sha256": "abc0d12b963c402ca93f62bb3fbc56b7cafa8345c896a4af0a7973c5f838c7ca",
+      "size": 681
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_input.cmd",
+      "sha256": "01f76009f61133f9b98b8b109b2a20bf0835f5c1a9e13e223f77a016cd2e668b",
+      "size": 685
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_menu.cmd",
+      "sha256": "bd9a3239633832b17951488c8d71421b716aaec000c14283dfc20ee0b4fa7b8c",
+      "size": 682
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_menu_mouse.cmd",
+      "sha256": "ee8c8685fe2610d583ca59111e678dd82e5417deb748e6259dab40a9c69238a7",
+      "size": 819
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_pause_contract.py",
+      "sha256": "6fd19c5489e1cd4a5ed418711b22931293442d50cd8e8ff7fe4ee1501420f1aa",
+      "size": 3056
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_prompts.cmd",
+      "sha256": "b05afc67848681136f58767bb481898988590c1fd354e97c7a23c6b87acb2005",
+      "size": 683
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_saves.cmd",
+      "sha256": "27735fffeb4ccd3f9918c6de8c92945663c3c008e1357488573c8ed0029d3a32",
+      "size": 692
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_tool_wheel.cmd",
+      "sha256": "4df0a33560b1ec43d65c49eb12a2e839bb17d4d2dd3c8a31da6edb615162af1b",
+      "size": 692
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_native_video_frames.cmd",
+      "sha256": "b37fb734dff65f943f9220a35f282bd1f8fac0127088f6c427d17f6a7cf5bf19",
+      "size": 698
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_options_bridge.cmd",
+      "sha256": "fa481a24439e1294c31b61572cc5017ab4d8ddc96a3453228b704f11c2f31820",
+      "size": 683
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_pc_save.cmd",
+      "sha256": "7d587d1689dafb1abe87d8c554eeb4ff13547e0f6d8328679af7b6931d099d52",
+      "size": 692
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_runtime_exports.cmd",
+      "sha256": "37f404a3d171e5f7637c1337d2dbc8fb0c0398fe9d76f4f7f8cffc4cde61ef70",
+      "size": 1266
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_runtime_exports.cpp",
+      "sha256": "d329e700ae9acc2001b14cf3627b77689d36fc4033bcacfb88253a1e8d6504dc",
+      "size": 2062
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_samplers.cmd",
+      "sha256": "646a15053327b3a65fed00b443018d57b4320d8a83043f78d7e5bac00bd8303d",
+      "size": 638
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_save_history.cmd",
+      "sha256": "5c401ab7f916d4f317ad34918ab994049d4acd0af1fd2cdbdd491e1d1d4d0879",
+      "size": 749
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_save_storage.cmd",
+      "sha256": "f840a9635714ebf91e793bbfdf6d4f7a2055bb49169cdac889bdac3b31005e54",
+      "size": 792
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_settings_menu.cmd",
+      "sha256": "978d8c0c0834ca50f3ad0b480362294a1c1e550e2de566407bcb8ca9e4f360c0",
+      "size": 879
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_settings_persistence.cmd",
+      "sha256": "6b08138ff7f3cad9aebe720b108b146a2556afdc6b82fd77fbeba4cbe56dc65f",
+      "size": 727
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_shader_prep.cmd",
+      "sha256": "e0572041797dfb8ec5186b95497b8aa7fc486d95eeb65804190f13400a11391c",
+      "size": 797
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_shader_prep_cache.cmd",
+      "sha256": "43384e59233d32278e3a8020bf705171016f3d8eebed8dd8dab91eccdd1d6069",
+      "size": 749
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_shader_translation.cmd",
+      "sha256": "9deea17c21989d9e90038e05a9bd3ed7029e47f5e6cc9f9277140c13272f2874",
+      "size": 701
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_thrown_flight.cmd",
+      "sha256": "414df701fac82bd3e6c5933efbc0d54eb717d2bc2fc1ad0d9d9ce2aad3455d0c",
+      "size": 939
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_thrown_rest.cmd",
+      "sha256": "b6012db4ea8a55b98692309c8f6611274432f296ba6b2de9d031b19f8a95144d",
+      "size": 674
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_thrown_weapon.cmd",
+      "sha256": "613ab03d70980700837d9afd804e8d7e694cb1f6d51a5313b2c80d260c59152b",
+      "size": 876
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_tutorial_mask.cmd",
+      "sha256": "936c15502195aa8ebe967c08ca17192e3f84d485ec9038278275bae7ae7c750f",
+      "size": 682
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_video_mode.cpp",
+      "sha256": "1ffa9772dbfa35deca743d03340b41442b899802ed18b4b2c70d2e20a8a2c5f2",
+      "size": 1417
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_view_camera.cmd",
+      "sha256": "7e93ce0e2dae3f0fda09cdf0e7dc1cdc3040e35def676ae7798f73d2abe08962",
+      "size": 674
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_view_cinematics.cmd",
+      "sha256": "03d22ab06ec560598d115c8a815f1d26239dcc85b4c1b2215b0ed602bcd56b9e",
+      "size": 686
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_view_hud.cmd",
+      "sha256": "7d813c24112d193bdc07879ff8c91b7b194b9b5f2aa49bbfdc002528aeea479d",
+      "size": 665
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_wall_melee.cmd",
+      "sha256": "19b3311915269bc1213c0f3b9ff5466e6ca1db1f46a74b052e67e866ac028195",
+      "size": 832
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_wall_recoil.cmd",
+      "sha256": "7e4829eecb67f45b26e7007ad1ef2385fe7efe6246f21e7eace7419279ae8973",
+      "size": 756
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_wall_surface.cmd",
+      "sha256": "023b97ac8ec9365bf70509378d85a39e1122d5741683132261cf2cc8c7d0177d",
+      "size": 791
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_xma_decode_trace.cmd",
+      "sha256": "6e9f98b31003a8d7a0ad8a7447c695c804387eafcf8e6d3e2d156799c3d1e3cb",
+      "size": 655
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_xma_pcm.cmd",
+      "sha256": "8b71001a2582a3a02511cf96d45b539a4e737b2e758ae83863fabd6fed059863",
+      "size": 692
+    },
+    {
+      "category": "source",
+      "path": "tools/view_prompt_bc3.py",
+      "sha256": "ce3794b0485ac4195b281f7f87e6e94a7869a057268013623801f4f9e42066c2",
+      "size": 1576
+    },
+    {
+      "category": "source",
+      "path": "tools/wall_surface_capture.h",
+      "sha256": "1ae21e32130ebd30060048bee7e3ec016381d7363e4bea3311bd2dca073113ee",
+      "size": 84764
+    },
+    {
+      "category": "source",
+      "path": "tools/xdk_probe.py",
+      "sha256": "8d1fb9bc425264ef6b47ae97611cb6d0ee739dba6c30aa5671966eb913675faa",
+      "size": 4641
+    }
+  ],
+  "kind": "source",
+  "limitations": [
+    "An allowlist, known retail hashes and filename/signature checks are not a license grant",
+    "No game executable, generated PPC or runtime game DLL is included; building needs user-supplied game data"
+  ],
+  "policy": "No playable game data; documented presentation assets retained",
+  "schema": 1,
+  "sdk": {
+    "base_commit": "acb3d86cac9205bfad6f9b8493ba48db8cd5a6d1",
+    "local_changes": "Current patched SDK source is included; per-file hashes below are authoritative",
+    "origin": "https://github.com/TGP482/Xbox360XEXRecomp.git"
+  }
+}

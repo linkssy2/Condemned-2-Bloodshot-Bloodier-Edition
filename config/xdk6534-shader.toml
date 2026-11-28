@@ -1,0 +1,14 @@
+# Condemned 2 TU version 0x201 shader fields; merge with verified graphics layout.
+# Exact TU semantic linker: 82668ED8, evidence/xdk-shader-semantics-tu.txt.
+# Original game shader library: evidence/xdk-shader-container-validation.json.
+[layout]
+# 772 vertex and 390 pixel containers in shaderlibraries/yeti.shaderlib.
+Shader_Magic = 0x102A11
+# TU 82668F48..82668F54 reads the PS interpolator word at+20 and inputs at+32.
+PixelInfo_Inputs = 0x20
+# TU 82668F24..82668F40: VS output array starts info+4*(skip+elements+9).
+VertexInfo_Skip = 0x18
+VertexInfo_ElementCount = 0x1C
+VertexInfo_Elements = 0x24
+# Output count is taken from (info[0x14] >> 5) & 31 in TU 82668F20.
+# Leave VertexInfo_OutputCount unspecified so the existing runtime uses that path.

@@ -1,0 +1,18 @@
+Microsoft Visual C++ Runtime
+
+msvcp140.dll, vcruntime140.dll and vcruntime140_1.dll are unmodified
+Microsoft x64 redistributable runtime components. They are copied from the
+installed Visual Studio C++ toolchain's VC/Redist/MSVC/<version>/x64/
+Microsoft.VC143.CRT folder, selected by the build's VCToolsRedistDir environment.
+Each executable has an app-local copy. No system installation is performed.
+
+Copyright Microsoft Corporation. These files retain Microsoft's license
+terms and are not covered by the recompilation project's source-code license.
+The Visual Studio license and its Distributable Code terms govern redistribution:
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+https://visualstudio.microsoft.com/license-terms/
+
+Windows 10/11 supplies the Universal CRT and the Windows graphics/audio system
+libraries. The game also needs a compatible Direct3D 12 graphics driver.
+The exact DLL source versions and hashes for this build are recorded in
+evidence/portable-runtime-audit.md in the source project.

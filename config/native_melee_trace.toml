@@ -1,0 +1,25 @@
+# TU0x201's original MELEE_IMPACT_FX path. C2_MELEE_TRACE=1 enables
+# bounded observation only; original instructions and collision results remain.
+[[hook]]
+at = 0x823A62FC
+call = "TraceMeleeImpactEvent"
+regs = ["r3"]
+
+# The wall wrappers at649C/6500 retain the original query/surface traces before
+# applying their narrowly scoped correction; each address has one hook.
+
+# The early-query gate at6540 retains TraceMeleeImpactEffect only for an actual
+# dispatch; this address has one hook in native_wall_melee.toml.
+
+# Native capsule contact, before the original callback writes its result byte.
+[[hook]]
+at = 0x82543A28
+call = "TraceMeleePhysicsContact"
+regs = ["r3", "r4", "r5", "r6", "r8", "r9"]
+
+# Final HOBJECT resolution (including native group13/15 remaps), before the
+# original null-world rejection. This trace never changes contact policy.
+[[hook]]
+at = 0x82543BBC
+call = "TraceMeleePhysicsResolved"
+regs = ["r1", "r3", "r30"]

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import package_launcher_linux as bundle
+
+
+class PackagingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix="launcher-package-test-")
+        self.base=Path(self.temp.name)
+    def tearDown(self):self.temp.cleanup()
+    def test_existing_user_folder_is_untouched(self):
+        root=self.base/"existing";root.mkdir();sentinel=root/"settings.toml";sentinel.write_text("keep")
+        with self.assertRaises(RuntimeError):bundle.Package(root)
+        self.assertEqual(sentinel.read_text(),"keep")
+    def test_redirected_output_and_parent_rejected(self):
+        actual=self.base/"actual";actual.mkdir();link=self.base/"link";link.symlink_to(actual,target_is_directory=True)
+        for root in (link,link/"new"):
+            with self.assertRaises(RuntimeError):bundle.Package(root)
+        self.assertEqual(list(actual.iterdir()),[])
+    def test_exact_duplicate_and_conflict(self):
+        package=bundle.Package(self.base/"package");source=self.base/"input";source.write_bytes(b"verified")
+        destination=package.file(source,"payload/file");package.file(source,"payload/file")
+        self.assertEqual(destination.read_bytes(),b"verified")
+        source.write_bytes(b"different")
+        with self.assertRaises(RuntimeError):package.file(source,"payload/file")
+        self.assertEqual(destination.read_bytes(),b"verified")
+        with self.assertRaises(RuntimeError):package.file(source,"../outside")
+    def test_copy_readback_mismatch_rejected(self):
+        package=bundle.Package(self.base/"package");source=self.base/"input";source.write_bytes(b"verified")
+        with patch.object(bundle.shutil,"copy2",side_effect=lambda src,dst,**_:dst.write_bytes(b"damaged")):
+            with self.assertRaisesRegex(RuntimeError,"readback"):package.file(source,"payload/file")
+        self.assertEqual(package.copied,{})
+    def test_host_platform_and_gpu_libraries_excluded(self):
+        output="libgtk-3.so.0 => /usr/lib/libgtk-3.so.0 (0x123)\nlibc.so.6 => /lib/libc.so.6 (0x123)\nlibstdc++.so.6 => /lib/libstdc++.so.6 (0x123)\nlibgcc_s.so.1 => /lib/libgcc_s.so.1 (0x123)\nlibvulkan.so.1 => /lib/libvulkan.so.1 (0x123)\nlibGL.so.1 => /lib/libGL.so.1 (0x123)\n"
+        with patch.object(bundle,"run",return_value=output):self.assertEqual(bundle.dependency_paths("fixture"),{"libgtk-3.so.0":Path("/usr/lib/libgtk-3.so.0")})
+        with patch.object(bundle,"run",return_value="missing.so => not found"):
+            with self.assertRaises(RuntimeError):bundle.dependency_paths("fixture")
+
+
+if __name__=="__main__":unittest.main(verbosity=2)

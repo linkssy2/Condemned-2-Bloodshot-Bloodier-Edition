@@ -1,0 +1,45 @@
+# Condemned 2 TU 0x201, SHA1 d10110a201469d5d1fe75cb71bcaedd497544f26.
+# Verified against the loaded image; see evidence/input-tu-verification.txt.
+[symbols]
+Camera_MouseLook = 0x82306DD8
+Input_InHud = 0x822D3038
+IsMeleeWeapon = 0x82302DB0
+
+# Release the native directional repeat before frontend +896 and base UI guards
+# can discard key-up. Keep the original return value and GFx event eligibility.
+[[hook]]
+at = 0x8234DAF8
+call = "C2ReleaseMenuDirection"
+regs = ["r3", "r4"]
+
+[[hook]]
+at = 0x82366E08
+call = "C2ReleaseMenuDirection"
+regs = ["r3", "r4"]
+
+# Hook must finish the native body-modifier update before the separate Gun Melee
+# binding may emit RT. Observe only; preserve the original update and dispatch.
+[[hook]]
+at = 0x823A6024
+call = "C2ObserveGunMelee"
+regs = ["r31"]
+
+[[hook]]
+at = 0x82312FD0
+call = "C2CompleteGunMelee"
+regs = ["r30", "r28"]
+
+# Client pause packet 0xA0: first bit is pause, second is !save reason.
+# Observe normalized values before native audio/timer calls; do not skip them.
+[[hook]]
+at = 0x822D1620
+call = "C2ObserveNativeSavePause"
+regs = ["r29", "r11"]
+
+# Shared checkpoint preparation (message0xBB, state5): retain serialization and
+# acknowledgement, but do not mark gameplay as loading for video-memory trim.
+[[hook]]
+at = 0x82354EEC
+call = "C2SkipCheckpointLoadingFlag"
+on_true = 0x82354EF0
+regs = ["r30", "r31"]

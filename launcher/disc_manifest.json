@@ -1,0 +1,437 @@
+{
+  "schema": 1,
+  "title_id": "534507EF",
+  "base_xex_sha256": "554b2ae2c3abfe6f33d6b7c7616e89c725c8008cff675f481a6df918110310fd",
+  "files": [
+    {
+      "path": "$systemupdate/su20076000_00000000",
+      "size": 7237632,
+      "sha256": "43620a7c13597850aad3bdc308ae14e690bd2ee18bcdacff97bd5d53508c73c6"
+    },
+    {
+      "path": "autoexec.cfg",
+      "size": 83,
+      "sha256": "f1eb67d1a1d4a46f8e24cf94e7d02b07ef22b9aed18c16c7653ec4087bf86986"
+    },
+    {
+      "path": "cmdline.txt",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "default.archcfg",
+      "size": 47,
+      "sha256": "ccc662c2f560fe715127c787ae90168ab49a5315f9204926fac2d1c537be8a8e"
+    },
+    {
+      "path": "default.xex",
+      "size": 10137600,
+      "sha256": "554b2ae2c3abfe6f33d6b7c7616e89c725c8008cff675f481a6df918110310fd"
+    },
+    {
+      "path": "game/fx/test/tar_test/tar_test1_dv.vid",
+      "size": 126336,
+      "sha256": "ace3f6a90b89d83b16d8ea3a4f750c65caaa4107d6abfc2322c249b882c6909c"
+    },
+    {
+      "path": "game/fx/test/tar_test/tar_test1_nv.vid",
+      "size": 1500932,
+      "sha256": "6019aaa27fe142b4601b1107b39ec09a51c227f38856223e101bcd0d70a6a8a7"
+    },
+    {
+      "path": "game/fx/test/tar_test/tar_test1_sv.vid",
+      "size": 1556392,
+      "sha256": "f659dcc4f494ee2cf1cd335e3a980702f724e8f9c30023943ff4205d0613ec39"
+    },
+    {
+      "path": "game/interface/menu/movies/attractvideo.vid",
+      "size": 67056412,
+      "sha256": "664de29289c53bd2d8f985c553f0df39a15c268741e1e7404bad41c015c69a78"
+    },
+    {
+      "path": "game/interface/menu/movies/esrb.vid",
+      "size": 2826384,
+      "sha256": "3c310909cc49185576e06aeba8471f34b05b58e8141a3c9b098db5d8daccf774"
+    },
+    {
+      "path": "game/interface/menu/movies/hd_sega_0411.vid",
+      "size": 1294600,
+      "sha256": "4de7575b64246780e99ca628fe664abc51db24402f435c6bcf664d0c3ce841e1"
+    },
+    {
+      "path": "game/interface/menu/movies/jasoncomp.vid",
+      "size": 5005316,
+      "sha256": "b4f7711f22d8c19c74031bfc1ccfa101c18205428eae06048d9b232d97fe1794"
+    },
+    {
+      "path": "game/interface/menu/movies/monolithbumper.vid",
+      "size": 4966556,
+      "sha256": "e0f2da86700b18414c1a752ac6d866982f4a71266f65b333552934f466972566"
+    },
+    {
+      "path": "game/interface/menu/movies/wbglogo2.vid",
+      "size": 13577172,
+      "sha256": "7a3a9830a633ea2a3968d6990d810a7dfd2b52fee2c3cd468dac09b323d26fe9"
+    },
+    {
+      "path": "game/interface/menu/temp/test_ether_amoeba.vid",
+      "size": 8015408,
+      "sha256": "c2b21fee5037890607355c9ecbbfdb661768e8041829a114092b8cdecabbc23e"
+    },
+    {
+      "path": "game/interface/menu/temp/test_ether_caustic.vid",
+      "size": 8015616,
+      "sha256": "222cfa27b06eebfee3ba3b825129a91b903cc49300db22812cdbda7e6c3ac36c"
+    },
+    {
+      "path": "game/materials/medical/tar01_ce/tar01anim_s.vid",
+      "size": 1101008,
+      "sha256": "fd73891119e6a90eaa9a1c032cd0bf08490b012b009e21a10dcc99fa848592b9"
+    },
+    {
+      "path": "game/materials/scuoffice/hallucination01_ce/mmscare1.vid",
+      "size": 45008,
+      "sha256": "ffb697e02b450fc5663a3da49175a4c55c9e88b7174eef9ae5034171815c4b96"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m01_060_maskedmanontv.vid",
+      "size": 1077936,
+      "sha256": "84d92f280a10c669a66a6eeed27035d7e163e04de46815b4c46efb165d8e579a"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m01_182_mskdmanvhorn.vid",
+      "size": 1125020,
+      "sha256": "6b63679f24d8472d38504c0258bde1ebdd988e3d3416d8d00a5e71bc5205d879"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m01_215_mskdmansonic1.vid",
+      "size": 1001088,
+      "sha256": "15626d0fc3b43abe3dab2f880cedf5dbb96e0dffd422f42bd3da9d5274e7ed6d"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m01_216_mskdmancity.vid",
+      "size": 757848,
+      "sha256": "a8d2d92cdfa792ef5d9b67435280e98921c1facdb178b5f6d09d0de07949da77"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m01_217_mskedmancrow.vid",
+      "size": 1122928,
+      "sha256": "a340de9d8e61432f00d2431ace281b489d3c1184e56f3a5aceb6fe72380b6021"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m02_072.vid",
+      "size": 18258436,
+      "sha256": "f387dde4b13b43adf86a5d910d5a61992066f3c803dab1ede2f3a4fd4dec8877"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m02_072_streets.vid",
+      "size": 1207712,
+      "sha256": "bae05f52f8a83ec1308e4eb8c01c38bb3336e9a3c4fcb894a6d2a4d78777ce3b"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m02_074_prestonhotel.vid",
+      "size": 1394684,
+      "sha256": "f269a40129d0f3d4f96d9d50c6a5870fd35688ce75d8f8100f7ffdea6bb2d8b3"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m02_074_prestonhotel_alt.vid",
+      "size": 1394676,
+      "sha256": "77d3b49be79e3c615bb655c104e831ab1800c3a2af188a9d679348aeffe1b1ad"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m03_073_tonytakingfire.vid",
+      "size": 1249136,
+      "sha256": "ad68a97d6f26d998346a2ab660c8acfb99c60e94a31df83668028ae4cda5c45f"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m04_157_groundzero.vid",
+      "size": 896324,
+      "sha256": "b2cb9243d0ff76da5530017c24fa12b3a2f4f4699c8bce89db52ed4ddc1c7e9e"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m04_158_mayorstatement.vid",
+      "size": 1003348,
+      "sha256": "19ae360ebc91b6023c3659e1e4834462e7d4d65073323a62428d6b944b373bca"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m06_228_mayorfounddead.vid",
+      "size": 1500740,
+      "sha256": "e806822cbdd1ac87b3f7fb003b687cd6d7f1334a7eef63c45107b6cc50efa683"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m06_229_museumlooters.vid",
+      "size": 1376940,
+      "sha256": "4b126a8786df50bec5657fae68c1c1aa5f9807c19a8d53a46f125ae6dc89a65b"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m07_241_professor.vid",
+      "size": 1082892,
+      "sha256": "eb9451bef0792c3fb5adc626328a041757a49e4ea0e963738d01b123033f6365"
+    },
+    {
+      "path": "game/prefabs/global/gameplay/antennas/tvant01/video/m07_242_vanmissing.vid",
+      "size": 1009876,
+      "sha256": "8b88b2dbf117202ad082b7304ee5bf8d0e0109608cf1699d6cc2d2c830797770"
+    },
+    {
+      "path": "game/prefabs/global/general/equipment_security_01/m06_skx.vid",
+      "size": 529028,
+      "sha256": "b0420f4b4c7d0bb55698bfc569183c88841293c9f2343a27fc49dff21e32b05b"
+    },
+    {
+      "path": "game/prefabs/lodge/gameplay/video_screens/vanhorn_intro.vid",
+      "size": 749468,
+      "sha256": "0c82fc4dcd11f3ec708933fd013a9c36c813a1217f583e4ee8b2063181ed09e7"
+    },
+    {
+      "path": "game/prefabs/museum/gameplay/securitycam/m06_skx.vid",
+      "size": 621496,
+      "sha256": "e615d8f702fc94d4e553e7dea8cf65e97c144cae687546700efd66e3b3e16f4c"
+    },
+    {
+      "path": "game/ui/fieldkit/loop/fieldkit_loop.vid",
+      "size": 279292,
+      "sha256": "e9a678f0fa3ff6859278dbab0aa7117861b2a0b4c4d67d7563e8f2503ccd82df"
+    },
+    {
+      "path": "game/ui/fieldkit/loop/fieldkit_loop_correct.vid",
+      "size": 377492,
+      "sha256": "8ef46348e66b99a8b531d2ff79370db411375c41b4a2ec30a801b247095529e4"
+    },
+    {
+      "path": "game/ui/fieldkit/m02/fieldkit_m02_a.vid",
+      "size": 1732908,
+      "sha256": "5d3a62968e37d34492013f4912b335b01868bfe8405862364da931d0aebe0e16"
+    },
+    {
+      "path": "game/ui/fieldkit/m02/fieldkit_m02_b.vid",
+      "size": 980104,
+      "sha256": "d8a4739f40e54d114dba992e01c97be7136ae95ef9e82df99aa32a3c1d6341d4"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/1/m06_1_a.vid",
+      "size": 3003888,
+      "sha256": "a13c94817a7c98149e2c61e46f40e7d68f70ba94a7c83bedd8df975d437a127d"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/1/m06_1_b.vid",
+      "size": 1510204,
+      "sha256": "cd62e312b7da5a226a42b3543625d7a445fb3326355687dda086ee3c61aafb4a"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/1/m06_1_c.vid",
+      "size": 1432508,
+      "sha256": "136208482f3d5aef8438d5e005bdbbe224f41a3f81443f462cd6aca4e3384e99"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/2/m06_2_a.vid",
+      "size": 1510256,
+      "sha256": "7c162bf76457aff3423b713e3ae22ef46d8c8e5874efb736641432bc5aa4c182"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/2/m06_2_b.vid",
+      "size": 520024,
+      "sha256": "89f86f42773478073c41329771d12598b1bd89d3fa094c2d20e885cd996ea82a"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/3/m06_3_a.vid",
+      "size": 2480048,
+      "sha256": "b4de5424ae52f2e6256cdc433a962c9288128a2916f571938e4780344060092b"
+    },
+    {
+      "path": "game/ui/fieldkit/m06/3/m06_3_b.vid",
+      "size": 328180,
+      "sha256": "a3a40bd405d1fa0104a43ae6bb5d71eea5273e96aa470283824883f61a3f5f03"
+    },
+    {
+      "path": "game/ui/fieldkit/m07/1/m07_01.vid",
+      "size": 1728860,
+      "sha256": "4573648b6a2ac7396dae54c18685516cb48f7ea7e449736f1b8bf8981f2e94ab"
+    },
+    {
+      "path": "game/ui/fieldkit/m07/2/m07_2.vid",
+      "size": 623208,
+      "sha256": "ab351623c9780390c0376c049de95c0c68711b24a8b99f9297c5d1aba87b2cab"
+    },
+    {
+      "path": "game/ui/fieldkit/m07/3/m07_3.vid",
+      "size": 2131696,
+      "sha256": "06dfd573e08e89e6f97be7a57b6e21428e83fad4066ff91451c1c29b301d6e03"
+    },
+    {
+      "path": "game/ui/fieldkit/m09/m09_1.vid",
+      "size": 2175812,
+      "sha256": "63ff657b26d2cde8c409a3cf306275ee090df8707bf917c0318a0014ead864c5"
+    },
+    {
+      "path": "game/ui/fieldkit/m09/m09_2a.vid",
+      "size": 3222088,
+      "sha256": "59a4897883ed5e2f5bfad489e03476c2375d3c0d874de4049212497159918736"
+    },
+    {
+      "path": "game/ui/fieldkit/m09/m09_2b.vid",
+      "size": 2188336,
+      "sha256": "813c569e9e5ca1a28e1900a75d8df1020cc6c5ecb51ae1a7a129ac2276c620f4"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/creditsequence.vid",
+      "size": 97224064,
+      "sha256": "f0c388dcd170c3478f08973017bd5ac1ea9843ed167d69c198ddeadd223889d1"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_endingalley02.vid",
+      "size": 45009140,
+      "sha256": "e5d7dea6dabbb18b42abd068f58e6adfb55725b417a739b2cef804b5baa1d0e9"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_fieldkit_01_a.vid",
+      "size": 5448208,
+      "sha256": "30f4e2bf24f31be8dd6f669809497c36ebb6c82dce24cd5b5f227f668a9a4d28"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_fieldkit_01_b.vid",
+      "size": 17377596,
+      "sha256": "8f6879e880ca4b300a06d9b40fff2d89ae5bfce62bf84dbfd773d8f356e1ae8d"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_fieldkit_01_c.vid",
+      "size": 9568436,
+      "sha256": "c62627e3ffec85f07f103c0e37ee241ec7cbfd793965a93eab31cc50b8c81ce8"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_fieldkit_01_loop.vid",
+      "size": 5282288,
+      "sha256": "3d122e93b5215a99d0e103cede1e751eaed1039c626adc9eeb291bacc088b1c4"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_intro.vid",
+      "size": 228105300,
+      "sha256": "99e833e7c90db53a2fb464437c6826613cf45c24f6cb9d4941f98ed6c388984b"
+    },
+    {
+      "path": "game/worlds/sp/mission_01/cinematics/m01_outro.vid",
+      "size": 155342600,
+      "sha256": "74dfd3a7186b98c0b8e6c89f5ca89180b1680f505a99ff47a260d93629a2a20f"
+    },
+    {
+      "path": "game/worlds/sp/mission_02/cinematics/m02_intro.vid",
+      "size": 48286584,
+      "sha256": "bb9df44a82fe00dba0cf50a2f462f4294de0214972b7194feb7b4e0f4d567ccd"
+    },
+    {
+      "path": "game/worlds/sp/mission_02/cinematics/m02_outro.vid",
+      "size": 55237540,
+      "sha256": "0072396f09b008c3d7cc6510a6c70a423038efe47419268166423dbeb65e9471"
+    },
+    {
+      "path": "game/worlds/sp/mission_03/cinematics/m03_intro.vid",
+      "size": 71402988,
+      "sha256": "dab0066a823f5798ce58814de90121c0fb0a0975cf3a32ce890cea8a8007b7ee"
+    },
+    {
+      "path": "game/worlds/sp/mission_03/cinematics/m03_outro.vid",
+      "size": 114095312,
+      "sha256": "5268eb132581dbac0ffb09ceea480abf24a7cfa077193b5e65ff64ac107bf540"
+    },
+    {
+      "path": "game/worlds/sp/mission_04/cinematics/m04_intro.vid",
+      "size": 63558532,
+      "sha256": "da8e59d570180101332a5c0644006ee01d23848eff4a29da7607df6a81202022"
+    },
+    {
+      "path": "game/worlds/sp/mission_04/cinematics/m04_outro.vid",
+      "size": 109898836,
+      "sha256": "c3d2c9021466ef2904478eabb13fabfa2a24558e493fc2f42a0af1fd6cd9352d"
+    },
+    {
+      "path": "game/worlds/sp/mission_05/cinematics/m05_intro.vid",
+      "size": 117343112,
+      "sha256": "c2d60ff9839fabae13611358be9e46c863be56fc2fbb56e4a3440cb45f2f666f"
+    },
+    {
+      "path": "game/worlds/sp/mission_05/cinematics/m05_outro.vid",
+      "size": 41352320,
+      "sha256": "752a066f5c006a401d2c7c1ed0bac77f7b53e73439721fa5bf3ef2c86e96bb5b"
+    },
+    {
+      "path": "game/worlds/sp/mission_06/cinematics/m06_intro.vid",
+      "size": 122678824,
+      "sha256": "836b0b25c4382c8524a9236d7761b6cbb83371064d1a4b1c3aca9fec63895332"
+    },
+    {
+      "path": "game/worlds/sp/mission_06/cinematics/m06_outro.vid",
+      "size": 91575444,
+      "sha256": "8e93492b4bafab9254678c0d8a8857e8ee8005d03a0bc86d2e086ee84ecee42d"
+    },
+    {
+      "path": "game/worlds/sp/mission_07/cinematics/m07_intro.vid",
+      "size": 110904448,
+      "sha256": "657bb52537f89a8f13dea2c44c95d4be65bc6d44880f720c712d09e871e31d93"
+    },
+    {
+      "path": "game/worlds/sp/mission_07/cinematics/m07_outro.vid",
+      "size": 100609244,
+      "sha256": "329dab78a0b4a4e8dd05edfed5cfe45af58204c782a7c0b5bae65473204f5f49"
+    },
+    {
+      "path": "game/worlds/sp/mission_08/cinematics/m08_intro.vid",
+      "size": 30896664,
+      "sha256": "bdad6b0755a202ad133205661cea00b13b792762f6bef54514fa8260f2ed3acc"
+    },
+    {
+      "path": "game/worlds/sp/mission_08/cinematics/m08_outro.vid",
+      "size": 104266096,
+      "sha256": "b206bd403191984654132396bdba16b900a820e1ac73d7945823804d47e479f2"
+    },
+    {
+      "path": "game/worlds/sp/mission_09/cinematics/m09_intro.vid",
+      "size": 53070196,
+      "sha256": "de29dab1db9d6559b0fecf1ced2848214b69b5d557ed2b6b598ab60664677c81"
+    },
+    {
+      "path": "game/worlds/sp/mission_09/cinematics/m09_outro.vid",
+      "size": 209255008,
+      "sha256": "661dc41c01c4398454b097b6eb82fba2488b9c83aa9f4f21f706ab177628c234"
+    },
+    {
+      "path": "game/worlds/sp/mission_10/cinematics/m10_intro.vid",
+      "size": 128276856,
+      "sha256": "7f2f47206c2e76219f151e6b49f129b5378761aed15bdcfab0d7ab177c993d43"
+    },
+    {
+      "path": "game/worlds/sp/mission_10/cinematics/m10_outro.vid",
+      "size": 137637500,
+      "sha256": "c33a95b9bb3cb448b476b1ef561ffad14a36ea757113d49ffdf36047f78934d3"
+    },
+    {
+      "path": "game/worlds/sp/mission_11/cinematics/epilogue_credits.vid",
+      "size": 153231932,
+      "sha256": "a22b75de47698523a357f7a81d77e6f2432342c00950001ca819a79f4a07b451"
+    },
+    {
+      "path": "game/worlds/sp/mission_11/cinematics/m11_intro.vid",
+      "size": 99050092,
+      "sha256": "d96b997e77fb649b8360e6dedac8a29861e93a05e69403252e45a4731d87bf14"
+    },
+    {
+      "path": "game/worlds/sp/mission_11/cinematics/m11_outro.vid",
+      "size": 145365096,
+      "sha256": "772a3980aca397ac62c25e22db5d1f241c5c485bbaf5217444ce2cabdc8dd668"
+    },
+    {
+      "path": "game/worlds/sp/mission_11/cinematics/m11_outro_dead.vid",
+      "size": 199518756,
+      "sha256": "651fc032e1fd67bd31d9a2c1d1cd4fb66379eccc8af937b08bdbd3392315bf81"
+    },
+    {
+      "path": "Layer01.Arch02",
+      "size": 2517228532,
+      "sha256": "b1aeda9fba1ec8847d09b35f2fde6c236525f4945de2ada03ad7e801ab1b13a9"
+    },
+    {
+      "path": "Layer02.Arch02",
+      "size": 1695172956,
+      "sha256": "449726632bb130ee4ddec5b337e4e5d4cdf6a0ed60e38c2fb75d1810f81bd46c"
+    }
+  ]
+}

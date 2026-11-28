@@ -1,0 +1,6 @@
+# TU0x201 ToggleTools (0x74) release, immediately before native close/equip.
+# Controller directions and scripted cancellations do not pass this hook.
+[[hook]]
+at = 0x823133EC
+call = "CommitToolWheelMouseSelection"
+regs = ["r3", "r4", "r30", "r31"]

@@ -1,0 +1,6 @@
+# Exact M01 late switch command; leave timed-response outcome and score native.
+[[hook]]
+at = 0x82443F1C
+call = "AnimateLateGate"
+on_true = 0x82443F30
+regs = ["r1", "r5", "r26", "r27", "r28", "r31"]

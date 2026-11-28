@@ -1,0 +1,55 @@
+# Exact TU0x201 CThrownWeapon movement sweeps. Only the original result changes;
+# native bounce, impact policy, damage and server physics impulse continue.
+[[hook]]
+at = 0x824C5F48
+call = "RegisterThrownCorpseContact"
+regs = ["r1", "r31"]
+
+[[hook]]
+at = 0x824C3020
+call = "ForgetThrownCorpseContact"
+regs = ["r3"]
+
+[[hook]]
+at = 0x824C4018
+call = "ObserveThrownCorpseContact"
+regs = ["r24", "r26", "r28", "r29", "r30"]
+
+[[hook]]
+at = 0x824C9878
+call = "PreserveThrownCorpseSupport"
+on_true = 0x824C988C
+regs = ["r1", "r31"]
+
+[[hook]]
+at = 0x824C6B04
+call = "CompleteThrownBodySweep"
+regs = ["r3"]
+
+# Ordinary flight never reaches the post-query hooks when the engine passes
+# through a non-solid corpse. Stage the real shape hit through native MoveObject.
+[[hook]]
+at = 0x824C86CC
+call = "PrepareThrownFlight"
+regs = ["r1", "r30", "r31"]
+
+[[hook]]
+at = 0x824C8774
+call = "RestoreThrownFlightTarget"
+regs = ["r1", "r30", "r31"]
+
+[[hook]]
+at = 0x824C87E8
+call = "CompleteThrownFlight"
+on_true = 0x824C8894
+regs = ["r1", "r30", "r31", "f30", "f31"]
+
+[[hook]]
+at = 0x824C8B4C
+call = "EndThrownFlight"
+regs = ["r1", "r30", "r31"]
+
+[[hook]]
+at = 0x824C8880
+call = "CompleteThrownMovementSweep"
+regs = ["r3"]

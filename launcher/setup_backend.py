@@ -1,0 +1,1240 @@
+"""Portable own-disc installation. Stdout is the launcher's JSON-lines protocol."""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager, ExitStack
+import ctypes
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_ROOT = HERE.parent.parent if HERE.name == "payload" and HERE.parent.name == "support" else HERE.parent
+TOOLS = HERE / "tools" if (HERE / "tools").is_dir() else HERE.parent / "tools"
+CHUNK = 1024 * 1024
+TU_SHA = "1ce63d845307c18873b737c4cb6d0ed0622e994aaa6d24ab14654530061e12be"
+PATCH_SHA = "fef2cc32be1fe738b0fee1dea7a579cf1f0515745a3466bda593dbad733ae4ef"
+UPDATED_SHA = "89471c4a46b2efc94e7a8d5c8995cb1e6a821079f2810b642a4a27c11e880afc"
+MANIFEST_SHA = "2513aed3bf6c5efdb957af56e651a6f466071771720259d02e8bb4a932ed797d"
+GENERATION = re.compile(r"assets/\.installed/[0-9a-f]{32}\Z")
+CANCEL = re.compile(r"cancel-[A-Za-z0-9-]{1,80}\Z")
+LINUX = sys.platform.startswith("linux")
+RUNTIME = "Condemned2" if LINUX else "Condemned2.exe"
+GAME_CODE = "Condemned2.so" if LINUX else "Condemned2.dll"
+SHADER_PREP = "Condemned2ShaderPrep" if LINUX else "payload/tools/Condemned2ShaderPrep.exe"
+PATCHER = "payload/tools/apply-title-update" + ("" if LINUX else ".exe")
+CODE_FILES = (GAME_CODE, "compiler/work/Condemned2/built.txt",
+              "compiler/work/Condemned2/architecture.txt")
+
+
+def child_environment(root):
+    """Native helpers must not inherit the launcher's private Python/GTK libraries."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("XEX_TRACE", "C2_"))
+           and key.upper() not in {"XEX_PERF", "XEX_CAPTURE_DIR"}}
+    if LINUX:
+        for key in ("PYTHONHOME", "PYTHONPATH", "GI_TYPELIB_PATH", "GDK_PIXBUF_MODULE_FILE",
+                    "GSETTINGS_SCHEMA_DIR", "FONTCONFIG_FILE", "FONTCONFIG_PATH"):
+            env.pop(key, None)
+        previous = os.environ.get("C2_ORIGINAL_LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = str(root / "lib") + (":" + previous if previous else "")
+    return env
+
+
+def module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+disc = module("c2_xdvdfs", TOOLS / "extract_xdvdfs.py")
+update = module("c2_title_update", TOOLS / "title_update/extract.py")
+
+
+class SetupError(ValueError):
+    pass
+
+
+class Cancelled(SetupError):
+    pass
+
+
+class ReadbackMismatch(SetupError):
+    def __init__(self, path, identity):
+        super().__init__(f"File readback is not yet consistent: {path.name}. Existing files were preserved; retry installation.")
+        self.identity = identity
+
+
+def emit(event, message="", **fields):
+    print(json.dumps(dict(event=event, message=message, **fields)), flush=True)
+
+
+def require(condition, message):
+    if not condition:
+        raise SetupError(message)
+
+
+def no_links(path):
+    """Reject junctions/symlinks at every existing component, including ancestors."""
+    path = Path(os.path.abspath(path))
+    for part in (path, *path.parents):
+        try:
+            info = part.lstat()
+        except FileNotFoundError:
+            continue
+        require(not stat.S_ISLNK(info.st_mode) and not
+                (getattr(info, "st_file_attributes", 0) & 0x400),
+                f"Setup cannot use a linked or redirected path: {part}")
+    return path
+
+
+def inside(root, relative):
+    require(isinstance(relative, str) and relative and "\\" not in relative,
+            "Invalid installation path.")
+    no_links(root.joinpath(*relative.split("/")))
+    target = disc.destination(root, relative)
+    require(target != root, "Invalid installation destination.")
+    return target
+
+
+def read_json(path):
+    no_links(path)
+    require(path.is_file() and path.stat().st_size <= 8 * 1024 * 1024,
+            f"Missing or invalid metadata: {path.name}")
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    require(isinstance(value, dict), f"Invalid metadata: {path.name}")
+    return value
+
+
+def atomic_json(path, value):
+    no_links(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\n") as target:
+            json.dump(value, target, indent=2)
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        no_links(path)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def source_file(path):
+    path = no_links(path)
+    require(path.is_file(), f"File not found: {path.name}")
+    if os.name == "nt":
+        import msvcrt
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                           ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        create.restype = ctypes.c_void_p
+        handle = create(str(path), 0x80000000, 1, None, 3, 0x200080, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise OSError(ctypes.get_last_error(), f"Cannot lock source for reading: {path.name}")
+        try:
+            descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        except BaseException:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+            raise
+        stream = os.fdopen(descriptor, "rb")
+    else:
+        import fcntl
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        stream = os.fdopen(descriptor, "rb")
+    with stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Source must be a regular file.")
+        if os.name != "nt":
+            # POSIX locks are advisory; the existing before/after fingerprints still detect source changes.
+            fcntl.flock(stream.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+        yield stream
+
+
+def fingerprint(stream):
+    info = os.fstat(stream.fileno())
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def digest(stream, cancel=lambda: None):
+    stream.seek(0)
+    result = hashlib.sha256()
+    while data := stream.read(CHUNK):
+        cancel()
+        result.update(data)
+    return result.hexdigest()
+
+
+def file_hash(path, cancel=lambda: None):
+    with source_file(path) as stream:
+        return digest(stream, cancel)
+
+
+class DirectReader:
+    """Logical seek/read cursor over sector-aligned reads of one locked Windows file."""
+    def __init__(self, stream, sector, read_at):
+        self.stream, self.sector, self.read_at = stream, sector, read_at
+        self.size = os.fstat(stream.fileno()).st_size
+        self.position = 0
+        self.closed = False
+
+    def check_open(self):
+        if self.closed:
+            raise ValueError("I/O operation on closed direct reader.")
+
+    def fileno(self):
+        self.check_open()
+        return self.stream.fileno()
+
+    def tell(self):
+        self.check_open()
+        return self.position
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        self.check_open()
+        if whence not in (os.SEEK_SET, os.SEEK_CUR, os.SEEK_END):
+            raise ValueError("Invalid seek origin.")
+        position = offset + (self.position if whence == os.SEEK_CUR else self.size if whence == os.SEEK_END else 0)
+        if position < 0:
+            raise ValueError("Negative seek position.")
+        self.position = position
+        return position
+
+    def read(self, count=-1):
+        self.check_open()
+        remaining = max(0, self.size - self.position)
+        count = remaining if count < 0 else min(count, remaining)
+        result = bytearray()
+        while count:
+            start = self.position // self.sector * self.sector
+            prefix = self.position - start
+            wanted = min(CHUNK, (prefix + count + self.sector - 1) // self.sector * self.sector)
+            data = self.read_at(start, wanted)
+            require(len(data) == min(wanted, self.size - start), "Direct file read was incomplete; source was preserved.")
+            take = min(count, len(data) - prefix)
+            result.extend(data[prefix:prefix + take])
+            self.position += take
+            count -= take
+        return bytes(result)
+
+
+@contextmanager
+def direct_reader(stream, cancel=lambda: None):
+    """Reopen the same locked file; no buffered fallback is permitted."""
+    import msvcrt
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    reopen = kernel.ReOpenFile
+    reopen.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+    reopen.restype = ctypes.c_void_p
+    info = kernel.GetFileInformationByHandleEx
+    info.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    info.restype = ctypes.c_int
+    allocate = kernel.VirtualAlloc
+    allocate.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32]
+    allocate.restype = ctypes.c_void_p
+    free = kernel.VirtualFree
+    free.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+    free.restype = ctypes.c_int
+    read = kernel.ReadFile
+    read.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+                     ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p]
+    read.restype = ctypes.c_int
+    seek = kernel.SetFilePointerEx
+    seek.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p, ctypes.c_uint32]
+    seek.restype = ctypes.c_int
+    close = kernel.CloseHandle
+    close.argtypes = [ctypes.c_void_p]
+    close.restype = ctypes.c_int
+    cancel()
+    original = msvcrt.get_osfhandle(stream.fileno())
+    storage = (ctypes.c_uint32 * 7)()  # FILE_STORAGE_INFO, FileStorageInfo=0x10.
+    if not info(original, 0x10, ctypes.byref(storage), ctypes.sizeof(storage)):
+        raise SetupError(f"Windows direct file access is unavailable: {ctypes.WinError(ctypes.get_last_error())}. Use a supported local drive.")
+    sector, alignment = storage[0], max(storage[:4])
+    require(sector and alignment and not sector & (sector - 1) and
+            not alignment & (alignment - 1) and alignment <= CHUNK,
+            "Storage alignment could not be verified. Existing files were preserved; retry installation.")
+    handle = reopen(original, 0x80000000, 1, 0x20000000)  # GENERIC_READ, SHARE_READ, NO_BUFFERING.
+    if handle == ctypes.c_void_p(-1).value:
+        raise SetupError(f"Windows direct file access is unavailable: {ctypes.WinError(ctypes.get_last_error())}. Use a supported local drive.")
+    allocation = None
+    reader = None
+    try:
+        allocation = allocate(None, CHUNK + alignment - 1, 0x3000, 0x04)
+        if not allocation:
+            raise ctypes.WinError(ctypes.get_last_error())
+        buffer = (allocation + alignment - 1) & ~(alignment - 1)
+        def read_at(offset, wanted):
+            cancel()
+            if not seek(handle, offset, None, os.SEEK_SET):
+                raise ctypes.WinError(ctypes.get_last_error())
+            received = ctypes.c_uint32()
+            if not read(handle, buffer, wanted, ctypes.byref(received), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return ctypes.string_at(buffer, received.value)
+        reader = DirectReader(stream, sector, read_at)
+        yield reader
+    finally:
+        if reader:
+            reader.closed = True
+        if allocation:
+            free(allocation, 0, 0x8000)
+        close(handle)
+
+
+def direct_hash(stream, cancel=lambda: None, output=None):
+    with direct_reader(stream, cancel) as source:
+        result = hashlib.sha256()
+        while data := source.read(CHUNK):
+            result.update(data)
+            if output is not None:
+                require(output.write(data) == len(data), "Incomplete staged recovery copy; original file was preserved.")
+        return result.hexdigest()
+
+
+@contextmanager
+def iso_source(path, cancel=lambda: None):
+    with source_file(path) as source:
+        if os.name == "nt":
+            with direct_reader(source, cancel) as reader:
+                yield reader
+        else:
+            yield source
+
+
+def verify_file(path, expected, cancel=lambda: None):
+    """Only a normal buffered read can pass; inconsistent reads never authorize replacement."""
+    with source_file(path) as stream:
+        cancel()
+        identity = fingerprint(stream)
+        normal = digest(stream, cancel)
+        require(fingerprint(stream) == identity, f"File changed while checking {path.name}.")
+        if normal == expected:
+            return True
+        if os.name != "nt":
+            return False
+        direct = direct_hash(stream, cancel)
+        require(fingerprint(stream) == identity, f"File changed while checking {path.name}.")
+        if direct != expected:
+            require(direct == normal,
+                    f"Inconsistent file readback: {path.name}. Existing files were preserved; retry installation.")
+            return False
+        # Keep the original no-write/no-delete handle open. A fresh normal stream
+        # discards Python's own read buffer and proves the runtime read path works.
+        with source_file(path) as fresh:
+            require(fingerprint(fresh) == identity, f"File changed while checking {path.name}.")
+            checked = digest(fresh, cancel)
+            require(fingerprint(fresh) == identity, f"File changed while checking {path.name}.")
+        if checked != expected:
+            raise ReadbackMismatch(path, identity)
+        return True
+
+
+def shader_cache_ready(path):
+    # The runtime appends newly encountered variants. The installed seed hash is not a permanent file identity.
+    no_links(path)
+    if not path.is_file() or path.stat().st_size < 33 or path.stat().st_size > 2 * 1024 ** 3:
+        return False
+    with path.open("rb") as source:
+        header = source.read(32)
+    return len(header) == 32 and header[:8] == struct.pack("<II", 0x4C495844, 2) and 0 < struct.unpack_from("<I", header, 24)[0] <= path.stat().st_size - 32
+
+
+def native_binary(path, shared=False):
+    """Reject Windows binaries and scripts at the Linux native execution boundary."""
+    no_links(path)
+    require(path.is_file(), f"Native Linux component is missing: {path.name}. Install the native Linux package.")
+    with source_file(path) as source:
+        size = os.fstat(source.fileno()).st_size
+        header = source.read(64)
+        require(len(header) == 64 and header[:7] == b"\x7fELF\x02\x01\x01",
+                f"{path.name} is not a native Linux ELF64 binary. Windows binaries and Wine are not supported here.")
+        kind, machine, version = struct.unpack_from("<HHI", header, 16)
+        offset = struct.unpack_from("<Q", header, 32)[0]
+        header_size, entry_size, count = struct.unpack_from("<HHH", header, 52)
+        require(kind in ((3,) if shared else (2, 3)) and machine == 62 and version == 1 and
+                header_size == 64 and entry_size == 56 and 0 < count <= 1024 and
+                offset >= 64 and offset + count * entry_size <= size,
+                f"{path.name} is not a supported Linux x86-64 {'shared library' if shared else 'executable'}.")
+        source.seek(offset)
+        loadable = False
+        interpreter = None
+        for _ in range(count):
+            segment = source.read(entry_size)
+            require(len(segment) == entry_size, f"{path.name} has a truncated ELF program header.")
+            segment_type, _, file_offset, _, _, file_size, memory_size, _ = struct.unpack("<IIQQQQQQ", segment)
+            if segment_type == 1:
+                require(file_size <= memory_size and file_offset + file_size <= size,
+                        f"{path.name} has an invalid ELF load segment.")
+                loadable = True
+            elif segment_type == 3:
+                require(interpreter is None and 1 < file_size <= 4096 and file_offset + file_size <= size,
+                        f"{path.name} has an invalid ELF interpreter.")
+                position = source.tell()
+                source.seek(file_offset)
+                value = source.read(file_size)
+                source.seek(position)
+                require(value[-1:] == b"\0" and b"\0" not in value[:-1], f"{path.name} has an invalid ELF interpreter.")
+                interpreter = os.fsdecode(value[:-1])
+        require(loadable, f"{path.name} has no ELF load segments.")
+    if not shared:
+        require(os.access(path, os.X_OK), f"{path.name} is not executable. Restore its Linux executable permission.")
+    return interpreter
+
+
+def native_dependencies(root, paths):
+    """Ask the real system loader to resolve/version-check dependencies without running entrypoints."""
+    for name in ("libstdc++.so.6", "libgcc_s.so.1"):
+        require(not inside(root, "lib/" + name).exists(),
+                f"This Linux package contains an outdated private {name}. Replace it with the current native Linux package.")
+    for path in paths:
+        interpreter = native_binary(path)
+        require(interpreter in ("/lib64/ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"),
+                f"{path.name} requires an unsupported Linux loader. Use the native glibc Linux package.")
+        try:
+            result = subprocess.run([interpreter, "--list", str(path)], env=child_environment(root),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise SetupError(f"Could not check Linux dependencies for {path.name}: {error}") from error
+        require(result.returncode == 0,
+                f"Linux dependencies could not load for {path.name}. Use a system C++ runtime providing "
+                "GLIBCXX_3.4.30, CXXABI_1.3.13 and GCC_4.2.0 or newer; keep the native package complete. "
+                + (result.stderr or result.stdout).strip()[:4000])
+
+
+def game_running(executable):
+    if LINUX:
+        if not executable.exists():
+            return False
+        wanted = executable.stat()
+        proc = Path("/proc")
+        require(proc.is_dir(), "Cannot check running games: Linux /proc is unavailable.")
+        for directory in proc.iterdir():
+            if not directory.name.isdecimal():
+                continue
+            try:
+                running = (directory / "exe").stat()
+                if (running.st_dev, running.st_ino) == (wanted.st_dev, wanted.st_ino):
+                    return True
+                # Also reject a process whose executable was replaced while it was running.
+                if os.readlink(directory / "exe").removesuffix(" (deleted)") == str(executable):
+                    return True
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            except PermissionError:
+                try:
+                    name = (directory / "comm").read_text().strip()
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                require(name != executable.name[:15], "Cannot inspect an existing game process. Close it before setup.")
+        return False
+    require(os.name == "nt", "This installer supports Windows and native Linux only.")
+    from ctypes import wintypes
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                    ("exe", wintypes.WCHAR * 260)]
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    require(snapshot != ctypes.c_void_p(-1).value, "Cannot check whether the game is running.")
+    try:
+        entry = Entry(); entry.size = ctypes.sizeof(entry)
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.exe.casefold() == executable.name.casefold():
+                process = kernel.OpenProcess(0x1000, False, entry.pid)
+                require(process, "Cannot inspect an existing game process. Close it before setup.")
+                try:
+                    buffer = ctypes.create_unicode_buffer(32768); count = wintypes.DWORD(len(buffer))
+                    require(kernel.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(count)),
+                            "Cannot identify an existing game process. Close it before setup.")
+                    if os.path.normcase(os.path.abspath(buffer.value)) == os.path.normcase(str(executable)):
+                        return True
+                finally:
+                    kernel.CloseHandle(process)
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        return False
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+class ProcessJob:
+    """The setup helper and its descendants die together on cancellation."""
+    def __init__(self, process):
+        self.handle = None
+        self.group = None
+        if os.name != "nt":
+            require(os.getpgid(process.pid) == process.pid,
+                    "Cannot safely supervise the installation helper process group.")
+            self.group = process.pid
+            return
+        from ctypes import wintypes
+        class Limits(ctypes.Structure):
+            _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", wintypes.DWORD),
+                        ("min_work", ctypes.c_size_t), ("max_work", ctypes.c_size_t), ("active", wintypes.DWORD),
+                        ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+        class Extended(ctypes.Structure):
+            _fields_ = [("basic", Limits), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        self.kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        self.kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        self.kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+        info = Extended(); info.basic.flags = 0x2000
+        if not self.handle or not self.kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(info), ctypes.sizeof(info)) or not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
+            self.close()
+            process.terminate(); process.wait()
+            raise SetupError("Cannot safely supervise the installation helper process.")
+
+    def close(self):
+        if self.group is not None:
+            # run_helper creates a private session. Kill remaining descendants even if its leader already exited.
+            try:
+                os.killpg(self.group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            self.group = None
+        if self.handle:
+            self.kernel.CloseHandle(self.handle); self.handle = None
+
+
+def expected_files():
+    path = HERE / "disc_manifest.json"
+    require(hashlib.sha256(path.read_bytes()).hexdigest() == MANIFEST_SHA,
+            "The installer's disc manifest is damaged. Restore the complete launcher package.")
+    value = read_json(path)
+    require(value.get("schema") == 1 and value.get("title_id") == "534507EF", "Unsupported disc manifest.")
+    files = value.get("files", [])
+    require(isinstance(files, list) and 0 < len(files) < 10000, "Invalid disc manifest files.")
+    result = {}
+    for item in files:
+        require(isinstance(item, dict) and isinstance(item.get("size"), int) and item["size"] >= 0 and
+                re.fullmatch("[0-9a-f]{64}", item.get("sha256", "")), "Invalid expected file metadata.")
+        disc.destination(Path.cwd(), item["path"])
+        key = item["path"].casefold()
+        require(key not in result, "Duplicate expected disc file.")
+        result[key] = item
+    require(result["default.xex"]["sha256"] == value["base_xex_sha256"], "Invalid executable manifest.")
+    return result
+
+
+class CheckedReader:
+    def __init__(self, stream, check, progress=lambda count: None):
+        self.stream, self.check, self.progress = stream, check, progress
+
+    def read(self, count=-1):
+        self.check()
+        data = self.stream.read(count)
+        self.progress(len(data))
+        return data
+
+    def seek(self, *args):
+        return self.stream.seek(*args)
+
+
+class Backend:
+    def __init__(self, root, cancel_file=None, reporter=emit):
+        require(os.name == "nt" or LINUX, "This installer supports Windows and native Linux only.")
+        self.root = no_links(root)
+        require(self.root.is_dir(), "The portable game folder does not exist.")
+        self.assets = inside(self.root, "assets")
+        state, legacy = inside(self.root, "launcher"), inside(self.root, ".launcher")
+        require(not (state.exists() and legacy.exists()),
+                "Both launcher and .launcher folders exist. Keep the matching installation metadata together before continuing.")
+        self.state = legacy if legacy.exists() else state
+        require(not self.state.exists() or self.state.is_dir(), "The launcher metadata path must be a folder.")
+        self.organized = False
+        portable = inside(self.state, "portable.json")
+        if not LINUX and portable.exists():
+            metadata = read_json(portable)
+            layout = metadata.get("layout", 1)
+            require(metadata.get("schema") == 1 and type(layout) is int and layout in (1, 2),
+                    "Unsupported portable installation layout.")
+            self.organized = layout == 2
+        prefix = "game/" if self.organized else ""
+        self.runtime_root = inside(self.root, "game") if self.organized else self.root
+        self.runtime_path = prefix + RUNTIME
+        self.game_code_path = prefix + GAME_CODE
+        self.cache_path = prefix + "cache/shaders.bin"
+        self.code_files = tuple(prefix + path for path in CODE_FILES)
+        self.shader_path = "support/" + SHADER_PREP if self.organized else SHADER_PREP
+        self.patcher_path = "support/" + PATCHER if self.organized else PATCHER
+        self.report = reporter
+        self.expected = expected_files()
+        self.cancel_file = None
+        if cancel_file:
+            target = no_links(cancel_file)
+            require(target.parent == self.state and CANCEL.fullmatch(target.name), "Invalid cancellation file.")
+            self.cancel_file = target
+        self.last_progress = 0.0
+
+    def cancelled(self):
+        if self.cancel_file:
+            no_links(self.cancel_file)
+            if self.cancel_file.exists():
+                raise Cancelled("Installation cancelled. Your existing game and saves are unchanged.")
+
+    def progress(self, phase, message, fraction=None, force=False):
+        self.cancelled()
+        now = time.monotonic()
+        if force or now - self.last_progress >= .15:
+            self.report("progress", message, phase=phase, progress=fraction)
+            self.last_progress = now
+
+    @contextmanager
+    def lock(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        path = inside(self.state, "setup.lock")
+        with path.open("a+b") as stream:
+            if not path.stat().st_size:
+                stream.write(b"0"); stream.flush()
+            stream.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                raise SetupError("Another installation is already running.") from error
+            yield
+
+    def discover(self, kind, selected=None):
+        if selected:
+            path = no_links(selected)
+            require(kind != "iso" or path.suffix.lower() == ".iso", "Select an ISO disc image.")
+            return path
+        if not self.assets.is_dir():
+            return None
+        candidates = []
+        for path in sorted(self.assets.iterdir(), key=lambda p: p.name.casefold()):
+            if path.name.startswith(".import-"):
+                continue
+            candidate = kind == "iso" and path.suffix.lower() == ".iso"
+            if kind == "tu" and path.is_file() and path.suffix.lower() != ".iso" and path.stat().st_size <= 64 * 1024 * 1024:
+                with source_file(path) as source:
+                    candidate = source.read(4) == b"LIVE"
+            if candidate:
+                no_links(path)
+                if path.is_file():
+                    candidates.append(path)
+        require(len(candidates) <= 1, f"More than one {kind.upper()} source is in assets. Select the one to install.")
+        return candidates[0] if candidates else None
+
+    def inspect_iso(self, stream):
+        total = os.fstat(stream.fileno()).st_size
+        inventory = disc.inventory(CheckedReader(stream, self.cancelled), total)
+        files = {item["path"].casefold(): item for item in inventory["entries"] if not item["directory"]}
+        require(files.keys() == self.expected.keys(), "Unsupported disc edition or incomplete image: file list differs.")
+        for key, item in files.items():
+            disc.destination(self.assets, item["path"])
+            require(item["size"] == self.expected[key]["size"], f"Unsupported disc file size: {item['path']}")
+        xex = files["default.xex"]
+        require(xex["size"] <= 64 * 1024 * 1024, "Invalid disc executable size.")
+        raw = disc.read_at(stream, total, xex["offset"], xex["size"])
+        require(hashlib.sha256(raw).hexdigest() == self.expected["default.xex"]["sha256"],
+                "This disc executable is not the supported Condemned 2 edition.")
+        return files
+
+    def inspect_source(self, kind, selected=None):
+        try:
+            path = self.discover(kind, selected)
+            if path is None:
+                return dict(path="", valid=False, message=f"Place your {'disc ISO' if kind == 'iso' else 'title update'} in assets or select it.")
+            with (iso_source(path, self.cancelled) if kind == "iso" else source_file(path)) as stream:
+                if kind == "iso":
+                    self.inspect_iso(stream)
+                else:
+                    require(digest(stream, self.cancelled) == TU_SHA, "Unsupported title update SHA256.")
+            return dict(path=str(path), valid=True, message="Supported source found.")
+        except Cancelled:
+            raise
+        except (OSError, ValueError, KeyError) as error:
+            return dict(path=str(selected or ""), valid=False, message=str(error))
+
+    def install_state(self, deep=False):
+        active_path = inside(self.state, "active.json")
+        if LINUX:
+            try:
+                native_dependencies(self.runtime_root, [inside(self.root, self.runtime_path)])
+            except (OSError, ValueError) as error:
+                return dict(ready=False, message=str(error))
+        if not active_path.exists():
+            return dict(ready=False, message="Install the game from your ISO and title update.")
+        try:
+            active = read_json(active_path)
+            require(active.get("schema") == 1 and active.get("title_id") == "534507EF" and
+                    GENERATION.fullmatch(active.get("game", "")), "Invalid active installation record.")
+            game = inside(self.root, active["game"])
+            manifest_path = inside(game, ".setup-manifest.json")
+            require(verify_file(manifest_path, active.get("manifest_sha256"), self.cancelled), "Installed manifest changed.")
+            manifest = read_json(manifest_path)
+            expected = {key: dict(value) for key, value in self.expected.items()}
+            expected["default.xex"]["sha256"] = UPDATED_SHA
+            listed = manifest.get("files", [])
+            require(isinstance(listed, list) and len(listed) == len(expected), "Incomplete installed file list.")
+            seen = set()
+            for index, item in enumerate(listed):
+                require(isinstance(item, dict) and isinstance(item.get("path"), str), "Invalid installed file entry.")
+                key = item["path"].casefold()
+                require(key in expected and key not in seen and item.get("sha256") == expected[key]["sha256"], "Installed file list differs.")
+                seen.add(key)
+                path = inside(game, item["path"])
+                require(path.is_file() and path.stat().st_size == item.get("size"), f"Installed file is missing or changed: {item['path']}")
+                if key != "default.xex":
+                    require(item["size"] == expected[key]["size"], "Invalid installed file size.")
+                if deep or path.stat().st_mtime_ns != item.get("mtime_ns"):
+                    self.progress("checking", f"Checking {item['path']}", index / len(listed))
+                    require(verify_file(path, item["sha256"], self.cancelled), f"Installed file failed verification: {item['path']}")
+            prepared = manifest.get("prepared", [])
+            require(isinstance(prepared, list) and len(prepared) == 3 and
+                    all(isinstance(item, dict) for item in prepared) and
+                    {item.get("path") for item in prepared} == {self.runtime_path, self.game_code_path, self.cache_path},
+                    "Installation preparation is incomplete.")
+            for item in prepared:
+                path = inside(self.root, item["path"])
+                if item["path"] == self.cache_path:
+                    require(shader_cache_ready(path), "Shader cache is missing or needs preparation.")
+                    continue
+                require(path.is_file() and path.stat().st_size == item["size"], f"Prepared file is missing: {item['path']}")
+                require(verify_file(path, item["sha256"], self.cancelled), f"Prepared file changed: {item['path']}")
+                if LINUX:
+                    native_binary(path, shared=item["path"] == self.game_code_path)
+            require(manifest.get("schema") == 1, "Installation preparation is incomplete.")
+            return dict(ready=True, game=active["game"], message="Ready to play.")
+        except Cancelled:
+            raise
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            return dict(ready=False, message=f"Installation needs repair: {error}")
+
+    def status(self, iso=None, tu=None, deep=False):
+        installed = self.install_state(deep)
+        result = dict(installed, iso=self.inspect_source("iso", iso), tu=self.inspect_source("tu", tu))
+        self.report("status", **result)
+        return result
+
+    def recover_import(self):
+        import_record = self.state / "import.json"
+        if import_record.exists():
+            prior = read_json(import_record)
+            name = prior.get("temporary", "")
+            require(prior.get("schema") == 1 and re.fullmatch(r"assets/\.import-[0-9a-f]{32}", name), "Invalid interrupted source-copy record.")
+            inside(self.root, name).unlink(missing_ok=True)
+            import_record.unlink()
+
+    def import_source(self, source, stream, kind):
+        self.assets.mkdir(parents=True, exist_ok=True)
+        target = inside(self.root, "assets/" + source.name)
+        self.recover_import()
+        import_record = self.state / "import.json"
+        if source == target:
+            return target
+        if target.exists():
+            with (iso_source(target, self.cancelled) if kind == "iso" else source_file(target)) as prior:
+                require(os.fstat(prior.fileno()).st_size == os.fstat(stream.fileno()).st_size and
+                        digest(prior, self.cancelled) == digest(stream, self.cancelled),
+                        f"assets already contains a different {source.name}. Rename the new source and retry.")
+            return target
+        total = os.fstat(stream.fileno()).st_size
+        temporary = inside(self.root, "assets/.import-" + uuid.uuid4().hex)
+        atomic_json(import_record, dict(schema=1, temporary=temporary.relative_to(self.root).as_posix()))
+        try:
+            stream.seek(0)
+            copied = hashlib.sha256()
+            with temporary.open("xb") as output:
+                done = 0
+                while chunk := stream.read(CHUNK):
+                    self.cancelled(); output.write(chunk); copied.update(chunk); done += len(chunk)
+                    self.progress("importing", f"Copying {source.name} into assets", done / max(total, 1))
+                output.flush(); os.fsync(output.fileno())
+            self.progress("validating", f"Verifying copied {source.name}", force=True)
+            require(verify_file(temporary, copied.hexdigest(), self.cancelled),
+                    f"Copied {source.name} failed readback verification. The original source was preserved; retry the copy.")
+            no_links(target)
+            disc.publish_noreplace(temporary, target)
+            return target
+        finally:
+            temporary.unlink(missing_ok=True)
+            import_record.unlink(missing_ok=True)
+
+    def run_helper(self, command, phase, log_path):
+        self.progress(phase, "Preparing " + phase, force=True)
+        env = child_environment(self.root)
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        process = subprocess.Popen([str(part) for part in command], cwd=self.runtime_root, env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags,
+                                   start_new_session=os.name != "nt")
+        job = ProcessJob(process)
+        lines = queue.Queue(maxsize=128)
+        def reader():
+            with process.stdout:
+                while line := process.stdout.readline(16384):
+                    lines.put(line)
+            lines.put(None)
+        threading.Thread(target=reader, daemon=True).start()
+        last_output = time.monotonic()
+        first_fraction = True
+        try:
+            with log_path.open("ab") as log:
+                while True:
+                    self.cancelled()
+                    try:
+                        line = lines.get(timeout=.1)
+                    except queue.Empty:
+                        require(time.monotonic() - last_output < 15 * 60, "Preparation stopped responding. Retry the installation.")
+                        continue
+                    if line is None:
+                        break
+                    last_output = time.monotonic(); log.write(line); log.flush()
+                    text = line.decode("utf-8", errors="replace").strip()
+                    try:
+                        value = json.loads(text)
+                        total, done = value.get("total", 0), value.get("completed", value.get("done", 0))
+                        fraction = done / total if isinstance(total, (int, float)) and total > 0 and isinstance(done, (int, float)) else None
+                        message = value.get("message", "Preparing game code" if value.get("stage") else text)
+                        self.progress(phase, str(message)[:4096], fraction,
+                                      force=fraction is not None and (first_fraction or fraction >= 1))
+                        if fraction is not None:
+                            first_fraction = False
+                    except (ValueError, AttributeError, TypeError):
+                        self.progress(phase, text[:4096])
+                while process.poll() is None:
+                    self.cancelled()
+                    require(time.monotonic() - last_output < 15 * 60, "Preparation stopped responding. Retry the installation.")
+                    try:
+                        process.wait(timeout=.1)
+                    except subprocess.TimeoutExpired:
+                        pass
+                require(process.returncode == 0, f"{phase.capitalize()} failed. See {log_path.relative_to(self.root)} and retry.")
+        finally:
+            job.close()
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill(); process.wait()
+
+    def pending_stage(self):
+        pending = self.state / "pending.json"
+        if pending.exists():
+            value = read_json(pending)
+            if value.get("phase") != "complete":
+                relative = value.get("game", "")
+                require(GENERATION.fullmatch(relative), "Invalid interrupted installation record.")
+                stage = inside(self.root, relative)
+                owner = read_json(stage / ".setup-owner.json")
+                require(owner == dict(schema=1, product="Condemned2", transaction=stage.name), "Interrupted stage is not owned by this installer.")
+                active = self.state / "active.json"
+                require(not active.exists() or read_json(active).get("game") != relative, "Interrupted stage is already active.")
+                return relative, stage
+        transaction = uuid.uuid4().hex
+        relative = "assets/.installed/" + transaction
+        stage = inside(self.root, relative)
+        stage.mkdir(parents=True)
+        atomic_json(stage / ".setup-owner.json", dict(schema=1, product="Condemned2", transaction=transaction))
+        atomic_json(pending, dict(schema=1, game=relative, phase="extracting"))
+        return relative, stage
+
+    def verify_staged(self, stage, path, expected):
+        try:
+            return verify_file(path, expected, self.cancelled)
+        except ReadbackMismatch as mismatch:
+            identity = mismatch.identity
+        # Only known assets in this pending, uncommitted generation may be recreated.
+        stage, path = no_links(stage), no_links(path)
+        relative = stage.relative_to(self.root).as_posix()
+        pending = read_json(self.state / "pending.json")
+        require(GENERATION.fullmatch(relative) and pending.get("game") == relative and
+                pending.get("phase") == "extracting", "Readback recovery requires the pending installation stage.")
+        require(read_json(stage / ".setup-owner.json") == dict(schema=1, product="Condemned2", transaction=stage.name),
+                "Readback recovery stage is not owned by this installer.")
+        active = self.state / "active.json"
+        require(not active.exists() or read_json(active).get("game") != relative,
+                "Readback recovery cannot modify the active installation.")
+        name = path.relative_to(stage).as_posix()
+        allowed = {item["path"]: item["sha256"] for key, item in self.expected.items() if key != "default.xex"}
+        allowed.update({".setup/base/default.xex": self.expected["default.xex"]["sha256"],
+                        ".setup/update/default.xexp": PATCH_SHA, "default.xex": UPDATED_SHA})
+        require(allowed.get(name) == expected and inside(stage, name) == path,
+                "Readback recovery is limited to expected staged game assets.")
+        require(shutil.disk_usage(stage).free >= identity[2] + CHUNK,
+                "Not enough free space for a verified recovery copy. The original file was preserved.")
+        folder = inside(stage, ".setup/readback-recovery/" + uuid.uuid4().hex)
+        folder.mkdir(parents=True)
+        replacement, original = folder / "replacement", folder / "original"
+        atomic_json(folder / "record.json", dict(schema=1, path=name, sha256=expected, identity=identity))
+        moved = published = False
+        try:
+            with source_file(path) as source:
+                require(fingerprint(source) == identity, "Staged file changed before readback recovery.")
+                self.progress("checking", f"Recovering the readback of {name}", force=True)
+                with replacement.open("xb") as output:
+                    require(direct_hash(source, self.cancelled, output) == expected,
+                            "Recovery source failed verification; original file was preserved.")
+                    output.flush(); os.fsync(output.fileno())
+                # A replacement must work through normal runtime reads, with no fallback.
+                require(file_hash(replacement, self.cancelled) == expected,
+                        "Recovery copy failed normal readback; original file was preserved.")
+                require(fingerprint(source) == identity, "Staged file changed during readback recovery.")
+                with source_file(replacement) as copy:
+                    replacement_identity = fingerprint(copy)
+                self.cancelled()
+            # The source lock denies rename on Windows. Close it only after proving
+            # the copy, then retain the old inode and check it again before publishing.
+            disc.publish_noreplace(path, original)
+            moved = True
+            with source_file(original) as source:
+                # Moving across directories updates ctime; volume, inode, size and
+                # modification time must still identify the locked source we copied.
+                require(fingerprint(source)[:4] == identity[:4], "Staged file changed before recovery publication.")
+            self.cancelled()
+            disc.publish_noreplace(replacement, path)
+            published = True
+            require(file_hash(path, self.cancelled) == expected,
+                    "Recovered file failed normal readback; installation was not activated.")
+            return True
+        except BaseException:
+            if published:
+                with source_file(path) as copy:
+                    require(fingerprint(copy)[:4] == replacement_identity[:4],
+                            "Recovery destination changed; the original remains in readback-recovery.")
+                disc.publish_noreplace(path, replacement)
+            if moved and not path.exists():
+                disc.publish_noreplace(original, path)
+                with source_file(path) as restored:
+                    require(fingerprint(restored)[:4] == identity[:4],
+                            "Recovery rollback changed; the replacement remains in readback-recovery.")
+                replacement.unlink(missing_ok=True)
+            raise
+        finally:
+            if not moved:
+                replacement.unlink(missing_ok=True)
+
+    def recover_commit(self):
+        path = self.state / "pending.json"
+        if not path.exists():
+            return
+        record = read_json(path)
+        if record.get("phase") != "committing":
+            return
+        relative = record.get("game", "")
+        require(GENERATION.fullmatch(relative), "Invalid interrupted commit record.")
+        stage = inside(self.root, relative)
+        require(read_json(stage / ".setup-owner.json") == dict(schema=1, product="Condemned2", transaction=stage.name), "Unowned interrupted installation.")
+        require(record.get("cache", "cache/shaders.bin") == self.cache_path,
+                "Installation layout changed during shader recovery.")
+        cache = inside(self.root, self.cache_path)
+        backup = inside(stage, ".setup/previous-shaders.bin")
+        active = self.state / "active.json"
+        if active.exists() and read_json(active).get("game") == relative:
+            require(shader_cache_ready(cache), "Committed shader cache is invalid; repair is required.")
+            atomic_json(path, dict(schema=1, game=relative, phase="complete"))
+            return
+        require(verify_file(active, record.get("previous_active")) if active.exists() else record.get("previous_active") is None,
+                "Active installation changed during recovery.")
+        current = next((expected for expected in (record.get("new_cache"), record.get("old_cache"))
+                        if expected is not None and verify_file(cache, expected)), None) if cache.exists() else None
+        require(not cache.exists() or current is not None, "Shader cache changed during recovery; nothing was overwritten.")
+        if backup.exists():
+            require(verify_file(backup, record.get("old_cache")), "Shader backup changed during recovery.")
+            os.replace(backup, cache)
+        elif record.get("old_cache") is not None:
+            require(current == record["old_cache"], "The previous shader cache is missing; recovery stopped safely.")
+        elif cache.exists():
+            cache.unlink()
+        atomic_json(path, dict(schema=1, game=relative, phase="extracting"))
+
+    def commit(self, stage, relative, cache_source, manifest_path):
+        cache = inside(self.root, self.cache_path); cache.parent.mkdir(parents=True, exist_ok=True)
+        backup = inside(stage, ".setup/previous-shaders.bin")
+        require(not backup.exists(), "An earlier shader backup still needs recovery.")
+        active = self.state / "active.json"
+        record = dict(schema=1, game=relative, phase="committing", cache=self.cache_path, new_cache=file_hash(cache_source, self.cancelled),
+                      old_cache=file_hash(cache, self.cancelled) if cache.exists() else None,
+                      previous_active=file_hash(active, self.cancelled) if active.exists() else None)
+        self.cancelled()
+        atomic_json(self.state / "pending.json", record)
+        try:
+            # No cancellation between these journalled commit operations; recovery restores the prior cache if interrupted.
+            if cache.exists():
+                os.replace(cache, backup)
+            os.replace(cache_source, cache)
+            atomic_json(active, dict(schema=1, title_id="534507EF", game=relative,
+                                     manifest_sha256=file_hash(manifest_path)))
+            atomic_json(self.state / "pending.json", dict(schema=1, game=relative, phase="complete"))
+        except BaseException:
+            self.recover_commit()
+            raise
+
+    def recover_code(self):
+        journal = self.state / "code.json"
+        if not journal.exists():
+            return
+        record = read_json(journal)
+        relative = record.get("game", "")
+        require(record.get("schema") == 1 and GENERATION.fullmatch(relative), "Invalid code recovery record.")
+        stage = inside(self.root, relative)
+        require(read_json(stage / ".setup-owner.json") == dict(schema=1, product="Condemned2", transaction=stage.name),
+                "Unowned code recovery folder.")
+        active = self.state / "active.json"
+        if active.exists() and read_json(active).get("game") == relative:
+            journal.unlink()  # The new code and installation were committed together.
+            return
+        require(verify_file(active, record.get("previous_active")) if active.exists() else record.get("previous_active") is None,
+                "Active installation changed during code recovery.")
+        entries = record.get("files")
+        require(isinstance(entries, list) and len(entries) == len(self.code_files) and
+                all(isinstance(item, dict) for item in entries) and
+                [item.get("path") for item in entries] == list(self.code_files), "Invalid code recovery file list.")
+        # Validate every backup before restoring any file. Copies keep recovery repeatable after interruption.
+        for index, item in enumerate(entries):
+            if item.get("sha256") is not None:
+                require(verify_file(inside(stage, f".setup/code-backup/{index}"), item["sha256"]), "Code backup changed.")
+        for index, item in enumerate(entries):
+            target = inside(self.root, item["path"])
+            if item.get("sha256") is None:
+                target.unlink(missing_ok=True)
+            else:
+                backup = inside(stage, f".setup/code-backup/{index}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                temporary = target.with_name(target.name + ".restore-" + uuid.uuid4().hex)
+                try:
+                    shutil.copy2(backup, temporary)
+                    require(verify_file(temporary, item["sha256"]), "Restored code failed readback verification; recovery can be retried.")
+                    os.replace(temporary, target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        journal.unlink()
+
+    @contextmanager
+    def code_transaction(self, stage, relative):
+        entries = []
+        for index, name in enumerate(self.code_files):
+            source = inside(self.root, name)
+            sha = None
+            if source.exists():
+                backup = inside(stage, f".setup/code-backup/{index}")
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                copied = hashlib.sha256()
+                with source_file(source) as stream, backup.open("wb") as target:
+                    while chunk := stream.read(CHUNK):
+                        self.cancelled(); target.write(chunk); copied.update(chunk)
+                    target.flush(); os.fsync(target.fileno())
+                shutil.copystat(source, backup)
+                sha = copied.hexdigest()
+                require(verify_file(backup, sha, self.cancelled), "Code backup failed readback verification.")
+            entries.append(dict(path=name, sha256=sha))
+        active = self.state / "active.json"
+        atomic_json(self.state / "code.json", dict(schema=1, game=relative, files=entries,
+                    previous_active=file_hash(active, self.cancelled) if active.exists() else None))
+        try:
+            yield
+        finally:
+            self.recover_code()
+
+    def check_publication(self):
+        """Fail before large imports if this mount cannot safely publish installation files."""
+        no_links(self.assets).mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=self.assets, prefix=".publish-check-", delete=False) as probe:
+            source = Path(probe.name)
+        target = source.with_name(source.name + ".ready")
+        published = False
+        try:
+            disc.publish_noreplace(source, target)
+            published = True
+        finally:
+            source.unlink(missing_ok=True)
+            if published:
+                target.unlink(missing_ok=True)
+
+    def prepare(self, iso=None, tu=None):
+        with self.lock(), ExitStack() as held:
+            self.cancelled()
+            require(not game_running(inside(self.root, self.runtime_path)), "Close this copy of Condemned 2 before installing or repairing it.")
+            self.recover_commit()
+            self.recover_code()
+            self.recover_import()
+            patcher = inside(self.root, self.patcher_path)
+            shader = inside(self.root, self.shader_path)
+            runtime = inside(self.root, self.runtime_path)
+            for helper in (patcher, shader, runtime):
+                if LINUX:
+                    native_binary(helper)
+                else:
+                    require(helper.is_file(), f"Installer component is missing: {helper.name}")
+            if LINUX:
+                native_dependencies(self.root, [runtime, shader, patcher, *(
+                    inside(self.root, "compiler/" + name) for name in ("xex_recomp", "clang++", "ld.lld"))])
+                self.check_publication()
+            iso_path, tu_path = self.discover("iso", iso), self.discover("tu", tu)
+            require(iso_path and tu_path, "Select the disc ISO and the supported title update first.")
+            iso_stream = held.enter_context(iso_source(iso_path, self.cancelled))
+            tu_stream = held.enter_context(source_file(tu_path))
+            self.progress("validating", "Checking the disc edition and title update", force=True)
+            files = self.inspect_iso(iso_stream)
+            require(digest(tu_stream, self.cancelled) == TU_SHA, "Unsupported title update SHA256.")
+            identities = [fingerprint(iso_stream), fingerprint(tu_stream)]
+            relative, stage = self.pending_stage()
+            transaction = stage.name
+            required = 1024 ** 3 + sum(item["size"] for key, item in files.items()
+                                      if not inside(stage, ".setup/base/default.xex" if key == "default.xex" else self.expected[key]["path"]).exists())
+            required += sum(os.fstat(stream.fileno()).st_size for path, stream in
+                            ((iso_path, iso_stream), (tu_path, tu_stream)) if path.parent != self.assets and not (self.assets / path.name).exists())
+            require(shutil.disk_usage(self.root).free >= required, "Not enough free space for staged installation and source copies.")
+            imported_iso = self.import_source(iso_path, iso_stream, "iso")
+            imported_tu = self.import_source(tu_path, tu_stream, "tu")
+            if imported_tu != tu_path:
+                held.enter_context(source_file(imported_tu))
+            total = sum(item["size"] for item in files.values()); done = 0
+            installed = []
+            for key, entry in files.items():
+                expected = self.expected[key]
+                target = inside(stage, ".setup/base/default.xex" if key == "default.xex" else expected["path"])
+                if target.exists() and (target.stat().st_size != entry["size"] or
+                                        not self.verify_staged(stage, target, expected["sha256"])):
+                    target.unlink()  # Only an expected file in this owned, uncommitted generation.
+                read = 0
+                def progress(count):
+                    nonlocal read
+                    read += count
+                    self.progress("extracting", f"Extracting {expected['path']}", (done + read) / max(total, 1))
+                sha = disc.extract_file(CheckedReader(iso_stream, self.cancelled, progress), entry, target)
+                require(sha == expected["sha256"], f"Disc file failed verification: {expected['path']}")
+                done += entry["size"]
+                if key != "default.xex":
+                    installed.append(dict(path=expected["path"], size=entry["size"], sha256=sha, mtime_ns=target.stat().st_mtime_ns))
+            require(identities == [fingerprint(iso_stream), fingerprint(tu_stream)], "A source changed during installation.")
+            self.progress("updating", "Verifying and applying the title update", force=True)
+            patch_file = inside(stage, ".setup/update/default.xexp")
+            if patch_file.exists() and not self.verify_staged(stage, patch_file, PATCH_SHA):
+                patch_file.unlink()  # Resume an interrupted write in this owned, uncommitted stage.
+            update.extract(imported_tu, stage / ".setup/update")
+            require(self.verify_staged(stage, stage / ".setup/update/default.xexp", PATCH_SHA), "Extracted title update differs.")
+            log_dir = inside(self.state, "logs"); log_dir.mkdir(parents=True, exist_ok=True)
+            log = log_dir / (transaction + ".log")
+            if (stage / "default.xex").exists() and not self.verify_staged(stage, stage / "default.xex", UPDATED_SHA):
+                inside(stage, "default.xex").unlink()  # Only the owned, uncommitted patcher's partial output.
+            if not (stage / "default.xex").exists():
+                self.run_helper([patcher, stage / ".setup/base/default.xex", stage / ".setup/update/default.xexp", stage / "default.xex"], "updating", log)
+            require(self.verify_staged(stage, stage / "default.xex", UPDATED_SHA), "Updated executable failed verification.")
+            installed.append(dict(path="default.xex", size=(stage / "default.xex").stat().st_size,
+                                  sha256=UPDATED_SHA, mtime_ns=(stage / "default.xex").stat().st_mtime_ns))
+            shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
+            self.run_helper([shader, "--assets", stage, "--output", shader_output], "shaders", log)
+            shader_info = read_json(shader_output / "shader-preparation.json")
+            require(shader_info.get("schema") == 1 and shader_info.get("scope") == "guest-dxil", "Shader preparation returned invalid metadata.")
+            shader_cache = shader_output / "cache/shaders.bin"
+            require(shader_cache_ready(shader_cache), "Shader preparation did not produce a valid cache.")
+            require(not game_running(runtime), "Close this copy of Condemned 2 before preparing its code.")
+            with self.code_transaction(stage, relative):
+                self.run_helper([runtime, "--prepare-only", "--assets", stage], "compiling", log)
+                code = inside(self.root, self.game_code_path)
+                require(code.is_file() and code.stat().st_size > 0, "Game code preparation is incomplete.")
+                if LINUX:
+                    native_binary(code, shared=True)
+                # Source hashes alone do not prove the bytes persisted to the destination.
+                for index, item in enumerate(installed):
+                    self.progress("checking", f"Verifying installed {item['path']}", index / len(installed))
+                    target = inside(stage, item["path"])
+                    require(self.verify_staged(stage, target, item["sha256"]),
+                            f"Installed file failed verification: {item['path']}. Retry to replace its staged copy.")
+                    item["mtime_ns"] = target.stat().st_mtime_ns
+                prepared = [dict(path=str(path.relative_to(self.root)).replace("\\", "/"), size=path.stat().st_size,
+                                 sha256=file_hash(path, self.cancelled)) for path in (runtime, code)]
+                prepared.append(dict(path=self.cache_path, size=shader_cache.stat().st_size, sha256=file_hash(shader_cache, self.cancelled)))
+                manifest_path = stage / ".setup-manifest.json"
+                atomic_json(manifest_path, dict(schema=1, title_id="534507EF", files=installed, prepared=prepared,
+                                               iso="assets/" + imported_iso.name, tu="assets/" + imported_tu.name))
+                self.cancelled()
+                self.commit(stage, relative, shader_cache, manifest_path)
+            return dict(ready=True, message="Installation complete. Ready to play.")
+
+    def launch(self, diagnostics=False):
+        with self.lock():
+            result = self.install_state(deep=True)
+            require(result["ready"], result["message"])
+            executable = inside(self.root, self.runtime_path)
+            require(not game_running(executable), "This copy of Condemned 2 is already running.")
+            self.cancelled()
+            env = child_environment(self.root)
+            with ExitStack() as streams:
+                output = subprocess.DEVNULL
+                if diagnostics:
+                    run = inside(self.state, "diagnostics/" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
+                    run.mkdir(parents=True, exist_ok=False)
+                    output = streams.enter_context((run / "runtime.log").open("xb"))
+                    env.update(C2_DIAGNOSTICS="1", XEX_CAPTURE_DIR=str(run))
+                process = subprocess.Popen([str(executable)], cwd=self.runtime_root, close_fds=True,
+                                           start_new_session=LINUX, env=env, stdin=subprocess.DEVNULL,
+                                           stdout=output, stderr=output)
+            return dict(ready=True, message="Diagnostic run started. Logs are in the launcher's diagnostics folder." if diagnostics else "Game started.", pid=process.pid)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("status", "check", "prepare", "cancel", "launch"))
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--iso", type=Path)
+    parser.add_argument("--tu", type=Path)
+    parser.add_argument("--cancel-file", type=Path)
+    parser.add_argument("--diagnostics", action="store_true", help="Record diagnostics for this game launch only")
+    args = parser.parse_args(argv)
+    if args.diagnostics and args.action != "launch":
+        parser.error("--diagnostics is only valid with launch")
+    try:
+        backend = Backend(args.root, args.cancel_file)
+        if args.action == "cancel":
+            require(backend.cancel_file is not None, "A cancellation token is required.")
+            backend.state.mkdir(parents=True, exist_ok=True)
+            with backend.cancel_file.open("xb"):
+                pass
+            result = dict(ready=False, message="Cancellation requested.")
+        elif args.action == "prepare":
+            result = backend.prepare(args.iso, args.tu)
+        elif args.action == "launch":
+            result = backend.launch(args.diagnostics)
+        else:
+            result = backend.status(args.iso, args.tu, args.action == "check")
+        ok = args.action != "check" or result["ready"]
+        emit("result", result["message"], ok=ok, ready=result["ready"], cancelled=False)
+        return 0 if ok else 1
+    except Cancelled as error:
+        emit("result", str(error), ok=False, ready=False, cancelled=True)
+        return 2
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        emit("error", str(error), ready=False)
+        emit("result", str(error), ok=False, ready=False, cancelled=False)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,854 @@
+#!/usr/bin/env python3
+"""Native GTK launcher. Installation and runtime eligibility belong to setup_backend.py."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import ctypes.util
+import json
+import math
+import os
+from pathlib import Path
+import queue
+import re
+import selectors
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from bootstrap import state_directory
+
+PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
+VERSION = "0.1"
+RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
+ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
+
+
+def private_directory(root):
+    folder = state_directory(root)
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
+def stage_fraction(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= 1 else None
+
+
+def read_lines(stream, receive, malformed):
+    """Bound each record while draining an oversized record through its newline."""
+    while True:
+        line = stream.readline(65538)
+        if not line:
+            return
+        if len(line) > 65536:
+            while line and not line.endswith(b"\n"):
+                line = stream.readline(65538)
+            malformed()
+        else:
+            receive(line.decode("utf-8", errors="replace").rstrip("\r\n"))
+
+
+def check_release(root, timeout=12):
+    """Read one bounded result from our bundled checker; never alter setup state."""
+    process = None
+    try:
+        command = [sys.executable, "-I", "-S", "-B", str(Path(root) / "payload/release_updates.py")]
+        process = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        output = bytearray()
+        deadline = time.monotonic() + timeout
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                for key, _ in selector.select(min(.1, remaining)):
+                    chunk = os.read(key.fd, 8192)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                    elif len(output) + len(chunk) > 65536:
+                        raise ValueError("Oversized update response")
+                    else:
+                        output.extend(chunk)
+        if process.wait(timeout=max(.01, deadline-time.monotonic())) != 0:
+            raise ValueError("Update check failed")
+        result = json.loads(output)
+        if not isinstance(result, dict) or type(result.get("ok")) is not bool or type(result.get("available")) is not bool:
+            raise ValueError("Invalid update response")
+        if result["ok"] and result["available"]:
+            if not isinstance(result.get("url"), str) or not RELEASE_URL.fullmatch(result["url"]):
+                raise ValueError("Invalid release link")
+        return result
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return dict(ok=False, available=False, message="Couldn't check for updates. Check your connection and try again.")
+    finally:
+        if process:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdout.close()
+
+
+class Worker:
+    def __init__(self, root, action, iso=None, update=None, cancel_grace=5, diagnostics=False):
+        if action not in ("status", "prepare", "launch", "check"):
+            raise ValueError("Unknown launcher action.")
+        self.root, self.action = Path(root), action
+        self.events = queue.Queue(maxsize=128)
+        folder = private_directory(self.root)
+        token = uuid.uuid4().hex
+        self.cancel_file = folder / ("cancel-" + token)
+        self.log_path = folder / ("linux-launcher-" + token + ".log")
+        self.command = [sys.executable, "-B", str(self.root / "payload/setup_backend.py"), "--root", str(self.root), action,
+                        "--cancel-file", str(self.cancel_file)]
+        if action == "launch" and diagnostics:
+            self.command.append("--diagnostics")
+        for key, value in (("--iso", iso), ("--tu", update)):
+            if value:
+                self.command.extend((key, str(value)))
+        self.cancel_time = None
+        self.cancel_grace = cancel_grace
+        self.process = None
+        self.log_lock = threading.Lock()
+        self.log_size = 0
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def log(self, text):
+        with self.log_lock:
+            if self.log_size >= 4 * 1024 * 1024:
+                return
+            data = (text[:65536] + "\n").encode("utf-8", errors="replace")
+            data = data[:4 * 1024 * 1024 - self.log_size]
+            try:
+                with self.log_path.open("ab") as stream:
+                    stream.write(data)
+                self.log_size += len(data)
+            except OSError:
+                pass
+
+    def cancel(self):
+        if self.cancel_time is None:
+            descriptor = os.open(self.cancel_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(descriptor)
+            self.cancel_time = time.monotonic()
+
+    def run(self):
+        result = None
+        reported_error = False
+        protocol_error = None
+        exit_code = -1
+        try:
+            backend = self.root / "payload/setup_backend.py"
+            if not backend.is_file():
+                raise ValueError("Some launcher files are missing. Extract the complete Linux package again.")
+            with self.log_path.open("xb"):
+                pass
+            self.log("Action: " + self.action)
+            self.process = subprocess.Popen(self.command, cwd=self.root, stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+
+            def malformed():
+                nonlocal protocol_error
+                protocol_error = "The preparation service returned an unreadable response. View the log, then retry."
+
+            def receive(line):
+                nonlocal result, reported_error
+                self.log(line)
+                if not line.strip():
+                    return
+                try:
+                    row = json.loads(line)
+                    if not isinstance(row, dict) or result is not None:
+                        raise ValueError("Invalid event")
+                    event = row.get("event")
+                    if event == "result":
+                        if reported_error and row.get("ok") is True:
+                            raise ValueError("Success after error")
+                        result = row
+                    elif event not in ("status", "progress", "error", "log"):
+                        raise ValueError("Unknown event")
+                    if event == "error":
+                        reported_error = True
+                    self.events.put(row)
+                except (ValueError, TypeError):
+                    malformed()
+
+            def drain(stream, receiver, invalid):
+                try:
+                    with stream:
+                        read_lines(stream, receiver, invalid)
+                except OSError as error:
+                    self.log(str(error))
+                    malformed()
+
+            readers = [threading.Thread(target=drain, args=(self.process.stdout, receive, malformed), daemon=True),
+                       threading.Thread(target=drain, args=(self.process.stderr, lambda line: self.log("stderr: " + line), malformed), daemon=True)]
+            for reader in readers:
+                reader.start()
+            terminated = killed = False
+            while self.process.poll() is None or any(reader.is_alive() for reader in readers):
+                if self.cancel_time is not None:
+                    elapsed = time.monotonic() - self.cancel_time
+                    sig = signal.SIGKILL if elapsed >= self.cancel_grace + 2 else signal.SIGTERM if elapsed >= self.cancel_grace else None
+                    if sig and not (killed if sig == signal.SIGKILL else terminated):
+                        # This is the new session created above, never a discovered game/process.
+                        try:
+                            os.killpg(self.process.pid, sig)
+                        except ProcessLookupError:
+                            pass
+                        if sig == signal.SIGKILL:
+                            killed = True
+                        else:
+                            terminated = True
+                time.sleep(.02)
+            exit_code = self.process.wait()
+            for reader in readers:
+                reader.join()
+            self.log("Exit code: " + str(exit_code))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            protocol_error = str(error)
+            self.log(protocol_error)
+        finally:
+            try:
+                self.cancel_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.events.put(dict(event="finished", result=result, exit_code=exit_code, error=protocol_error,
+                                 requested_cancel=self.cancel_time is not None))
+
+
+def gtk_modules():
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango, PangoCairo
+        return Gtk, Gdk, GdkPixbuf, GLib, Pango, PangoCairo
+    except (ImportError, ValueError) as error:
+        raise RuntimeError("The native launcher requires Python 3, PyGObject and GTK 3. On Ubuntu/Debian install python3-gi and gir1.2-gtk-3.0.") from error
+
+
+class Launcher:
+    def __init__(self, root, preview=False):
+        self.Gtk, self.Gdk, self.Pixbuf, self.GLib, self.Pango, PangoCairo = gtk_modules()
+        Gtk, Gdk = self.Gtk, self.Gdk
+        class FlexibleFixed(Gtk.Fixed):
+            # Artwork follows allocation; old child requests must not prevent
+            # shrinking the native window back to its declared minimum size.
+            def do_get_preferred_width(self):
+                return (0, 0)
+            def do_get_preferred_height(self):
+                return (0, 0)
+        self.root, self.preview = Path(root), preview
+        self.ready = self.busy = self.closing = False
+        self.destroyed = False
+        self.error = self.worker = self.iso = self.update = None
+        self.update_check = None
+        self.update_results = queue.Queue(maxsize=1)
+        self.release_url = None
+        self.last_log = None
+        self.width = self.height = 0
+        self.selection = "primary"
+        self.marker_x = self.marker_y = 0.0
+        self.button_rects = {}
+        self.brush_alpha = {}
+        self.last_tick = time.monotonic()
+        self.start = self.last_tick
+        self.active = True
+        self.preview_motion = False
+        assets = Path(__file__).parent / "assets"
+        if not assets.is_dir():
+            assets = Path(__file__).parent.parent / "assets"
+        self.art = {name: self.Pixbuf.Pixbuf.new_from_file(str(assets / name)) for name in ART}
+        fonts = self.root / "fonts"
+        if not fonts.is_dir() and (self.root / "resources/fonts").is_dir():
+            fonts = self.root / "resources/fonts"
+        library = ctypes.util.find_library("fontconfig")
+        if library:
+            fontconfig = ctypes.CDLL(library)
+            fontconfig.FcConfigAppFontAddFile.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
+            fontconfig.FcConfigAppFontAddFile.restype = ctypes.c_int
+            for font in ("MiramontePro.ttf", "MiramonteProBold.ttf"):
+                if not fontconfig.FcConfigAppFontAddFile(None, os.fsencode(fonts / font)):
+                    raise RuntimeError("The bundled Miramonte fonts are missing. Extract the complete package again.")
+            PangoCairo.FontMap.get_default().changed()
+
+        self.window = Gtk.OffscreenWindow() if preview else Gtk.Window(title=PRODUCT)
+        self.window.set_default_size(1120, 760)
+        self.window.set_size_request(920, 650)
+        if preview:
+            self.window.set_size_request(1120, 760)
+        self.window.connect("delete-event", self.close)
+        self.window.connect("destroy", lambda *_: Gtk.main_quit() if Gtk.main_level() else None)
+        self.window.connect("destroy", lambda *_: setattr(self, "destroyed", True))
+        self.window.connect("notify::is-active", lambda *_: setattr(self, "active", self.window.is_active()))
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+          * { font-family: 'Miramonte Pro'; }
+          window, .surface { background-color: #080605; color: #eee9df; }
+          label { color: #eee9df; font-size: 13px; }
+          button { background: transparent; background-image: none; border: 0; border-radius: 0;
+                   box-shadow: none; text-shadow: none; color: #e5dcd0; padding: 4px 8px; font-size: 19px; }
+          button:hover { color: white; }
+          button:focus { outline: 1px solid #ead7b9; outline-offset: -3px; }
+          button:disabled { color: #74675e; }
+          button.primary { font-size: 36px; font-weight: bold; padding-left: 58px; }
+          button label { font-size: inherit; color: inherit; }
+          button.small { font-size: 14px; }
+          .file-title { font-size: 25px; }
+          .muted { color: #bfb0a0; font-size: 13px; }
+          .detail { color: #a99a8a; font-size: 12px; }
+          .status { color: #c65b42; font-size: 14px; }
+          .heading { font-size: 16px; }
+          .footer { background-color: rgba(0,0,0,0.86); }
+          .shade { background-image: linear-gradient(to right, rgba(8,6,5,.80) 0%, rgba(8,6,5,.80) 30%, rgba(8,6,5,.54) 42%, rgba(8,6,5,.086) 56%, rgba(8,6,5,.086) 100%); }
+          .lower-shade { background-image: linear-gradient(to bottom, rgba(0,0,0,.18) 0%, rgba(0,0,0,0) 55%, rgba(8,6,5,.90) 100%); }
+          .light { background-image: linear-gradient(to right, transparent, #ffe8c7); }
+          .error { background-color: rgba(42,13,9,.78); border-left: 2px solid #a63826; padding: 10px 12px; }
+          .progress { border-left: 2px solid #9d3e2a; padding-left: 12px; }
+          progressbar trough { min-height: 3px; background: #45312a; border: 0; }
+          progressbar progress { min-height: 3px; background: #bc402d; border: 0; }
+          checkbutton { color: #b7ada1; font-size: 12px; }
+          scrollbar { background: transparent; } scrollbar slider { background: #715348; min-width: 5px; }
+        """)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.surface = Gtk.Overlay()
+        self.surface.get_style_context().add_class("surface")
+        self.window.add(self.surface)
+        self.background = Gtk.Layout()
+        self.background.set_size(1, 1)
+        self.surface.add(self.background)
+        self.backdrop, self.cover = Gtk.Image(), Gtk.Image()
+        self.background.put(self.backdrop, 0, 0)
+        self.background.put(self.cover, 0, 0)
+        for style in ("shade", "lower-shade", "light"):
+            layer = Gtk.Box()
+            layer.get_style_context().add_class(style)
+            self.surface.add_overlay(layer)
+            self.surface.set_overlay_pass_through(layer, True)
+            if style == "light":
+                self.light = layer
+                layer.set_opacity(.04)
+        self.decorations, self.controls = FlexibleFixed(), FlexibleFixed()
+        self.surface.add_overlay(self.decorations)
+        self.surface.set_overlay_pass_through(self.decorations, True)
+        self.surface.add_overlay(self.controls)
+        self.buttons, self.brushes = {}, {}
+        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("update", "Choose update"),
+                           ("refresh", "Refresh files"), ("cancel", "Cancel"), ("folder", "Open folder"), ("log", "View log"),
+                           ("check_updates", "Check for updates"), ("release", "View release")):
+            button = Gtk.Button.new_with_label(text)
+            if name == "primary":
+                button.get_child().set_xalign(0)
+                button.set_property("xalign", 0)
+            button.set_halign(Gtk.Align.FILL)
+            button.get_style_context().add_class("primary" if name == "primary" else "small" if name in ("folder", "log", "refresh", "check_updates", "release") else "menu")
+            button.connect("enter-notify-event", lambda widget, event, key=name: self.select(key))
+            button.connect("focus-in-event", lambda widget, event, key=name: self.select(key, reveal=True))
+            self.controls.put(button, 0, 0)
+            self.buttons[name] = button
+            brush = Gtk.Image()
+            self.decorations.put(brush, 0, 0)
+            self.brushes[name] = brush
+            self.brush_alpha[name] = .85 if name == "primary" else 0.0
+        self.buttons["primary"].set_can_default(True)
+        self.window.set_default(self.buttons["primary"])
+        self.buttons["primary"].connect("clicked", lambda *_: self.run("launch" if self.ready else "prepare"))
+        self.buttons["refresh"].connect("clicked", lambda *_: self.run("status"))
+        self.buttons["iso"].connect("clicked", lambda *_: self.choose(True))
+        self.buttons["update"].connect("clicked", lambda *_: self.choose(False))
+        self.buttons["cancel"].connect("clicked", lambda *_: self.cancel())
+        self.buttons["folder"].connect("clicked", lambda *_: self.open_location(self.root))
+        self.buttons["log"].connect("clicked", lambda *_: self.open_location(self.last_log or self.root))
+        self.buttons["check_updates"].connect("clicked", lambda *_: self.check_updates())
+        self.buttons["release"].connect("clicked", lambda *_: self.open_release())
+        self.marker = Gtk.Image.new_from_pixbuf(self.art["menu-spiral.png"].scale_simple(64, 64, self.Pixbuf.InterpType.BILINEAR))
+        self.decorations.put(self.marker, 41, 158)
+
+        def label(text="", style=None):
+            widget = Gtk.Label(label=text)
+            widget.set_xalign(0)
+            widget.set_line_wrap(True)
+            if style:
+                widget.get_style_context().add_class(style)
+            return widget
+
+        self.hint = label("Prepared files stay in this portable folder.", "detail")
+        self.controls.put(self.hint, 0, 0)
+        self.details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.details.set_margin_bottom(16)
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.scroller.add(self.details)
+        self.controls.put(self.scroller, 0, 0)
+        self.error_label = label("", "muted")
+        self.error_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.error_box.get_style_context().add_class("error")
+        self.error_box.pack_start(label("Unable to continue", "heading"), False, False, 0)
+        self.error_box.pack_start(self.error_label, False, False, 0)
+        self.details.pack_start(self.error_box, False, False, 0)
+        self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.progress_box.get_style_context().add_class("progress")
+        self.stage, self.progress_text = label("Checking files", "muted"), label("", "detail")
+        self.progress = Gtk.ProgressBar()
+        self.progress_box.pack_start(self.stage, False, False, 0)
+        self.progress_box.pack_start(self.progress, False, False, 0)
+        self.progress_box.pack_start(self.progress_text, False, False, 0)
+        self.details.pack_start(self.progress_box, False, False, 0)
+        self.source_rows = {}
+        for name, title in (("iso", "Disc image"), ("update", "Title update")):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            box.pack_start(label(title, "file-title"), False, False, 0)
+            filename, detail = label("Looking in assets…", "muted"), label("", "detail")
+            filename.set_ellipsize(self.Pango.EllipsizeMode.END)
+            filename.set_line_wrap(False)
+            box.pack_start(filename, False, False, 0)
+            box.pack_start(detail, False, False, 0)
+            # Keep native chooser buttons in the same scrolling row for keyboard visibility.
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.controls.remove(self.buttons[name])
+            row.pack_start(box, True, True, 0)
+            row.pack_end(self.buttons[name], False, False, 0)
+            self.details.pack_start(row, False, False, 8)
+            self.source_rows[name] = filename, detail
+        self.refresh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.controls.remove(self.buttons["refresh"])
+        self.refresh_row.pack_start(self.buttons["refresh"], False, False, 0)
+        self.refresh_row.pack_start(label("ISO and update are found automatically in assets.", "detail"), True, True, 0)
+        self.details.pack_start(self.refresh_row, False, False, 0)
+        update_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for name in ("check_updates", "release"):
+            self.controls.remove(self.buttons[name])
+            update_row.pack_start(self.buttons[name], False, False, 0)
+        self.details.pack_start(update_row, False, False, 0)
+        self.update_status = label("", "detail")
+        self.details.pack_start(self.update_status, False, False, 0)
+
+        self.footer = Gtk.Box()
+        self.footer.get_style_context().add_class("footer")
+        self.controls.put(self.footer, 0, 0)
+        self.footer_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.footer_content.set_margin_start(28)
+        self.footer_content.set_margin_end(20)
+        self.footer_content.set_margin_top(8)
+        self.footer.add(self.footer_content)
+        self.status = label("Checking", "status")
+        self.heading = label("Return to the scene.", "heading")
+        self.description = label("Checking the files beside your launcher…", "detail")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        row.pack_start(self.status, False, False, 0)
+        captions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        captions.pack_start(self.heading, False, False, 0)
+        captions.pack_start(self.description, False, False, 0)
+        row.pack_start(captions, True, True, 0)
+        self.footer_content.pack_start(row, True, True, 0)
+        self.footer_content.pack_start(label("Version " + VERSION + " · Experimental", "detail"), False, False, 0)
+        lower = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.reduced = Gtk.CheckButton.new_with_label("Reduce motion")
+        self.reduced.set_active(self.load_preference())
+        self.reduced.connect("toggled", self.save_preference)
+        lower.pack_start(self.reduced, True, True, 0)
+        self.diagnostics = Gtk.CheckButton.new_with_label("Diagnostic run")
+        self.diagnostics.set_tooltip_text("Record troubleshooting logs and enable frame captures for this launch.")
+        lower.pack_start(self.diagnostics, False, False, 12)
+        for name in ("folder", "log"):
+            self.controls.remove(self.buttons[name])
+            lower.pack_end(self.buttons[name], False, False, 0)
+        self.footer_content.pack_end(lower, False, False, 0)
+        self.footer_rule = Gtk.Image()
+        self.decorations.put(self.footer_rule, 0, 0)
+        self.surface.connect("size-allocate", self.layout)
+        self.error_box.show_all()
+        self.progress_box.show_all()
+        for widget in (self.error_box, self.progress_box, self.buttons["cancel"], self.buttons["release"]):
+            widget.set_no_show_all(True)
+        self.window.show_all()
+        self.refresh_controls()
+        self.buttons["primary"].grab_focus()
+        timer = self.GLib.timeout_add(16, self.tick)
+        self.window.connect("destroy", lambda *_: self.GLib.source_remove(timer))
+        if not preview:
+            self.GLib.idle_add(lambda: self.run("status") or False)
+
+    def place(self, widget, x, y, width, height):
+        widget.set_size_request(max(1, int(width)), max(1, int(height)))
+        self.controls.move(widget, int(x), int(y))
+
+    def layout(self, _widget, allocation):
+        if self.destroyed:
+            return
+        width, height = allocation.width, allocation.height
+        if width < 100 or (width, height) == (self.width, self.height):
+            return
+        # GtkFixed ignores a child's resize request issued during allocation.
+        # Apply once after that pass so all images and controls use the new size.
+        self.GLib.idle_add(self.apply_layout, width, height)
+
+    def apply_layout(self, width, height):
+        if self.destroyed or (width, height) == (self.width, self.height):
+            return False
+        self.width, self.height = width, height
+        interp = self.Pixbuf.InterpType.BILINEAR
+        self.backdrop.set_from_pixbuf(self.art["menu-background.png"].flip(True).scale_simple(width, height, interp))
+        cover_width = int(width * .6)
+        art = self.art["cover-bloodier-title.png"]
+        scale = max(cover_width/art.get_width(), height/art.get_height())
+        scaled = art.scale_simple(math.ceil(art.get_width()*scale), math.ceil(art.get_height()*scale), interp)
+        self.cover.set_from_pixbuf(scaled.new_subpixbuf((scaled.get_width()-cover_width)//2, (scaled.get_height()-height)//2, cover_width, height))
+        self.background.move(self.cover, width-cover_width, 0)
+        self.cover.set_opacity(.9)
+        left = int((width-52)*.42-22)
+        self.place(self.buttons["primary"], 52, 154, left, 74)
+        self.place(self.hint, 112, 228, left-60, 30)
+        self.place(self.buttons["cancel"], 52+left-100, 228, 100, 30)
+        self.place(self.scroller, 112, 267, left-60, height-267-134)
+        self.place(self.footer, 0, height-120, width, 120)
+        self.footer_rule.set_from_pixbuf(self.art["menu-brush.png"].scale_simple(width, 3, interp))
+        self.decorations.move(self.footer_rule, 0, height-120)
+
+    def select(self, name, reveal=False):
+        self.selection = name
+        if reveal:
+            self.GLib.idle_add(self.reveal_selection, name)
+        return False
+
+    def reveal_selection(self, name):
+        if self.destroyed or name != self.selection:
+            return False
+        button = self.buttons[name]
+        if button.get_ancestor(self.Gtk.ScrolledWindow) is self.scroller and button.get_mapped():
+            position = button.translate_coordinates(self.details, 0, 0)
+            if position is not None:
+                top = position[1]
+                self.scroller.get_vadjustment().clamp_page(top-16, top+button.get_allocation().height+16)
+        return False
+
+    def tick(self):
+        if self.destroyed:
+            return False
+        now = time.monotonic()
+        dt = min(.1, now-self.last_tick)
+        self.last_tick = now
+        motion = (self.preview_motion if self.preview else self.active) and not self.reduced.get_active()
+        self.light.set_opacity(.045 + .03*math.sin((now-self.start)*math.pi/12) if motion else .04)
+        marker_row = "primary" if self.selection in ("folder", "log") else self.selection
+        marker_geometry_changed = False
+        visible_rows = set()
+        for name, button in self.buttons.items():
+            if not button.get_visible() or not button.get_mapped():
+                self.brushes[name].set_opacity(0)
+                continue
+            position = button.translate_coordinates(self.surface, 0, 0)
+            if position is None:
+                continue
+            x, y = position
+            allocation = button.get_allocation()
+            rect = (x, y, allocation.width, allocation.height)
+            if self.button_rects.get(name) != rect:
+                if name == marker_row:
+                    marker_geometry_changed = True
+                self.button_rects[name] = rect
+                self.brushes[name].set_from_pixbuf(self.art["menu-brush.png"].scale_simple(max(1, allocation.width), max(1, allocation.height), self.Pixbuf.InterpType.BILINEAR))
+                self.decorations.move(self.brushes[name], x, y)
+            # Decorations live outside the scroller; do not paint a clipped row over the footer.
+            if button.get_ancestor(self.Gtk.ScrolledWindow) is self.scroller:
+                viewport_y = self.scroller.translate_coordinates(self.surface, 0, 0)[1]
+                if y < viewport_y or y+allocation.height > viewport_y+self.scroller.get_allocation().height:
+                    self.brushes[name].set_opacity(0)
+                    continue
+            visible_rows.add(name)
+            target = .85 if name == self.selection else 0
+            alpha = self.brush_alpha[name]
+            self.brush_alpha[name] = min(target, alpha+dt*3) if target>alpha else max(target, alpha-dt*3) if motion else target
+            if not motion:
+                self.brush_alpha[name] = target
+            self.brushes[name].set_opacity(self.brush_alpha[name] * (1 if button.get_sensitive() else .4))
+        rect = self.button_rects.get(marker_row)
+        self.marker.set_visible(marker_row in visible_rows)
+        if rect:
+            x, y, width, height = rect
+            primary_x = self.button_rects["primary"][0]
+            target_x, target_y = primary_x-11, y+(height-64)/2
+            factor = 1-math.exp(-13*dt) if motion and not marker_geometry_changed else 1
+            self.marker_x = target_x
+            self.marker_y += (target_y-self.marker_y)*factor
+            if self.buttons[marker_row].get_ancestor(self.Gtk.ScrolledWindow) is self.scroller:
+                viewport_y = self.scroller.translate_coordinates(self.surface, 0, 0)[1]
+                self.marker.set_visible(marker_row in visible_rows and self.marker_y >= viewport_y and
+                                        self.marker_y+64 <= viewport_y+self.scroller.get_allocation().height)
+            self.decorations.move(self.marker, int(self.marker_x), int(self.marker_y))
+        if self.busy and self.progress.get_fraction() == 0 and self.progress.get_text() == "indeterminate":
+            self.progress.pulse()
+        worker = self.worker
+        if worker:
+            for _ in range(20):
+                try:
+                    event = worker.events.get_nowait()
+                except queue.Empty:
+                    break
+                self.event(event)
+                if self.worker is not worker:
+                    break
+        try:
+            self.finish_update_check(self.update_results.get_nowait())
+        except queue.Empty:
+            pass
+        return True
+
+    def check_updates(self):
+        if self.update_check:
+            return
+        self.release_url = None
+        self.buttons["release"].hide()
+        self.buttons["check_updates"].set_sensitive(False)
+        self.update_status.set_text("Checking for updates…")
+        self.update_check = threading.Thread(target=lambda: self.update_results.put(check_release(self.root)), daemon=True)
+        self.update_check.start()
+
+    def finish_update_check(self, result):
+        self.update_check = None
+        self.buttons["check_updates"].set_sensitive(True)
+        self.release_url = result.get("url") if result.get("ok") and result.get("available") else None
+        if self.release_url and RELEASE_URL.fullmatch(self.release_url):
+            self.update_status.set_text("A new version is available.")
+            self.buttons["release"].show()
+        else:
+            self.release_url = None
+            self.buttons["release"].hide()
+            self.update_status.set_text("You're up to date." if result.get("ok") else "Couldn't check. Check your connection and retry.")
+
+    def open_release(self):
+        if not self.release_url or not RELEASE_URL.fullmatch(self.release_url):
+            return
+        try:
+            self.Gtk.show_uri_on_window(self.window, self.release_url, self.Gdk.CURRENT_TIME)
+        except self.GLib.Error:
+            self.update_status.set_text("Couldn't open your browser. Please try again.")
+
+    def load_preference(self):
+        if self.preview:
+            return True
+        settings = self.Gtk.Settings.get_default()
+        if settings and not settings.get_property("gtk-enable-animations"):
+            return True
+        try:
+            folder = state_directory(self.root)
+            path = folder/"linux-ui.json"
+            if not folder.is_symlink() and not path.is_symlink() and path.stat().st_size <= 4096:
+                data = json.loads(path.read_text())
+                return isinstance(data, dict) and data.get("reduce_motion") is True
+        except (OSError, ValueError):
+            pass
+        return False
+
+    def save_preference(self, *_):
+        if self.preview:
+            return
+        temporary = None
+        try:
+            folder = private_directory(self.root)
+            target = folder/"linux-ui.json"
+            if target.is_symlink():
+                return
+            temporary = folder/("linux-ui-"+uuid.uuid4().hex)
+            with temporary.open("x") as stream:
+                json.dump(dict(reduce_motion=self.reduced.get_active()), stream)
+            os.replace(temporary, target)
+        except (OSError, ValueError):
+            pass
+        finally:
+            if temporary:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def refresh_controls(self):
+        for name in ("primary", "iso", "update", "refresh"):
+            self.buttons[name].set_sensitive(not self.busy)
+        self.diagnostics.set_sensitive(not self.busy)
+        self.buttons["primary"].set_label("Preparing…" if self.busy else "Play" if self.ready else "Try again" if self.error else "Prepare game")
+        self.buttons["cancel"].set_visible(self.busy)
+        self.buttons["cancel"].set_sensitive(self.busy and (not self.worker or self.worker.cancel_time is None))
+        self.progress_box.set_visible(self.busy)
+        self.error_box.set_visible(bool(self.error))
+        self.status.set_text("IN PROGRESS" if self.busy else "ATTENTION" if self.error else "READY" if self.ready else "NOT PREPARED")
+
+    def fail(self, message):
+        message = str(message)
+        self.ready = False
+        self.error = message
+        self.error_label.set_text(message)
+        self.heading.set_text("A lead needs attention.")
+        self.description.set_text("Your source files are safe. Resolve the issue above, then try again.")
+        self.scroller.get_vadjustment().set_value(0)
+        self.refresh_controls()
+
+    def run(self, action):
+        if self.busy or self.preview:
+            return
+        try:
+            self.worker = Worker(self.root, action, self.iso, self.update,
+                                 diagnostics=action == "launch" and self.diagnostics.get_active())
+            self.last_log = self.worker.log_path
+            self.busy, self.ready, self.error = True, False, None
+            self.progress.set_fraction(0)
+            self.progress.set_text("indeterminate")
+            self.stage.set_text("Checking files")
+            self.progress_text.set_text("Checking the native Linux package…")
+            self.heading.set_text("Preparing your game." if action=="prepare" else "Checking your files.")
+            self.description.set_text("The native Linux runtime is verified before setup or launch.")
+            self.refresh_controls()
+            self.worker.thread.start()
+        except (OSError, ValueError) as error:
+            self.busy = False
+            self.fail(str(error))
+
+    def event(self, row):
+        kind = row.get("event")
+        if kind == "status":
+            for name, key in (("iso", "iso"), ("update", "tu")):
+                source = row.get(key)
+                if isinstance(source, dict):
+                    path = source.get("path")
+                    if isinstance(path, str) and path:
+                        setattr(self, name, path)
+                    filename, detail = self.source_rows[name]
+                    filename.set_text("File selected" if isinstance(path, str) and path else "Not found")
+                    detail.set_text(str(source.get("message", "")))
+            self.description.set_text(str(row.get("message", "")))
+        elif kind == "progress":
+            phase = str(row.get("phase", "preparing"))
+            names = {"checking":"Checking files", "validating":"Verifying files", "importing":"Copying your files", "extracting":"Extracting game data", "updating":"Applying title update", "shaders":"Preparing graphics", "compiling":"Preparing game code"}
+            fraction = stage_fraction(row.get("progress"))
+            self.stage.set_text(names.get(phase, "Preparing game") + (" — %.0f%%" % (fraction*100) if fraction is not None else ""))
+            self.progress.set_fraction(fraction if fraction is not None else 0)
+            self.progress.set_text("" if fraction is not None else "indeterminate")
+            if not self.worker or self.worker.cancel_time is None:
+                self.progress_text.set_text(str(row.get("message", "")))
+        elif kind == "error":
+            self.fail(str(row.get("message", "Preparation failed.")))
+        elif kind == "finished":
+            self.busy = False
+            result = row.get("result")
+            if row.get("requested_cancel") and (not result or result.get("cancelled") is True):
+                self.ready, self.error = False, None
+                self.heading.set_text("Preparation cancelled.")
+                self.description.set_text("Your source files are unchanged. Choose Prepare to retry safely.")
+            elif row.get("error") or not isinstance(result, dict) or row.get("exit_code") != 0 or result.get("ok") is not True:
+                self.fail(row.get("error") or (result or {}).get("message", "This step stopped before finishing. View the log, then retry."))
+            else:
+                self.ready, self.error = result.get("ready") is True, None
+                self.heading.set_text("Ready to return." if self.ready else "Prepare your copy.")
+                self.description.set_text(str(result.get("message", "")))
+            self.worker = None
+            self.refresh_controls()
+            if self.closing:
+                self.window.destroy()
+
+    def cancel(self):
+        if not self.worker:
+            return
+        try:
+            self.worker.cancel()
+            self.progress_text.set_text("Cancelling safely. Please keep the launcher open…")
+            self.refresh_controls()
+        except OSError as error:
+            self.closing = False
+            self.fail("Could not request cancellation: " + str(error))
+
+    def close(self, *_):
+        if not self.busy:
+            return False
+        if not self.closing:
+            dialog = self.Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=self.Gtk.MessageType.QUESTION,
+                                           buttons=self.Gtk.ButtonsType.NONE, text="Cancel preparation and close safely?")
+            dialog.add_buttons("Keep preparing", self.Gtk.ResponseType.CANCEL, "Cancel and close", self.Gtk.ResponseType.ACCEPT)
+            dialog.set_default_response(self.Gtk.ResponseType.CANCEL)
+            accepted = dialog.run() == self.Gtk.ResponseType.ACCEPT
+            dialog.destroy()
+            if accepted:
+                self.closing = True
+                self.cancel()
+        return True
+
+    def choose(self, disc):
+        if self.busy:
+            return
+        Gtk = self.Gtk
+        dialog = Gtk.FileChooserDialog(title="Choose your Condemned 2 disc ISO" if disc else "Choose your title update", parent=self.window,
+                                      action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Choose", Gtk.ResponseType.ACCEPT)
+        if disc:
+            file_filter = Gtk.FileFilter()
+            file_filter.set_name("Disc image (*.iso)")
+            file_filter.add_pattern("*.iso")
+            file_filter.add_pattern("*.ISO")
+            dialog.add_filter(file_filter)
+        if dialog.run() == Gtk.ResponseType.ACCEPT:
+            if disc:
+                self.iso = dialog.get_filename()
+            else:
+                self.update = dialog.get_filename()
+            self.ready = False
+            self.run("status")
+        dialog.destroy()
+
+    def open_location(self, path):
+        try:
+            self.Gtk.show_uri_on_window(self.window, Path(path).resolve().as_uri(), self.Gdk.CURRENT_TIME)
+        except self.GLib.Error as error:
+            self.fail("Could not open that location: " + str(error))
+
+    def preview_state(self, state):
+        if not self.preview:
+            raise ValueError("Not a preview instance.")
+        self.event(dict(event="status", iso=dict(path="assets/Condemned 2.iso", message="Disc image located"),
+                        tu=dict(path="assets/TU_Condemned2", message="Title update located")))
+        self.ready, self.busy, self.error = state=="ready", state=="preparing", None
+        self.heading.set_text("Ready to return." if self.ready else "Preparing your game." if self.busy else "Prepare your copy.")
+        self.description.set_text("Native Linux setup preview.")
+        if state=="error":
+            self.fail("The native Linux game runtime is not bundled. This package cannot prepare or launch a native game yet.")
+        if self.busy:
+            self.event(dict(event="progress", phase="shaders", progress=.42, message="Preparing graphics — 420 of 1,000 files"))
+        self.refresh_controls()
+
+    def snapshot(self, path):
+        for _ in range(8):
+            while self.Gtk.events_pending():
+                self.Gtk.main_iteration_do(False)
+            self.tick()
+            time.sleep(.01)
+        pixbuf = self.window.get_pixbuf()
+        if pixbuf is None:
+            raise RuntimeError("The offscreen GTK window could not be rendered.")
+        pixbuf.savev(str(path), "png", [], [])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--preview-state", choices=("fresh", "ready", "preparing", "error"), default="fresh")
+    args = parser.parse_args(argv)
+    try:
+        ui = Launcher(args.root.resolve(), preview=args.snapshot is not None)
+        if args.snapshot:
+            ui.preview_state(args.preview_state)
+            ui.snapshot(args.snapshot)
+            ui.window.destroy()
+        else:
+            ui.Gtk.main()
+        return 0
+    except (OSError, ValueError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

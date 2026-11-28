@@ -1,0 +1,21 @@
+# Exact TU0x201 CCharacterFX lifetime; physics uses the existing native APIs.
+[symbols]
+CorpseCharacterUpdate = 0x822EB468
+CorpseCharacterDestroy = 0x822E9080
+CorpseCharacterRevive = 0x822E3F38
+CorpseServerObjectRemove = 0x821A6D48
+CorpseWalkPairFilter = 0x821FE740
+CorpseWalkRayFilter = 0x821FE8B8
+
+# Publish only this feature's TLS-requested helper before native broadphase add.
+[[hook]]
+at = 0x821E8D84
+call = "RegisterCorpseWalkBody"
+on_true = 0x821E8D98
+regs = ["r30", "r31"]
+
+# Both native simulation destructor and reinitialization enter this cleanup.
+[[hook]]
+at = 0x821B3088
+call = "BeforeCorpseContactSimulationReset"
+regs = ["r1", "r3"]

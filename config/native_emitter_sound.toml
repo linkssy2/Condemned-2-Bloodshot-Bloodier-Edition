@@ -1,0 +1,6 @@
+# MSG recipient lookup, after native lookup failed. Resume original append/OFF.
+[[hook]]
+at = 0x824FAFB0
+call = "ResolveEmitterSoundAlias"
+on_true = 0x824FAFB8
+regs = ["r1", "r3", "r24"]

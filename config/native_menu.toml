@@ -1,0 +1,8 @@
+# Condemned 2 TU 0x201: callbacks verified in table 82940328 and shipped GFX.
+# Main/pause Options entry is distinguished by the actual movie clip lifetime.
+# Options.OnConstruct is deliberately left original: it also runs at startup.
+[symbols]
+Options_GetOptions = 0x82425E98
+Options_SetOptions = 0x82426538
+Options_OnDestruct = 0x82425710
+UserProfile_Save = 0x824341A0
