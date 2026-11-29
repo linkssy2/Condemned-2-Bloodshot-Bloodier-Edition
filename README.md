@@ -2,12 +2,22 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.1 release notes](docs/RELEASE_NOTES_0.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.2 release notes](docs/RELEASE_NOTES_0.2.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. Native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.2 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. Native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+
+## New in 0.2
+
+- **Display gamma:** applies the game's native Xbox 360 HDTV display-gamma conversion during final presentation. The corrected table was verified in the running Windows renderer; this is not an original-console display calibration or HDR support.
+- **Readable inline prompts:** keyboard badges such as **Tab** now leave space between the keycap and surrounding hint text.
+- **Controller menu cursor:** using a controller hides the mouse cursor in menus. Real mouse or keyboard input restores it.
+- **Spanish text and subtitles:** choose **English / Español** under **Options > Controls > Text language**, then apply without restarting. This uses the Spanish text included on the supported disc; the added PC settings remain in English.
+- **Updates in the existing folder:** replace the package files, then prepare the game. Setup removes superseded installer-owned game-data folders after the new installation is verified; saves, settings, and original source files stay in place.
+
+See the [0.2 release notes](docs/RELEASE_NOTES_0.2.md) for validation limits and follow the [upgrade instructions](docs/INSTALL.md#upgrading-to-02) for an existing installation.
 
 ## What Bloodier Edition adds
 
@@ -35,13 +45,15 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.1-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.2-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.2-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.2-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The release includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation.
 
 ## Getting started
+
+The steps below are for a **first installation**. To update an existing installation, close the game and launcher, back up saves/settings, and replace the files in that same folder with the matching platform package's contents. Then choose **Prepare game**. Do not place the archive's versioned top folder inside your existing installation. Temporary space is needed during preparation; superseded installer-owned game data is removed after success. See the [full upgrade steps](docs/INSTALL.md#upgrading-to-02).
 
 ### Windows
 
@@ -69,11 +81,11 @@ The package includes presentation artwork, fonts, and icons. It does **not** inc
 
 | Platform | Status |
 | --- | --- |
-| Windows 10/11 x64 | Primary 0.1 release target; Direct3D 12 |
-| Native Linux x86-64 | Experimental 0.1 build; separate native package |
+| Windows 10/11 x64 | Primary 0.2 release target; Direct3D 12 |
+| Native Linux x86-64 | Experimental 0.2 build; separate native package |
 | Steam Deck | Not yet validated on the device |
 
-The Linux build uses SDL, FAudio, and Vulkan through native vkd3d, without Wine or Proton. Version 0.1 uses the same title sources as Windows, with platform-specific runtime and launcher code. Earlier Linux builds reached menus and gameplay under WSLg; broader Linux and Steam Deck testing is still needed for performance, controls, audio, and suspend/resume behavior. Read the [Linux status and requirements](linux/README.md).
+The Linux build uses SDL, FAudio, and Vulkan through native vkd3d, without Wine or Proton. Version 0.2 includes the same gamma, prompt-spacing, and cursor changes as Windows, with platform-specific runtime and launcher code. The native build and focused component checks passed; these changes have not been visually accepted on a Linux GPU. Earlier Linux builds reached menus and gameplay under WSLg. Broader Linux and Steam Deck testing is still needed for performance, controls, audio, and suspend/resume behavior. Read the [Linux status and requirements](linux/README.md).
 
 ## Reporting a problem
 
@@ -86,6 +98,14 @@ Want to work on the project? See [building from source](docs/BUILDING.md).
 - **[TGP482](https://github.com/TGP482)** — creator of **[Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp)**, the recompilation framework this project builds upon.
 - **Monolith Productions and SEGA** — the original game and its artwork, music, fonts, and other assets.
 - The contributors to the SDK and its dependencies — see the [SDK third-party notices](sdk/THIRD_PARTY.txt) and the notices shipped in **support/licenses**.
+
+The 0.2 gamma correction was informed by these research references:
+
+- **Xenia, Triang3l, and contributors** — [Xbox 360 HDTV output gamma and lookup-table handling](https://github.com/xenia-project/xenia/commit/ea9ee0d4ba2c586450c7e36b37424c4dffb147ec).
+- **FusionFix, ThirteenAG, and contributors** — the [ConsoleGamma shader reference](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/e0590eb67f93e6558df3bac004cca348466d3025/source/resources/gamma/ConsoleGamma.fx).
+- **Crytek / CRYENGINE documentation** — the [Xbox 360 display-transform explanation in Console Specific Notes](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1638401/pages/1605651).
+
+Bloodier Edition applies Condemned 2's own native display-converted lookup table. These references informed the correction; their gamma implementations were not imported into this project.
 
 New Bloodier Edition project code is available under the [MIT License](LICENSE). Existing SDK and third-party components retain their own licenses. Game artwork, fonts, icons, and other original assets are **not** covered by this project's MIT license; rights remain with their respective owners. See [presentation-asset credits](launcher/assets/CREDITS.md).
 

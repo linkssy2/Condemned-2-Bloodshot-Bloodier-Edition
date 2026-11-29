@@ -93,6 +93,9 @@ ViewPreferences GetViewPreferences() { return view_preferences; }
 void UpdateMainMenuQuit(gfx::Movie&) { ++quit_updates; }
 // Tool ownership/geometry has its own exact-GFx bridge fixture.
 void UpdateToolWheel(gfx::Movie&) {}
+void RefreshNativeTextOnDisplay(gfx::Movie&) {}
+uint32_t NativeTextLanguage() { return 1; }
+bool ApplyNativeTextLanguage(gfx::Movie&,uint32_t language,std::string& error) { error.clear();return language==1; }
 PromptState GetPromptState() { return input_state; }
 void ObserveTitleScreen(uint32_t owner,bool visible) { observed_title_owner=owner;observed_title_visible=visible; }
 void ObserveForensicQuestions(uint32_t owner,bool active,ForensicInputMode mode) {
@@ -1128,12 +1131,16 @@ int main() {
     during_draw=[&]{Check(queued.size()==1&&queued[0].key=="Tab"&&queued[0].kind==condemned2::NativePromptKind::InlineKeycap&&
         properties[objective_icon+"._visible"].number==0&&properties[objectives+".currText"].text=="Press <Objectives> to view current objectives",
         "objective hint uses a styled Tab in its original icon slot with unchanged native sentence");};
-    Run();Check(equal(objective_original)&&set_text_calls==0&&std::abs(queued[0].y-122.33333f)<.001f&&queued[0].x==100&&queued[0].w==64&&queued[0].h==28,
-        "objective hint preserves native text reflow/baseline and restores original icon");
+    Run();Check(equal(objective_original)&&set_text_calls==0&&std::abs(queued[0].y-122.33333f)<.001f&&queued[0].x==106&&queued[0].w==52&&queued[0].h==28,
+        "objective hint leaves six units beside its cap without native text reflow or baseline changes and restores original icon");
     during_draw={};input_state.preferences.bindings[size_t(condemned2::InputAction::Objectives)]={0,'O'};queued.clear();Run();
     Check(queued.size()==1&&queued[0].key=="O","objective cap follows alternate-only binding immediately");
+    input_state.preferences.bindings[size_t(condemned2::InputAction::Objectives)]={0,0};queued.clear();Run();
+    Check(queued.size()==1&&queued[0].key=="Unbound"&&queued[0].x==106&&queued[0].w==52&&equal(objective_original)&&set_text_calls==0,
+        "long objective label stays inside the same inset bounds without rewriting the sentence");
     input_state.preferences.bindings[size_t(condemned2::InputAction::Objectives)]={2,0};queued.clear();Run();
-    Check(queued.size()==1&&queued[0].key=="RMB","objective slot supports actual mouse binding");
+    Check(queued.size()==1&&queued[0].key=="RMB"&&queued[0].x==100&&queued[0].w==64,
+        "objective slot keeps the mouse picture's existing bounds and internal spacing");
     properties["_root._alpha"]=Value::Number(50);properties[objective_icon+"._alpha"]=Value::Number(25);queued.clear();Run();
     Check(queued.size()==1&&queued[0].alpha==.125f,"objective cap follows full native parent and icon fade");
     rejected_set=objective_icon+"._visible";queued.clear();Run();Check(queued.empty()&&properties[objective_icon+"._visible"].number==1,
@@ -1154,7 +1161,7 @@ int main() {
     const auto kick_original=properties;
     const auto kick_reflows=set_text_calls;
     during_draw=[&]{Check(queued.size()==1&&queued[0].key=="Space"&&queued[0].kind==condemned2::NativePromptKind::InlineKeycap&&
-        queued[0].w==64&&queued[0].h==28&&properties[objective_icon+"._visible"].number==0&&
+        queued[0].x==106&&queued[0].w==52&&queued[0].h==28&&properties[objective_icon+"._visible"].number==0&&
         properties[objectives+".currText"].text=="Click <Kick> to kick",
         "Kick replaces the native thumbstick with a Space keycap in the original hint slot");};
     queued.clear();Run();Check(equal(kick_original)&&set_text_calls==kick_reflows&&queued[0].alpha==.125f,
@@ -1162,6 +1169,14 @@ int main() {
     during_draw={};input_state.preferences.bindings[size_t(InputAction::Kick)]={0,'K'};queued.clear();Run();
     Check(queued.size()==1&&queued[0].key=="K"&&queued[0].kind==condemned2::NativePromptKind::InlineKeycap,
         "Kick keycap follows the current alternate-only keyboard binding");
+    properties[objective_icon+"._width"]=Value::Number(24);queued.clear();Run();
+    Check(queued.size()==1&&queued[0].x==103&&queued[0].w==18&&queued[0].h==18&&
+        std::abs(queued[0].y-127.33333f)<.001f,
+        "narrow inline slot keeps padding and shrinks the square cap around its original center");
+    properties[objective_icon+"._width"]=Value::Number(20);queued.clear();Run();
+    Check(queued.empty()&&properties[objective_icon+"._visible"].number==1,
+        "slot too narrow for readable inline cap retains the complete native fallback");
+    properties[objective_icon+"._width"]=Value::Number(64);
     input_state.preferences.bindings[size_t(InputAction::Kick)]={5,0};queued.clear();Run();
     Check(queued.size()==1&&queued[0].key=="Mouse4"&&queued[0].kind==condemned2::NativePromptKind::MouseButton,
         "Kick rebound to a mouse button uses the matching mouse symbol");
@@ -1484,7 +1499,8 @@ int main() {
     properties["_root.player.current_Hudstate"]=Value::Number(9);queued.clear();
     std::string walk_key="Ctrl";auto walk_kind=condemned2::NativePromptKind::InlineKeycap;
     const std::string quiet_icon=movement_parser+".icons.6";
-    during_draw=[&]{Check(queued.size()==1&&queued[0].key==walk_key&&queued[0].kind==walk_kind&&queued[0].x==250&&
+    during_draw=[&]{Check(queued.size()==1&&queued[0].key==walk_key&&queued[0].kind==walk_kind&&
+        queued[0].x==(walk_kind==condemned2::NativePromptKind::InlineKeycap?256:250)&&
         queued[0].alpha==.125f&&move_word==6&&!properties[quiet_icon+"._visible"].number&&
         properties[movement_parser+".currText"].text==quiet_pc,
         "quiet-walk rewrite rereads the native Move slot after it moves from word9 to word6 and displays the Walk binding");};Run();

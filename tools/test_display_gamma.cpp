@@ -1,7 +1,9 @@
 #define NOMINMAX
+#ifdef _WIN32
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,19 +14,52 @@
 #include "gpu/gamma_ramp.h"
 #include "gpu/resolve_shader.h"
 #include "../sdk/runtime/gpu/threaded.cpp"
+#include "xdk/hle.h"
 
-namespace kernel { void UseHostCores() {} }
+namespace kernel { void UseHostCores() {} uint8_t* g_base; }
+namespace logx { void Write(Level,const char*,...) {} }
 namespace {
+constexpr uint32_t kDevice=0x100, kAuthored=0x8000, kGammaOffset=XDK_Device_GammaRamp;
+std::array<uint8_t,0x10000> guest{};
+gpu::GammaRamp device_ramp{};
+unsigned native_calls;
+bool native_update=true;
+void StoreRamp(uint32_t address,const gpu::GammaRamp& ramp) {
+    for(const auto& channel:ramp)for(uint16_t value:channel){
+        kernel::W16(address,value);address+=2;
+    }
+}
+}
+#ifdef DISPLAY_GAMMA_TEST_FALLBACK
+#undef XDK_Device_GammaRamp
+#endif
+namespace d3d {
+using namespace kernel;
+std::recursive_mutex g_lock;
+gpu::Backend* test_backend;
+gpu::Backend* Backend(){return test_backend;}
+PPC_FUNC(GUEST_ORIG(D3DDevice_SetGammaRamp)) {
+    ++native_calls;
+    if(native_update)StoreRamp(uint32_t(ctx.r[3])+kGammaOffset,device_ramp);
+    ctx.r[3]=0xDEAD;ctx.r[5]=0;
+}
+#include "gamma_hook.inc"
+}
+namespace {
+#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#endif
 unsigned checks;
 void Check(bool value, const char* label) {
     ++checks;
     if (!value) { std::fprintf(stderr, "FAIL: %s\n", label); std::exit(1); }
 }
+#ifdef _WIN32
 void HR(HRESULT hr, const char* label) {
     if (FAILED(hr)) std::fprintf(stderr,"HRESULT %08X\n", unsigned(hr));
     Check(SUCCEEDED(hr),label);
 }
+#endif
 using Pixel = std::array<float,4>;
 gpu::GammaRamp Curve(float gamma) {
     gpu::GammaRamp ramp;
@@ -54,6 +89,54 @@ struct Output : gpu::Backend {
     void EndQuery(uint32_t) override {}
     bool QueryResult(uint32_t,uint32_t&) override { return false; }
 };
+void HookTest() {
+    kernel::g_base=guest.data();
+    auto authored=Curve(1.25f);
+    for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i)
+        device_ramp[c][i]=uint16_t(((i*4+c*17)%1024)<<6);
+    device_ramp[0][0]=0;device_ramp[0][255]=1023<<6;
+    auto expected=device_ramp;
+    for(auto& channel:expected)for(auto& value:channel)
+        value=uint16_t(std::lround((value>>6)*65535.0/1023.0));
+#ifdef DISPLAY_GAMMA_TEST_FALLBACK
+    expected=authored;
+#endif
+    auto state=std::make_shared<OutputState>();
+    auto queue=gpu::Threaded(std::make_unique<Output>(state));
+    Check(queue->Init(1,1),"gamma hook threaded backend starts");
+    d3d::test_backend=queue.get();
+    StoreRamp(kAuthored,authored);
+    PPCContext ctx{};ctx.r[3]=kDevice;ctx.r[5]=kAuthored;
+    d3d::GUEST(D3DDevice_SetGammaRamp)(ctx,guest.data());
+    Check(native_calls==1&&ctx.r[3]==0xDEAD,"original gamma setter executes and preserves its returned registers");
+    uint32_t front[6]{};queue->Present(front,21);
+    native_update=false;ctx.r[3]=kDevice;ctx.r[5]=kAuthored;
+    d3d::GUEST(D3DDevice_SetGammaRamp)(ctx,guest.data());
+    queue->Present(front,22);
+    std::fill(guest.begin(),guest.end(),0);
+    queue.reset();d3d::test_backend=nullptr;
+    Check(native_calls==2&&state->frames.size()==2,"unchanged native device ramp still reaches subsequent presents");
+    Check(state->frames[0]==expected,"hook snapshots the expected ramp after native register clobber");
+    Check(state->frames[1]==expected,"queued gamma survives source memory mutation and unchanged native setter");
+    Check(state->ui_frames==std::vector<uint64_t>({21,22}),"gamma hook preserves presentation ordering");
+}
+void DisplayRampTest() {
+    std::array<uint8_t,1536> bytes{};
+    for(unsigned base=0;base<1024;base+=256){
+        for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i){
+            const unsigned at=(c*256+i)*2,value=((base+i)<<6)|((i+c)%64);
+            bytes[at]=uint8_t(value>>8);bytes[at+1]=uint8_t(value);
+        }
+        auto ramp=gpu::ReadDisplayGammaRamp(bytes.data());gpu::GammaConstants constants;constants.Set(ramp);
+        for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i){
+            const float expected=(base+i)/1023.f;
+            Check(std::abs(constants.values[i][c]-expected)<=.5f/65535+1e-7f,
+                  "all ten-bit display samples normalize within half a host LUT code; low six bits ignored");
+        }
+        if(base==0)Check(ramp[0][0]==0,"native display black is exact zero");
+        if(base==768)Check(ramp[0][255]==65535,"native display white expands to full range");
+    }
+}
 void QueueTest() {
     auto state=std::make_shared<OutputState>();auto inner=std::make_unique<Output>(state);
     auto queue=gpu::Threaded(std::move(inner));Check(queue->Init(1,1),"threaded backend starts");
@@ -68,6 +151,7 @@ void QueueTest() {
     Check(state->frames[2]==b,"second ramp applies only to subsequent presents");
     Check(state->ui_frames==std::vector<uint64_t>({11,12,13}),"frame-bound UI IDs survive real render queue ordering");
 }
+#ifdef _WIN32
 struct Raster {
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11VertexShader> vs;ComPtr<ID3D11PixelShader> ps;
@@ -118,17 +202,21 @@ struct Raster {
         std::array<Pixel,width> result;std::memcpy(result.data(),mapped.pData,sizeof(result));ctx->Unmap(read.Get(),0);return result;
     }
 };
+#endif
 }
 int main(int argc,char** argv) {
     bool before=argc>1&&std::string(argv[1])=="--before";
+    HookTest();DisplayRampTest();
     auto native=Curve(1.25f);std::array<uint8_t,1536> bytes{};
     for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i){unsigned at=(c*256+i)*2;bytes[at]=uint8_t(native[c][i]>>8);bytes[at+1]=uint8_t(native[c][i]);}
     Check(gpu::ReadGammaRamp(bytes.data())==native,"big endian planar native ramp decoded exactly");
-    QueueTest();Raster raster(!before);gpu::GammaConstants gamma;
+    QueueTest();
+#ifdef _WIN32
+    Raster raster(!before);gpu::GammaConstants gamma;
     auto neutral=raster.Draw(gamma);
     for(unsigned i=0;i<256;++i)for(unsigned c=0;c<4;++c)Check(std::abs(neutral[i][c]-raster.pixels[i][c])<2e-5,"neutral output preserves RGBA without additional display encoding");
     gamma.Set(native);auto middle=raster.Draw(gamma);
-    Check(middle[128][0]>neutral[128][0]+.05f,"native default gamma1.25 visibly changes presentation");
+    Check(middle[128][0]>neutral[128][0]+.05f,"authored gamma1.25 test curve visibly changes presentation");
     for(float power:{.25f,1.25f,2.25f}) {
         auto ramp=Curve(power);gamma.Set(ramp);auto output=raster.Draw(gamma);
         for(unsigned i=0;i<256;++i){
@@ -137,10 +225,38 @@ int main(int argc,char** argv) {
         }
         std::printf("native gamma %.2f: input128=%.6f output128=%.6f\n",power,raster.pixels[128][0],output[128][0]);
     }
+    // Independent sRGB-decode / BT.709-encode reference for the native display conversion.
+    auto converted=[](const gpu::GammaRamp& authored){
+        gpu::GammaRamp packed{};
+        for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i){
+            double s=(authored[c][i]>>6)/1023.0;
+            double linear=s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);
+            double output=linear<.018?linear*4.5:1.099*std::pow(linear,.45)-.099;
+            packed[c][i]=uint16_t(std::lround(std::clamp(output,0.0,1.0)*1023)<<6);
+        }
+        std::array<uint8_t,1536> data{};
+        for(unsigned c=0;c<3;++c)for(unsigned i=0;i<256;++i){unsigned at=(c*256+i)*2;data[at]=uint8_t(packed[c][i]>>8);data[at+1]=uint8_t(packed[c][i]);}
+        return gpu::ReadDisplayGammaRamp(data.data());
+    };
+    float previous=-1;
+    for(float power:{.25f,1.25f,2.25f}){
+        auto display=converted(Curve(power));gamma.Set(display);auto output=raster.Draw(gamma);
+        for(unsigned i=0;i<256;++i){
+            for(unsigned c=0;c<3;++c)Check(std::abs(output[i][c]-Expected(display,c,raster.pixels[i][c]))<2e-5,
+                                         "converted display ramp applied once by production shader");
+            Check(std::abs(output[i][3]-raster.pixels[i][3])<2e-5,"display conversion preserves alpha");
+        }
+        Check(output[128][0]>previous,"authored brightness remains ordered after display conversion");
+        Check(output[0][0]==0&&output[255][0]==1,"converted presentation preserves exact black and white");
+        previous=output[128][0];
+    }
     auto distinct=Curve(1);std::reverse(distinct[1].begin(),distinct[1].end());distinct[2].fill(12345);gamma.Set(distinct);
     auto colors=raster.Draw(gamma);
     for(unsigned i=0;i<256;++i)for(unsigned c=0;c<3;++c)Check(std::abs(colors[i][c]-Expected(distinct,c,raster.pixels[i][c]))<2e-5,"independent native RGB ramps remain independent");
     Raster resolve(false);auto unaffected=resolve.Draw(gamma);
     for(unsigned i=0;i<256;++i)for(unsigned c=0;c<4;++c)Check(std::abs(unaffected[i][c]-resolve.pixels[i][c])<2e-5,"ordinary resolve ignores display adjustment");
     std::printf("PASS %u production gamma, queue and WARP raster checks\n",checks);
+#else
+    std::printf("PASS %u production gamma hook, LUT and queue checks (no WARP on Linux)\n",checks);
+#endif
 }

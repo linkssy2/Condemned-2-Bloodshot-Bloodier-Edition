@@ -11,6 +11,8 @@
 // Save workflows belong to test_options_bridge; mouse readiness must never enter them.
 namespace condemned2 {
 [[noreturn]] void UnexpectedMouseSaveCall() { std::fputs("FAIL: mouse fixture entered unrelated save workflow\n",stderr);std::abort(); }
+uint32_t NativeTextLanguage() { return 1; }
+bool ApplyNativeTextLanguage(gfx::Movie&,uint32_t,std::string&) { UnexpectedMouseSaveCall(); }
 bool SaveHotkeyPending() { UnexpectedMouseSaveCall(); }
 SaveHotkey TakeSaveHotkey() { UnexpectedMouseSaveCall(); }
 PromptState GetPromptState() { UnexpectedMouseSaveCall(); }

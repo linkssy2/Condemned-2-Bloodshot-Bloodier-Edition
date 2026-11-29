@@ -44,7 +44,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("no published release", row["message"])
 
     def test_current_and_older_release(self):
-        for tag in ("0.0", "v0.1", "0.1.0"):
+        for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0"):
             self.assertFalse(updates.select_release([release(tag)])["available"])
 
     def test_request_and_success(self):
@@ -52,7 +52,7 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(request.full_url, updates.API_URL)
             self.assertEqual(timeout, 8)
             self.assertNotIn("Authorization", request.headers)
-            return Response(json.dumps([release("v0.2")]).encode())
+            return Response(json.dumps([release("v0.3")]).encode())
         self.assertTrue(updates.check_updates(open_url)["available"])
 
     def test_bad_response_is_retryable(self):
@@ -74,7 +74,7 @@ class UpdateTests(unittest.TestCase):
             result = updates.check_updates(fail)
             self.assertFalse(result["ok"])
             self.assertFalse(result["available"])
-            self.assertEqual(result["version"], "0.1")
+            self.assertEqual(result["version"], "0.2")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,7 @@ std::vector<bool> settings_capture_changes;
 bool saved_motion_blur = true;
 bool saved_film_grain = true;
 bool saved_auto_aim = true;
+uint32_t saved_language = 0;
 condemned2::ViewPreferences saved_view;
 uint64_t clock_ms = 1000;
 condemned2::InputPreferences live_controls;
@@ -61,6 +62,11 @@ BOOL FakeDestroyWindow(HWND) { ++direct_closes; return TRUE; }
 }
 namespace app {
 Settings& Get() { static Settings value; return value; }
+uint32_t test_system_language = kEnglish;
+uint32_t ResolveLanguage(uint32_t value) {
+    if (!value) value = test_system_language;
+    return value == kSpanish ? kSpanish : kEnglish;
+}
 bool test_widescreen = true;
 bool Widescreen() { return test_widescreen; }
 float test_presentation_aspect = 0;
@@ -70,7 +76,7 @@ void ApplyDisplay() { ++displays; }
 bool Save(std::string* error) {
     ++save_calls;
     if (!save_ok && error) *error = "injected write failure";
-    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; }
+    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; saved_language=Get().language; }
     return save_ok;
 }
 }
@@ -172,7 +178,7 @@ LiveSnapshot CaptureLive() { return {condemned2::ReadGraphics(), condemned2::Get
 bool SameGraphics(const condemned2::Graphics& a, const condemned2::Graphics& b) {
     const auto fields = [](const condemned2::Graphics& g) {
         return std::tie(g.mode,g.width,g.height,g.scale,g.cap,g.aniso,g.msaa,g.vsync,
-                        g.motion_blur,g.film_grain,g.show_fps,g.aspect,g.audio_output,g.view);
+                        g.motion_blur,g.film_grain,g.show_fps,g.aspect,g.audio_output,g.language,g.view);
     };
     return fields(a) == fields(b);
 }
@@ -202,6 +208,7 @@ void Reset() {
     gMotionBlur = saved_motion_blur = true;
     gFilmGrain = saved_film_grain = true;
     saved_auto_aim=true;
+    saved_language=0;app::test_system_language=app::kEnglish;
     gShowFps = false; performance_history = {}; audio::test_output = audio::kOutputAuto;
     live_controls = {};
     physical_settings_pad = {};
@@ -263,6 +270,63 @@ int main() {
               "rejected Quit preserves unsaved draft and active settings workflow");
     }
     native_visible=false;host_window=nullptr;captured_binding_key=0;
+    Reset();Check(draft.language==0,"language draft preserves the automatic setting without normalizing it");
+    draft.language=app::kSpanish;Close();
+    Check(app::Get().language==0&&!save_calls,"Back discards an unapplied language choice");
+    Reset();draft.language=app::kSpanish;Apply();
+    Check(app::Get().language==0&&!save_calls&&status_error&&native_phase==NativePhase::Idle,
+          "an unbound host page cannot save a language without the native reload transaction");
+    auto language_page=[] {
+        Reset();Close();Check(OpenPcSettings(1,false),"text-language editing opens a bound native Controls page");opening_release=false;
+    };
+    language_page();Apply();
+    Check(app::Get().language==0&&saved_language==0&&save_calls==1&&!GetNativeOptionsState().pending,
+          "unchanged automatic language saves without normalizing or reloading it");
+    language_page();draft.language=app::kSpanish;Apply();
+    auto language_request=TakeNative();
+    Check(language_request.values.text_language==app::kSpanish&&app::Get().language==0&&!save_calls&&
+          native_phase==NativePhase::Applying&&GetNativeOptionsState().values.text_language==app::kEnglish,
+          "language Apply queues the resolved language and waits for native reload acknowledgement before saving");
+    Apply();Close();Check(opened&&!save_calls,"pending language reload blocks duplicate Apply and Back");
+    CompleteNative(language_request);
+    Check(app::Get().language==app::kSpanish&&saved_language==app::kSpanish&&save_calls==1&&
+          GetNativeOptionsState().values.text_language==app::kSpanish&&!preview&&!timers&&!displays&&status=="Settings saved.",
+          "successful native language reload saves without requiring restart or changing display");
+    Close();Check(OpenPcSettings(1,false)&&draft.language==app::kSpanish,"reopening Controls reads the applied language");
+    draft.language=app::kEnglish;Apply();CompleteNative(TakeNative());
+    Check(app::Get().language==app::kEnglish&&saved_language==app::kEnglish&&
+          GetNativeOptionsState().values.text_language==app::kEnglish,"language switches back through another native Apply");
+    language_page();draft.language=app::kSpanish;Apply();
+    CompleteNative(TakeNative(),NativeOptionsResult::Failed,"Text reload failed");
+    Check(SameLive(initial_live)&&!save_calls&&status_error&&status=="Text reload failed"&&
+          GetNativeOptionsState().values.text_language==app::kEnglish,"native language-load failure preserves the saved and active language");
+    Apply();CompleteNative(TakeNative());
+    Check(saved_language==app::kSpanish&&!status_error,"native language-load failure remains retryable");
+    language_page();draft.language=app::kSpanish;save_ok=false;Apply();CompleteNative(TakeNative());
+    Check(app::Get().language==0&&saved_language==0&&draft.language==app::kSpanish&&status_error&&
+          status.find("injected write failure")!=std::string::npos&&native_phase==NativePhase::Restoring,
+          "failed language save restores raw automatic preference and queues native language rollback");
+    language_request=TakeNative();
+    Check(language_request.values.text_language==app::kEnglish,"language rollback requests the previously active language");
+    CompleteNative(language_request);
+    Check(GetNativeOptionsState().values.text_language==app::kEnglish&&native_phase==NativePhase::Idle,
+          "acknowledged language rollback restores the previous native text language");
+    save_ok=true;Apply();CompleteNative(TakeNative());
+    Check(app::Get().language==app::kSpanish&&saved_language==app::kSpanish&&!status_error&&save_calls==2,
+          "failed language save can be retried without losing the choice");
+    language_page();SelectDisplay();draft.language=app::kSpanish;Apply();CompleteNative(TakeNative());
+    Check(preview&&app::Get().language==app::kSpanish&&saved_language==0,"combined display preview defers language persistence");
+    RevertPreview();CompleteNative(TakeNative());
+    CheckRestored("display preview cancellation restores language with the other settings");
+    Check(GetNativeOptionsState().values.text_language==app::kEnglish,"display cancellation restores native text language too");
+    language_page();SelectDisplay();draft.language=app::kSpanish;Apply();CompleteNative(TakeNative());save_ok=false;KeepPreview();
+    CompleteNative(TakeNative());CheckRestored("failed display confirmation restores language and all other live settings");
+    language_page();
+    for(uint32_t invalid:{0u,2u,4u,6u,UINT32_MAX}) {
+        auto values=GetNativeOptionsState().values;values.text_language=invalid;
+        Check(!ValidateNativeOptions(values)&&!RequestNativeOptionsApply(native_generation,values)&&!GetNativeOptionsState().pending,
+              "native queue rejects automatic and unsupported language IDs before admitting a request");
+    }
     Reset(); Check(ReadGraphics().motion_blur, "default motion blur read into graphics draft");
     Check(ReadGraphics().film_grain, "film grain defaults on in the graphics draft");
     draft.film_grain=false;Close();Check(FilmGrainEnabled()&&!save_calls,"Cancel discards staged film grain change");
@@ -453,6 +517,16 @@ int main() {
     // Merged Audio/Graphics stage only native volume/brightness alongside PC
     // values. Native Controls remains outside this transaction and UI.
     auto merged_page=[&](int selected=3){Reset();Close();Check(OpenPcSettings(selected,false),"merged native category opens after a verified snapshot");opening_release=false;};
+    merged_page(1);native_draft.subtitles=true;draft.language=app::kSpanish;Apply();
+    Check(native_phase==NativePhase::Applying&&app::Get().language==0&&!save_calls,
+          "language waits for native subtitle acknowledgement before saving");
+    CompleteNative(TakeNative());
+    Check(saved_language==app::kSpanish&&app::Get().language==app::kSpanish&&save_calls==1,
+          "acknowledged subtitles and text language commit through the existing transaction");
+    merged_page(1);native_draft.subtitles=true;draft.language=app::kSpanish;save_ok=false;Apply();CompleteNative(TakeNative());
+    Check(native_phase==NativePhase::Restoring&&app::Get().language==0&&saved_language==0&&status_error,
+          "failed language persistence also requests rollback of the native subtitle change");
+    CompleteNative(TakeNative());Check(SameLive(initial_live),"subtitle rollback leaves the complete previous language and settings intact");
     merged_page();native_draft.music=.2;
     Check(!ClosePcSettingsForNativeMenu(true)&&opened&&native_draft.music==.2&&GetNativeOptionsState().values.music==.75&&!save_calls,
           "category hover retains staged native volume instead of discarding it");
@@ -600,6 +674,7 @@ int main() {
     auto* help_font=io.Fonts->AddFontFromFileTTF(help_font_path.string().c_str(),24.f);
     Check(help_font!=nullptr,"load the production Options font for HUD-help layout checks");
     io.Fonts->Build();
+    Check(help_font->FindGlyphNoFallback(0x00F1)!=nullptr,"production Options font can render the accented language name");
     Reset();FinishClose();gShowFps=true;
     PerformanceHistory history;
     for (unsigned i=1;i<=181;++i) history.Record(float(i)/1000.f);
@@ -1131,6 +1206,55 @@ int main() {
         if(GImGui->NavId!=target)std::fprintf(stderr,"navigation page=%d section=%d target=%08x actual=%08x dir=%x window=%s\n",page,graphics_section,target,GImGui->NavId,direction,GImGui->NavWindow?GImGui->NavWindow->Name:"none");
         Check(GImGui->NavId==target,"controller navigation reaches the requested real control");
     };
+    for (const bool in_main : {false, true}) {
+        pad_open(1,in_main);
+        app::test_system_language=app::kSpanish;
+        native_draft.text_language=previous_native.text_language=app::kSpanish;
+        native_options::Publish(native_generation,native_draft);
+        frame();frame();
+        const auto language_id=ImHashStr("###value",0,ImHashStr("Text language",0,body_window()->ID));
+        pad_reach(language_id);
+        Check(draft.language==0&&app::Get().language==0&&!save_calls,
+              "drawing and focusing Text language preserves automatic Spanish without silently saving a choice");
+        pad_press(input::kDpadRight);
+        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+              "controller stages English from automatic Spanish in main and pause Controls");
+        pad_press(input::kDpadLeft);
+        Check(draft.language==app::kSpanish,"controller selects explicit Spanish with the opposite arrow");
+        ImRect row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];row.Translate(GImGui->NavWindow->Pos);
+        click(row.Max.x-15,row.GetCenter().y);
+        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+              "actual mouse click on Text language right arrow stages the alternate language");
+        click(row.Min.x+row.GetWidth()*333.f/650.f,row.GetCenter().y);
+        Check(draft.language==app::kSpanish,"actual mouse click on Text language left arrow selects Spanish");
+        io.AddKeyEvent(ImGuiKey_RightArrow,true);frame();io.AddKeyEvent(ImGuiKey_RightArrow,false);frame();
+        Check(draft.language==app::kEnglish,"keyboard arrow adjusts the same focused text-language row");
+        native_bound=false;
+        click(row.Max.x-15,row.GetCenter().y);
+        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+              "an unbound host page disables the language row instead of promising an unsupported live switch");
+        native_bound=true;frame();frame();
+        Check(!ClosePcSettingsForNativeMenu(true)&&opened,"category hover cannot discard a pending language edit");
+        pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Apply"));
+        pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Reset PC controls"),input::kDpadRight,4);
+        pad_press(input::kA);
+        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+              "Reset PC controls leaves the staged language unchanged");
+        pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Apply"),input::kDpadLeft,4);
+        pad_press(input::kA);
+        Check(!save_calls&&app::Get().language==0&&native_phase==NativePhase::Applying,
+              "controller Apply waits for the native language reload before saving");
+        CompleteNative(TakeNative());
+        Check(saved_language==app::kEnglish&&app::Get().language==app::kEnglish&&
+              GetNativeOptionsState().values.text_language==app::kEnglish&&save_calls==1&&status=="Settings saved."&&!preview&&!displays,
+              "controller Apply saves the acknowledged active text language without restarting");
+        pad_press(input::kB);
+    }
+    pad_open(1);
+    pad_reach(ImHashStr("###value",0,ImHashStr("Text language",0,body_window()->ID)));
+    pad_press(input::kDpadRight);pad_press(input::kB);
+    Check(!opened&&browse_preview&&app::Get().language==0&&!save_calls,
+          "controller Back discards text-language edits without changing automatic selection");
     pad_open(0);
     auto* controller_body=body_window();
     const auto display_mode_id=ImHashStr("###value",0,ImHashStr("Display mode",0,controller_body->ID));
@@ -1600,20 +1724,32 @@ int main() {
         PresentNativePromptFrame();DrawNativePrompts();auto* list=ImGui::GetBackgroundDrawList();
         return std::vector<ImDrawVert>(list->VtxBuffer.begin(),list->VtxBuffer.end());
     };
-    for(const auto shape:view_shapes)for(const char* key:{"E","Space","F1","Mouse4","Right Shift"}) {
+    for(const auto shape:view_shapes)for(const char* key:{"E","Tab","Space","F1","Mouse4","Right Shift","Backspace","Unbound"}) {
         io.DisplaySize={shape.width,shape.height};auto vertices=response_frame(key,.25f);
         bool fitted=!vertices.empty(),faded=true;
         for(const auto& v:vertices){const float x=(v.pos.x-shape.x)/shape.scale-897,y=(v.pos.y-shape.y)/shape.scale-490;
             fitted &= x*x+y*y<55*55;faded &= (v.col>>24)<=63;}
         Check(fitted&&faded,"every rebound key fits wholly inside the native masked button disk and shares its fade");ImGui::Render();
-        ImGui::NewFrame();QueueNativePrompt(400,300,64,28,key,1,NativePromptKind::InlineKeycap);PresentNativePromptFrame();DrawNativePrompts();
-        bool inline_fit=true;for(const auto& v:ImGui::GetBackgroundDrawList()->VtxBuffer)inline_fit &= v.pos.x>=shape.x+400*shape.scale-1.1f&&v.pos.x<=shape.x+464*shape.scale+1.1f;
-        Check(inline_fit,"objective binding fits native text gap without expansion");
+        ImGui::NewFrame();QueueNativePrompt(406,300,52,28,key,1,NativePromptKind::InlineKeycap);PresentNativePromptFrame();DrawNativePrompts();
+        bool inline_fit=!ImGui::GetBackgroundDrawList()->VtxBuffer.empty();
+        for(const auto& v:ImGui::GetBackgroundDrawList()->VtxBuffer)
+            inline_fit &= v.pos.x>=shape.x+406*shape.scale-1.1f&&v.pos.x<=shape.x+458*shape.scale+1.1f&&
+                v.pos.x>shape.x+400*shape.scale&&v.pos.x<shape.x+464*shape.scale;
+        Check(inline_fit,"short, long and unbound objective caps retain visible space on both sides without clipping text");
         if(std::strlen(key)==1) {
             float left=1.e9f,right=-1.e9f,top=1.e9f,bottom=-1.e9f;
             for(const auto& v:ImGui::GetBackgroundDrawList()->VtxBuffer){left=std::min(left,v.pos.x);right=std::max(right,v.pos.x);top=std::min(top,v.pos.y);bottom=std::max(bottom,v.pos.y);}
             Check(std::abs((right-left)-(bottom-top))<.1f,"single-letter inline keycap is square at every aspect ratio");
         }
+        ImGui::Render();
+    }
+    for(const auto shape:view_shapes) {
+        io.DisplaySize={shape.width,shape.height};ImGui::NewFrame();
+        QueueNativePrompt(403,305,18,18,"E",1,NativePromptKind::InlineKeycap);PresentNativePromptFrame();DrawNativePrompts();
+        bool fitted=!ImGui::GetBackgroundDrawList()->VtxBuffer.empty();
+        for(const auto& v:ImGui::GetBackgroundDrawList()->VtxBuffer)
+            fitted &= v.pos.x>shape.x+400*shape.scale&&v.pos.x<shape.x+424*shape.scale;
+        Check(fitted,"minimum readable square inline cap stays inside the narrow native slot with space on both sides");
         ImGui::Render();
     }
     io.DisplaySize={1280,720};response_frame("E",1);

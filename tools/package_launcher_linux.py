@@ -7,6 +7,7 @@ package. System glibc/loader and graphics drivers remain owned by the target OS.
 from __future__ import annotations
 import argparse
 import ctypes.util
+from fnmatch import fnmatchcase
 import hashlib
 import json
 import os
@@ -21,6 +22,21 @@ import sysconfig
 ROOT = Path(__file__).resolve().parent.parent
 BASE_SYSTEM = re.compile(r"^(?:ld-linux[^/]*|lib(?:c|m|pthread|dl|rt|resolv|util|anl|stdc\+\+|gcc_s)\.so(?:\..*)?)$")
 DRIVERS = re.compile(r"^(?:lib(?:GL|EGL|GLX|GLdispatch|OpenGL|vulkan|drm|gbm|nvidia|cuda|va)(?:[-.]|$))")
+PYTHON_EXCLUDED = (
+    "__pycache__", "test", "tests", "tkinter", "idlelib", "ensurepip",
+    "venv", "pydoc_data", "lib2to3", "unittest", "pydoc.py", "doctest.py",
+    "turtle.py", "distutils", "config-3.10-x86_64-linux-gnu",
+    "_test*.so", "_ctypes_test*.so", "_xxtestfuzz*.so", "xxlimited*.so")
+
+
+def tree_files(source, excluded=()):
+    source = Path(source)
+    for path in sorted(source.rglob("*")):
+        part = path.relative_to(source)
+        if any(fnmatchcase(name, pattern) for name in part.parts for pattern in excluded) or path.suffix in (".pyc", ".pyo"):
+            continue
+        if path.is_file():
+            yield path
 
 
 def run(*args):
@@ -88,12 +104,8 @@ class Package:
 
     def tree(self, source, relative, excluded=()):
         source = Path(source)
-        for path in sorted(source.rglob("*")):
-            part = path.relative_to(source)
-            if any(name in excluded for name in part.parts) or path.suffix in (".pyc", ".pyo"):
-                continue
-            if path.is_file():
-                self.file(path, Path(relative) / part)
+        for path in tree_files(source, excluded):
+            self.file(path, Path(relative) / path.relative_to(source))
         self.owner(source)
 
     def libraries(self, seeds):
@@ -160,14 +172,11 @@ def stage(output, build=None):
     package.file(python, "payload/python/bin/python3").chmod(0o755)
     package.owner(python)
     stdlib = Path(sysconfig.get_path("stdlib"))
-    package.tree(stdlib, "payload/python/lib/python3.10", (
-        "__pycache__", "test", "tests", "tkinter", "idlelib", "ensurepip",
-        "venv", "pydoc_data", "lib2to3", "unittest", "pydoc.py", "doctest.py",
-        "turtle.py", "distutils", "config-3.10-x86_64-linux-gnu"))
+    package.tree(stdlib, "payload/python/lib/python3.10", PYTHON_EXCLUDED)
     gi_folder = Path(gi.__file__).parent
     package.tree(gi_folder, "payload/python/lib/python3.10/site-packages/gi", ("__pycache__",))
     package.owner(gi_folder / "_gi.cpython-310-x86_64-linux-gnu.so")
-    seeds = [python, *stdlib.rglob("*.so"), *gi_folder.glob("*.so")]
+    seeds = [python, *(path for path in tree_files(stdlib, PYTHON_EXCLUDED) if path.suffix == ".so"), *gi_folder.glob("*.so")]
     library_cache = {}
     for line in run("ldconfig", "-p").splitlines():
         match = re.match(r"\s*(\S+)\s+\(.*x86-64.*\)\s+=>\s+(\S+)", line)

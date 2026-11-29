@@ -54,7 +54,7 @@ void Write(const std::filesystem::path& file, const std::string& contents) {
 }
 }
 namespace app {
-const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}}, .load = TitleLoad, .save = TitleSave};
+const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
 std::filesystem::path ExeDir() { return test_root; }
 void* Window() { return nullptr; }
 #ifndef _WIN32
@@ -176,6 +176,27 @@ int main() {
     Check(std::abs(app::PresentationAspect() - 3440.f/1440.f) < .0001f, "match-display preserves exact panel ratio");
     app::Get().width = 640; app::Get().height = 480;
     Check(std::abs(app::PresentationAspect() - 16.f/9.f) < .0001f, "match-display keeps original geometry on narrower output");
+    for (const uint32_t language : {uint32_t(app::kEnglish), uint32_t(app::kSpanish), 0u}) {
+        app::Get().language = language;
+        Check(app::Save(&error), "text language saves through production writer");
+        Check(toml::parse_file(file.string())["language"].value<uint32_t>() == language,
+              "explicit and system-default language values retain their identity");
+        app::Get().language = app::kJapanese; app::Load();
+        Check(app::Get().language == language, "text language round trips through production Load");
+    }
+    Check(app::ResolveLanguage(app::kSpanish) == app::kSpanish &&
+          app::ResolveLanguage(app::kEnglish) == app::kEnglish,
+          "shipped English and Spanish resolve to their console language IDs");
+    Check(app::ResolveLanguage(app::kJapanese) == app::kEnglish &&
+          app::ResolveLanguage(999) == app::kEnglish, "unsupported languages fall back to English");
+    app::Get().language = app::kSpanish;
+    Check(app::BootLanguage() == app::kSpanish, "Spanish is selected at boot");
+    app::Get().language = app::kEnglish;
+    Check(app::Save(&error) && app::BootLanguage() == app::kSpanish,
+          "saved language changes leave the active game language intact until restart");
+    app::Load();
+    Check(app::Get().language == app::kEnglish && app::BootLanguage() == app::kSpanish,
+          "reload retains next-boot choice without changing the active language");
     original = Read(file);
     std::filesystem::create_directory(temporary);
     Check(!app::Save(&error) && !error.empty(), "write failure observable");

@@ -35,5 +35,13 @@ int main() {
         for (size_t at = 52; at < 64; ++at) assert(memory[at] == 0);
         assert(memory[15] == 0xA5 && memory[64] == 0xA5);
     }
-    std::puts("PASS: video-mode ABI, timing divisor, reserved bytes, output guards, both aspect profiles");
+    memory.fill(0xA5);
+    ctx.r[3] = 16;
+    ctx.r[4] = 24;
+    assert(kernel::VdGetCurrentDisplayGamma(ctx, kernel::Args{ctx}) == 0);
+    assert(kernel::R32(16) == 2); // HDTV/BT.709, consumed by native SetGammaRamp.
+    assert(kernel::R32(24) == 0x400CCCCD); // Power is unused for type 2, but keep the ABI output initialized.
+    for (size_t at = 0; at < memory.size(); ++at)
+        if (!(at >= 16 && at < 20) && !(at >= 24 && at < 28)) assert(memory[at] == 0xA5);
+    std::puts("PASS: video-mode ABI, timing divisor, display-gamma type, reserved bytes, output guards, both aspect profiles");
 }

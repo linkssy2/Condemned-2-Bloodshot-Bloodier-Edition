@@ -86,6 +86,12 @@ public:
     uint64_t Native(uint32_t function, std::initializer_list<uint32_t> args) {
         return Prepare() ? Call(function, args) : 0;
     }
+    bool NativeStackAvailable(uint32_t bytes) const {
+        if (!frame || !bytes || frame < bytes) return false;
+        for (uint32_t page = (frame - bytes) & ~0xFFFu; page < frame; page += 0x1000)
+            if (!mem::IsCommitted(page)) return false;
+        return true;
+    }
     uint32_t RetainSprite(const std::string& path) {
         if (!Prepare()) return 0;
         auto readable = [](uint32_t address, uint32_t bytes) {
@@ -204,6 +210,11 @@ public:
         std::string result;
         if (source && CopyString(uint32_t(Call(0x82323AB8, {source})), result) && !result.empty()) return result;
         return text;
+    }
+    bool LocalizeFromDatabase(uint32_t api, uint32_t database, const std::string& key, std::string& result) {
+        if (!Prepare()) return false;
+        const uint32_t source = String(key);
+        return source && CopyString(uint32_t(Call(0x8281DA60, {api, database, source})), result) && !result.empty();
     }
 };
 

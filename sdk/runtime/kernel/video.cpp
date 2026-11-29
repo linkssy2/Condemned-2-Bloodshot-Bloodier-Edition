@@ -89,13 +89,13 @@ KERNEL_EXPORT(0x1BA, VdGetCurrentDisplayInformation) {
     return 0;
 }
 
-// (type, power): a power curve of 2.2
+// (type, power): the Xbox 360 HDTV transfer used by the native display-LUT builder.
 KERNEL_EXPORT(0x1B9, VdGetCurrentDisplayGamma) {
-    constexpr uint32_t kPowerCurve = 3;
+    constexpr uint32_t kHdtvCurve = 2;
     float power = 2.2f;
     uint32_t bits;
     std::memcpy(&bits, &power, 4);
-    W32(a[0], kPowerCurve);
+    W32(a[0], kHdtvCurve);
     W32(a[1], bits);
     return 0;
 }

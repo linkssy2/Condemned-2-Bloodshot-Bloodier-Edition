@@ -114,6 +114,7 @@ void Reset(bool active = false) {
     foreground = reinterpret_cast<HWND>(1); minimized = false; visible = true;
     clip_ok = rect_ok = screen_ok = register_ok = true; raw_error = false;
     crow_ready = true;
+    condemned2::prompt_device = condemned2::PromptDevice::KeyboardMouse;
     ImGui::test_io = {}; clock_ms += 1000; posted.clear();
     for (auto& p : app::Get().players) p.keyboard = false;
     app::Get().players[0].keyboard = true;
@@ -893,6 +894,44 @@ int main() {
     Check(!condemned2::TakeSettingsKey(),"explicit capture end discards later keys");
     using condemned2::PromptDevice;
     auto device = condemned2::ActivePromptDevice;
+    Reset(); p={true}; condemned2::KeyboardPad(0,p);
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"connecting an idle controller keeps the menu mouse cursor visible");
+    p={true,0,5,5,7999,-7999,20,-20};condemned2::KeyboardPad(0,p);
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"controller drift cannot hide the menu cursor");
+    p={true,input::kA};condemned2::KeyboardPad(1,p);
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"secondary controller cannot hide the player-one cursor");
+    thread_id=2;p={true,input::kDpadDown};condemned2::KeyboardPad(0,p);
+    Check(cursor==reinterpret_cast<HCURSOR>(3)&&posted.size()==1,"controller takeover queues cursor ownership on the window thread");
+    Pump();Check(cursor==nullptr&&!clipped&&(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+        "controller menu navigation hides the cursor without capturing the mouse or letting ImGui restore it");
+    Message(WM_SETCURSOR,0,HTCLIENT);Check(cursor==nullptr,"Windows cursor refresh cannot expose the controller menu cursor");
+    Message(WM_MOUSEMOVE,0,10|(20<<16));Message(WM_MOUSEMOVE,0,10|(20<<16));
+    Check(cursor==nullptr,"initial or stationary mouse coordinates cannot steal controller cursor ownership");
+    Message(WM_MOUSEMOVE,0,11|(20<<16));
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"real mouse motion restores the crow in the same event");
+    p={true,input::kDpadDown};condemned2::KeyboardPad(0,p);
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"unchanged held pad cannot hide the restored mouse cursor");
+    p={true,input::kDpadUp};condemned2::KeyboardPad(0,p);Message(WM_LBUTTONUP);
+    Check(cursor==nullptr,"unmatched mouse release cannot restore a controller-owned cursor");
+    Message(WM_LBUTTONDOWN);Check(cursor==reinterpret_cast<HCURSOR>(3),"fresh mouse click immediately restores the menu cursor");Message(WM_LBUTTONUP);
+    p={true,input::kDpadDown};condemned2::KeyboardPad(0,p);Message(WM_MOUSEWHEEL,uintptr_t(120u<<16));
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"mouse wheel immediately restores the menu cursor");
+    p={true,input::kDpadUp};condemned2::KeyboardPad(0,p);Message(WM_MOUSELEAVE);
+    Check(cursor==reinterpret_cast<HCURSOR>(2)&&!(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+        "controller cursor suppression releases ownership outside the client area");
+    Message(WM_SETCURSOR,0,HTCLIENT);Check(cursor==nullptr,"returning to the client retains controller cursor suppression");
+    foreground=nullptr;Message(WM_KILLFOCUS);
+    Check(cursor==reinterpret_cast<HCURSOR>(2),"controller mode never hides another application's cursor");
+    foreground=reinterpret_cast<HWND>(1);Message(WM_SETFOCUS);Check(cursor==nullptr,"refocusing a controller menu restores hidden cursor ownership");
+    Key('J',true);Check(cursor==reinterpret_cast<HCURSOR>(3),"fresh keyboard use restores keyboard-mouse menu cursor ownership");
+    condemned2::SetSettingsMenuOpen(true);ImGui::test_io.WantCaptureMouse=true;
+    p={true,input::kA};condemned2::KeyboardPad(0,p);
+    Check(cursor==nullptr&&condemned2::SettingsMenuPad().buttons==input::kA,
+        "custom settings navigation hides the cursor while preserving physical pad access");
+    Message(WM_RBUTTONDOWN);Check(cursor==reinterpret_cast<HCURSOR>(3),"custom settings mouse click restores cursor while ImGui owns input");
+    Reset();crow_ready=false;p={true,input::kA};condemned2::KeyboardPad(0,p);
+    Check(cursor==nullptr,"controller menus hide the system cursor even if crow artwork is unavailable");
+    Message(WM_LBUTTONDOWN);Check(cursor==reinterpret_cast<HCURSOR>(2),"missing crow falls back to the system cursor on mouse takeover");
     Reset(); Key('E',true); Check(device()==PromptDevice::KeyboardMouse,"fresh keyboard selects keyboard prompts");
     p={true,input::kA}; condemned2::KeyboardPad(1,p);
     Check(device()==PromptDevice::KeyboardMouse,"secondary physical pad cannot change player-one prompts");

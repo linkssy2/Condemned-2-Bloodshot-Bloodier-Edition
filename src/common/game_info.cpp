@@ -36,6 +36,7 @@ const app::GameInfo app::kGame = {
     .pad = condemned2::KeyboardPad,        // keyboard merged with the configured controller
     .rumble = nullptr,                    // changes a rumble before it is set
     .compiler_colours = {},               // first start compiler window, 0xFFRRGGBB as the F10 menu; 0 the default
+    .languages = {app::kEnglish, app::kSpanish},
     .data_dir = [](const std::filesystem::path& portable,std::filesystem::path& selected,std::string& error) {
         if(!condemned2::SelectPcSaveDirectory(portable,selected,error))return false;
         condemned2::InitializeSaveHistory(selected,condemned2::GetPcSaveInfo().save_folder);

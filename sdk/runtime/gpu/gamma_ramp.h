@@ -4,8 +4,7 @@
 
 namespace gpu {
 
-// D3DGAMMARAMP: three planar 256-entry channels, before the console's monitor
-// transfer conversion. The host display already handles its own transfer curve.
+// Three planar 256-entry channels, normalized to the full unsigned 16-bit range.
 using GammaRamp = std::array<std::array<uint16_t, 256>, 3>;
 
 inline GammaRamp ReadGammaRamp(const uint8_t* big_endian) {
@@ -15,6 +14,14 @@ inline GammaRamp ReadGammaRamp(const uint8_t* big_endian) {
             value = uint16_t(uint16_t(big_endian[0]) << 8 | big_endian[1]);
             big_endian += 2;
         }
+    return ramp;
+}
+
+inline GammaRamp ReadDisplayGammaRamp(const uint8_t* big_endian) {
+    auto ramp = ReadGammaRamp(big_endian);
+    // Native display LUT words store ten significant bits in bits 6..15.
+    for (auto& channel : ramp)
+        for (auto& value : channel) value = uint16_t(((value >> 6) * 65535u + 511u) / 1023u);
     return ramp;
 }
 

@@ -935,11 +935,14 @@ HLE_AFTER(D3DDevice_CreateVertexShader) { CreateShader(a[0], uint32_t(ctx.r[3]),
 HLE_AFTER(D3DDevice_CreatePixelShader) { CreateShader(a[0], uint32_t(ctx.r[3]), false); }
 
 #ifdef SUB_D3DDevice_SetGammaRamp
-// Keep the library's device state and display-LUT conversion. Present the
-// original authored RGB ramp without applying the console monitor curve twice.
+// Keep the library's device state and present its completed display LUT once.
 HLE_AFTER(D3DDevice_SetGammaRamp) {
     if (!a[2]) return;
+#ifdef XDK_Device_GammaRamp
+    const auto ramp = gpu::ReadDisplayGammaRamp(static_cast<const uint8_t*>(HostPtr(a[0] + XDK_Device_GammaRamp)));
+#else
     const auto ramp = gpu::ReadGammaRamp(static_cast<const uint8_t*>(HostPtr(a[2])));
+#endif
     std::lock_guard lock(g_lock);
     Backend()->SetGammaRamp(ramp);
     static uint32_t logged = 0;

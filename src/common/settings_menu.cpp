@@ -40,14 +40,14 @@ struct Graphics {
     uint32_t width, height, scale, cap, aniso, msaa;
     bool vsync, motion_blur, film_grain, show_fps;
     app::AspectMode aspect;
-    uint32_t audio_output;
+    uint32_t audio_output, language;
     ViewPreferences view;
     bool operator==(const Graphics&) const = default;
 };
 Graphics ReadGraphics() {
     const auto& s = app::Get();
     return {s.display_mode, s.width, s.height, s.render_percent, s.fps_cap, s.aniso, s.msaa,
-            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), gShowFps, s.aspect_mode, s.audio_output, GetViewPreferences()};
+            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), gShowFps, s.aspect_mode, s.audio_output, s.language, GetViewPreferences()};
 }
 void WriteGraphics(const Graphics& g) {
     auto& s = app::Get();
@@ -55,7 +55,7 @@ void WriteGraphics(const Graphics& g) {
     s.render_percent = g.scale; s.fps_cap = g.cap; s.aniso = g.aniso; s.msaa = g.msaa; s.vsync = g.vsync;
     SetMotionBlurEnabled(g.motion_blur);
     SetFilmGrainEnabled(g.film_grain);
-    gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output;
+    gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output; s.language = g.language;
     audio::SetOutputMode(g.audio_output);
     SetViewPreferences(g.view);
 }
@@ -404,12 +404,16 @@ void CommitSettings() {
 }
 void Apply() {
     if (!opened || pc_suspended || preview || native_phase!=NativePhase::Idle) return;
+    if (!native_bound && draft.language != app::Get().language) {
+        status = "Text language is available in Options > Controls."; status_error = true; return;
+    }
     if (!ValidateViewPreferences(draft.view, &status)) { status_error = true; return; }
     previous = ReadGraphics(); previous_controls = GetInputPreferences();
     close_after_restore=false;
     if(native_bound){
         const auto state=GetNativeOptionsState();
         if(!state.active||!state.ready||state.pending||state.suspended||state.generation!=native_generation)return;
+        native_draft.text_language = app::ResolveLanguage(draft.language);
         if(!ValidateNativeOptions(native_draft)){status="Game settings are outside their valid range.";status_error=true;return;}
         previous_native=state.values;
         if(native_draft!=state.values){
@@ -835,7 +839,16 @@ void ControlsPage(float scale) {
     toggle("Controller vibration",native_draft.vibration);
     NativePercentage("Controller look speed",native_draft.look_speed,scale);
     int scheme=int(native_draft.control_scheme);Cycle("Controller layout",scheme,{"A","B","C"},scale);native_draft.control_scheme=uint32_t(scheme);
+    int language = app::ResolveLanguage(draft.language) == app::kSpanish ? 1 : 0;
+    const int previous_language = language;
+    ImGui::BeginDisabled(!native_bound || !native_ready);
+    Cycle("Text language", language, {"English", "Espa\xC3\xB1ol"}, scale);
+    ImGui::EndDisabled();
+    if (language != previous_language) draft.language = language ? app::kSpanish : app::kEnglish;
     ImGui::PopStyleVar();
+    ImGui::TextWrapped(native_bound && native_ready ?
+        "Choose Apply to change game text. PC settings stay in English." :
+        "Text language is available in the game's Options menu.");
     ImGui::Spacing();
     float multiplier = controls.sensitivity / 0.002f;
     ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Mouse sensitivity"); ImGui::SameLine(300 * scale);

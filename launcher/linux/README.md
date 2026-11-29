@@ -1,6 +1,6 @@
 # Native Linux launcher
 
-Version 0.1 is experimental. The native runtime shares the Windows134 title fixes; this release still needs full-game Linux and Steam Deck testing.
+Version 0.2 is experimental. The native runtime includes the Windows 0.2 display-gamma, inline-prompt spacing, and controller menu-cursor fixes. Native builds and focused component checks passed; Linux GPU presentation, physical-controller, full-game, and Steam Deck testing remain outstanding.
 
 This GTK 3 frontend uses the same verified setup backend as the Windows launcher. It never invokes Wine or Proton. Prepare and Play require the real native Linux runtime and preparation tools; missing files are reported by the backend before installation begins.
 
@@ -24,6 +24,10 @@ payload/gtk/...
 ```
 
 In an assembled portable folder, run `./BloodierEdition.sh`; keep its executable permission. When assembling manually from source, copy that entrypoint from this folder to the package root first. The game, native tools and source `assets/` folder follow the backend's package contract. Source imports, validation, cancellation, recovery and launch eligibility belong to that backend. Worker output is bounded and logs remain in `launcher/`; older `.launcher/` folders remain supported. Cancellation can terminate only the worker's newly created process session.
+
+Saves and checkpoint history are in **hdd/** at the package root; PC settings and bindings are in **settings.toml** beside it. To update, quit the game and close the launcher, then back up both. Extract the Linux archive's top-level folder **contents over the existing installation**, replacing package files and preserving executable permissions. Do not nest the versioned folder. Leave **assets**, installation state, saves, and settings in place, then choose **Prepare game** in the updated launcher.
+
+Preparation needs temporary space for the new data. After verification and activation, setup removes superseded installer-owned game-data folders; the original ISO/title update and unknown user files stay in place. No second full installation or save transfer is required. If extraction was interrupted, close both applications and extract the package again. Resolve preparation errors and use **Try again**; manual package replacement is not automatically rolled back. Keep your save/settings backup until your checkpoint loads.
 
 Check updates is optional and runs only when selected. It checks the project's GitHub releases in the background, then offers a link to a newer release. It never downloads or installs an update automatically; installation progress and prepared files are unaffected by an offline check. Project licensing and presentation-art credits are included under `licenses/`.
 

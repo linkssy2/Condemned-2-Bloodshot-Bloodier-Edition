@@ -5,6 +5,7 @@
 #include "common/input.h"
 #include "save_hooks.h"
 #include "menu_hooks.h"
+#include "text_language.h"
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -167,12 +168,14 @@ bool ReadSettings(Movie& movie,const std::string& option,NativeOptionsValues& va
         values.*field.member=v.number!=0;}
     Value scheme;failure="ControlScheme integer/range";
     if(!movie.Get(model+".ControlScheme",scheme)||scheme.type!=3||!std::isfinite(scheme.number)||scheme.number<0||scheme.number>2||scheme.number!=std::floor(scheme.number))return false;
-    values.control_scheme=uint32_t(scheme.number);failure.clear();return true;
+    values.control_scheme=uint32_t(scheme.number);
+    values.text_language=NativeTextLanguage();failure.clear();return true;
 }
 bool SameSettings(const NativeOptionsValues& a,const NativeOptionsValues& b,std::string& failure) {
     for(const auto& field:numbers)if(std::abs(a.*field.member-b.*field.member)>1e-6){failure=std::string(field.name)+" readback";return false;}
     for(const auto& field:booleans)if(a.*field.member!=b.*field.member){failure=std::string(field.name)+" readback";return false;}
     if(a.control_scheme!=b.control_scheme){failure="ControlScheme readback";return false;}
+    if(a.text_language!=b.text_language){failure="Text language readback";return false;}
     failure.clear();return true;
 }
 bool ApplySettings(Movie& movie,const std::string& option,const NativeOptionsValues& values,NativeOptionsValues& observed,std::string& failure) {
@@ -196,11 +199,12 @@ bool ApplySettings(Movie& movie,const std::string& option,const NativeOptionsVal
     // NoSave callback applies the scheme without crossing that boundary.
     failure="ControlScheme setter";if(!movie.Set(model+".ControlScheme",Value::Number(values.control_scheme)))return false;
     if(!invoke(model+".SetOptions_NoSave",{})||!invoke(model+".GetOptions",{}))return false;
+    if(!ApplyNativeTextLanguage(movie,values.text_language,failure))return false;
     return ReadSettings(movie,option,observed,failure)&&SameSettings(values,observed,failure);
 }
 void TraceValues(const char* action,uint64_t id,const NativeOptionsValues& v) {
-    LOGR("native options: %s id=%llu sound_fx=%.6f music=%.6f speech=%.6f gamma=%.6f look_speed=%.6f invert_y=%u crosshairs=%u subtitles=%u vibration=%u control_scheme=%u",
-        action,static_cast<unsigned long long>(id),v.sound_fx,v.music,v.speech,v.gamma,v.look_speed,v.invert_y,v.crosshairs,v.subtitles,v.vibration,v.control_scheme);
+    LOGR("native options: %s id=%llu sound_fx=%.6f music=%.6f speech=%.6f gamma=%.6f look_speed=%.6f invert_y=%u crosshairs=%u subtitles=%u vibration=%u control_scheme=%u text_language=%u",
+        action,static_cast<unsigned long long>(id),v.sound_fx,v.music,v.speech,v.gamma,v.look_speed,v.invert_y,v.crosshairs,v.subtitles,v.vibration,v.control_scheme,v.text_language);
 }
 bool Capture(Movie& movie,const NativeOptionsState& state) {
     NativeOptionsValues values;std::string failure;
@@ -514,7 +518,8 @@ bool ProcessNativeOptions(gfx::Movie& movie) {
         native_options::Complete(command,NativeOptionsResult::Failed,state.values,"Could not read "+failure+". No native values were changed.");
         LOGR("native options: apply unavailable field=%s",failure.c_str());return false;}
     const bool unchanged=SameSettings(before,command.values,failure);
-    if(unchanged||ApplySettings(movie,option,command.values,observed,failure)){
+    // A failed text refresh can need recovery even when the database ID is unchanged.
+    if(unchanged?ApplyNativeTextLanguage(movie,before.text_language,failure):ApplySettings(movie,option,command.values,observed,failure)){
         native_options::Complete(command,NativeOptionsResult::Applied,unchanged?before:observed);TraceValues("applied",command.request,unchanged?before:observed);
     }else{
         const std::string rejected=failure;std::string rollback_failure;

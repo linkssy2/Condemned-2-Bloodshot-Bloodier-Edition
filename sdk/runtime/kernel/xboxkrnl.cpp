@@ -5,6 +5,7 @@
 #include <set>
 #include <thread>
 
+#include "app/app.h"
 #include "kernel/exports.h"
 
 namespace kernel {
@@ -170,11 +171,22 @@ KERNEL_EXPORT(0x28, HalReturnToFirmware) {
 // the title's own notification list runs at its exit, which the host does not reach
 KERNEL_EXPORT(0x15, ExRegisterTitleTerminateNotification) { return 0; }
 
-// settings: every one reads as zero until a title needs a value, the request is reported
+// Other settings keep their zero fallback until a title needs a value.
 KERNEL_EXPORT(0x10, ExGetXConfigSetting) {
     uint16_t category = uint16_t(a[0]);
     uint16_t setting = uint16_t(a[1]);
     uint32_t size = a[3] & 0xFFFF;
+    if (category == 3 && setting == 9) {  // XCONFIG_USER_LANGUAGE
+        uint32_t status = kSuccess;
+        if (a[2]) {
+            if (size < 4) status = kBufferTooSmall;
+            else W32(a[2], app::BootLanguage());
+        } else if (size) {
+            status = 0xC00000F1;  // STATUS_INVALID_PARAMETER_3
+        }
+        if (a[4]) W16(a[4], status == kSuccess ? 4 : 0);
+        return status;
+    }
     static std::mutex lock;
     static std::set<uint32_t> seen;
     {

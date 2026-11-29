@@ -13,6 +13,7 @@
 #include "save_notice.h"
 #include "forensic_input.h"
 #include "tool_wheel.h"
+#include "text_language.h"
 
 #include <algorithm>
 #include <array>
@@ -671,8 +672,13 @@ public:
             if(!movie.LiveClip(icon)||!movie.Number(icon+"._height",height)||height<=0||height>720)continue;
             if(token!="<Objectives>"&&token!="<Back>"&&
                (!movie.Number(icon+"._width",width)||width<=6||width>1280))continue;
-            Badge(icon,key,0,height/3.,width,28,true,token=="<Look>"?condemned2::NativePromptKind::MouseMove:
-                  MouseBinding(key)?condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap);
+            const auto kind=token=="<Look>"?condemned2::NativePromptKind::MouseMove:
+                MouseBinding(key)?condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap;
+            // Leave breathing room inside the native text gap; mouse art already has its own inset.
+            const double inset=kind==condemned2::NativePromptKind::InlineKeycap?std::min(6.,width/8.):0;
+            const double cap_height=kind==condemned2::NativePromptKind::InlineKeycap?std::min(28.,width-2*inset):28;
+            if(cap_height<18)continue;
+            Badge(icon,key,inset,height/3.+(28-cap_height)/2,width-2*inset,cap_height,true,kind);
         }
     }
     void Gameplay(const PromptState& state) {
@@ -875,6 +881,7 @@ public:
 PPC_FUNC(sub_8221AE28) {
     const uint32_t object = uint32_t(ctx.r[3]);
     Movie movie(ctx, object);
+    if (movie) condemned2::RefreshNativeTextOnDisplay(movie);
     const auto questions=condemned2::ReadForensicQuestionState(movie);
     const auto forensic_actions=condemned2::ReadForensicExamineState(movie);
     const bool forensic_prompts=condemned2::ForensicPromptsVisible(movie);

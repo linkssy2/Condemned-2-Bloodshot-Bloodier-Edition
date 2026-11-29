@@ -106,6 +106,8 @@ Display changes have a **15-second confirmation timer**. If the selected mode is
 
 The scrolling page combines the original game/controller preferences with mouse sensitivity, mouse-Y inversion, and the keyboard/mouse binding list. It includes look sensitivity, controller layout, targeting crosshairs, subtitles, vibration, and auto aim / lock-on.
 
+**Text language** switches the original game text and subtitles between **English** and **Español** when you choose **Apply**, without restarting. Turn **Subtitles** on for dialogue captions. The added PC settings labels remain in English. **Reset PC controls** preserves your language choice.
+
 Select a primary or alternate binding and press the desired key or mouse button. **Cancel binding** cancels capture, and **Clear binding** clears that slot. Escape or controller B cancels; Delete clears. Reserved or conflicting bindings are rejected with an explanation. Menu navigation and the keyboard controller aliases below remain available independently of gameplay bindings.
 
 ### Saves

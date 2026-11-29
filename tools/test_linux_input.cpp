@@ -54,6 +54,44 @@ int main(){
     Check(condemned2::motion.x==17.5f,"invalid pointer delta rejected");
     condemned2::KeyboardMessage(app::window,WM_TIMER,0xC202,0,nullptr);
     Check(true,"non-key timer cannot index binding array");
+
+    condemned2::SetGameplayInput(false);
+    auto message=[](uint32_t kind,uintptr_t key=0,intptr_t point=0){condemned2::KeyboardMessage(app::window,kind,key,point,nullptr);};
+    auto controller=[](){Poll();input::Pad pad{};pad.connected=true;pad.buttons=input::kDpadDown;condemned2::KeyboardPad(0,pad);};
+    message(WM_MOUSEMOVE,0,app::Point(20,20));
+    Check(SDL_CursorVisible(),"menu mouse starts visible without custom cursor asset");
+    controller();
+    Check(condemned2::ActivePromptDevice()==condemned2::PromptDevice::Controller&&!SDL_CursorVisible(),"controller intent immediately hides SDL menu cursor");
+    Check(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange,"controller owns cursor against ImGui frame updates");
+    message(WM_MOUSEMOVE,0,app::Point(20,20));
+    Check(!SDL_CursorVisible(),"stationary mouse event retains controller cursor state");
+    message(WM_MOUSEMOVE,0,app::Point(21,20));
+    Check(SDL_CursorVisible()&&condemned2::ActivePromptDevice()==condemned2::PromptDevice::KeyboardMouse,"real mouse motion restores cursor on first changed event");
+    Check(!(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),"mouse fallback releases owned ImGui cursor flag");
+    controller();message(WM_MOUSEWHEEL,uintptr_t(120u<<16),app::Point(21,20));
+    Check(SDL_CursorVisible(),"mouse wheel restores SDL cursor");
+    controller();message(WM_LBUTTONDOWN,0,app::Point(21,20));
+    Check(SDL_CursorVisible(),"fresh mouse button restores SDL cursor");message(WM_LBUTTONUP,0,app::Point(21,20));
+    controller();Key('P',true);
+    Check(SDL_CursorVisible(),"fresh keyboard input restores menu cursor");Key('P',false);
+    controller();condemned2::SetSettingsMenuOpen(true);ImGui::GetIO().WantCaptureMouse=true;
+    Check(!SDL_CursorVisible(),"custom settings retain controller cursor ownership while ImGui captures input");
+    app::flags=0;message(WM_KILLFOCUS);
+    Check(SDL_CursorVisible()&&!(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),"focus loss restores global SDL cursor and releases ownership");
+    app::flags=SDL_WINDOW_INPUT_FOCUS;message(WM_SETFOCUS);
+    Check(condemned2::ActivePromptDevice()==condemned2::PromptDevice::Controller,"focus gain alone does not change input device");
+    message(WM_MOUSEMOVE,0,app::Point(21,20));
+    Check(!SDL_CursorVisible(),"controller cursor stays hidden when client position is reestablished");
+    message(WM_MOUSELEAVE);
+    Check(SDL_CursorVisible(),"client leave restores global SDL cursor");
+    ImGui::GetIO().WantCaptureMouse=false;condemned2::SetSettingsMenuOpen(false);
+    message(WM_MOUSEMOVE,0,app::Point(22,20));
+    Check(SDL_CursorVisible(),"mouse reentry restores normal cursor after custom settings");
+    std::thread pad_thread(controller);pad_thread.join();
+    Check(SDL_CursorVisible()&&condemned2::capture_posted,"controller worker queues cursor change without calling SDL window operations");
+    while(SDL_PollEvent(&event))if(event.type==app::request_event)
+        message(uint32_t(event.user.code),reinterpret_cast<uintptr_t>(event.user.data1),reinterpret_cast<intptr_t>(event.user.data2));
+    Check(!SDL_CursorVisible()&&!condemned2::capture_posted,"window thread applies queued controller cursor visibility");
     condemned2::KeyboardMessage(app::window,WM_DESTROY,0,0,nullptr);ImGui::DestroyContext();SDL_DestroyWindow(app::window);SDL_Quit();
     std::printf("PASS: %d native SDL input checks; hidden dummy window, no game/desktop control\n",checks);
 }

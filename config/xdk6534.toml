@@ -49,6 +49,7 @@ Device_Fence = 0x2A9C
 Device_FetchConstants = 0x480
 Device_GpuFlagCpuFences = 0x2
 Device_GpuFlags = 0x2ABD
+Device_GammaRamp = 0x3A9C
 Device_IndexBuffer = 0x3094
 Device_KickFences = 0x1
 Device_LoopConstants = 0x27A0

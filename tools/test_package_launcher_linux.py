@@ -40,5 +40,21 @@ class PackagingTests(unittest.TestCase):
         with patch.object(bundle,"run",return_value="missing.so => not found"):
             with self.assertRaises(RuntimeError):bundle.dependency_paths("fixture")
 
+    def test_python_test_extensions_excluded_from_copy_and_dependency_seeds(self):
+        stdlib=self.base/"stdlib";extensions=stdlib/"lib-dynload";extensions.mkdir(parents=True)
+        removed=("_testcapi", "_testbuffer", "_testinternalcapi", "_testmultiphase",
+                 "_ctypes_test", "_xxtestfuzz", "xxlimited", "xxlimited_35")
+        kept=("_ssl", "_hashlib", "_ctypes", "_asyncio", "select", "zlib")
+        names=lambda modules:{name+".cpython-310-x86_64-linux-gnu.so" for name in modules}
+        for name in names(removed+kept):(extensions/name).write_bytes(b"fixture")
+        (stdlib/"test").mkdir();(stdlib/"test/fixture.so").write_bytes(b"test dependency")
+        package=bundle.Package(self.base/"package")
+        with patch.object(package,"owner"):
+            package.tree(stdlib,"python",bundle.PYTHON_EXCLUDED)
+        copied={Path(path).name for path in package.copied}
+        seeds={path.name for path in bundle.tree_files(stdlib,bundle.PYTHON_EXCLUDED) if path.suffix==".so"}
+        self.assertEqual(copied,names(kept))
+        self.assertEqual(seeds,names(kept))
+
 
 if __name__=="__main__":unittest.main(verbosity=2)

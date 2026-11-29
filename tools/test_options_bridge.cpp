@@ -15,6 +15,9 @@ namespace logx { void Write(Level,const char*,...) {} }
 namespace {
 constexpr uint32_t wrapper=0x10000,other=0x11000,view=0x12000,top=0x50000,strings=0x60000;
 unsigned checks=0,abis=0,gets=0,saves=0,exits=0;
+uint32_t text_language=1;
+unsigned language_changes=0, language_failures=0;
+bool pending_text_refresh=false;
 std::string fail_path,missing;
 int fail_count=0;
 bool refuse_child_exit=false;
@@ -60,6 +63,13 @@ bool DeleteHistorySave(const std::string& key,uint64_t revision,std::string& err
 }
 void ReportSaveHistoryError(std::string error){history.error=std::move(error);++history.revision;}
 namespace gfx { class Movie; }
+uint32_t NativeTextLanguage(){return text_language;}
+bool ApplyNativeTextLanguage(gfx::Movie&,uint32_t language,std::string& error){
+    if(language==text_language&&!pending_text_refresh){error.clear();return true;}
+    if(language_failures){--language_failures;error="Text language could not be loaded.";return false;}
+    if(language!=text_language)++language_changes;
+    text_language=language;pending_text_refresh=false;error.clear();return true;
+}
 bool RefreshNativeSaveCatalog(gfx::Movie&,std::string& error){++catalog_refreshes;error=catalog_refresh_ok?"":"Native catalog is unavailable.";return catalog_refresh_ok;}
 int NativeSaveMission(gfx::Movie&,std::string_view){return 0;}
 bool BeginNativeArchiveLoad(gfx::Movie&,const std::string& key,std::string& error){
@@ -139,6 +149,7 @@ void FieldValues(const NativeOptionsValues& v){const std::string p=option+".m_Mo
 }
 PPCContext Context(){PPCContext c{};c.r[1]=top;c.r[3]=wrapper;c.r[9]=0x12345678;c.lr=0x8221AE28;return c;}
 void Reset(bool main=true){native_options::End(wrapper);native_options::Begin(wrapper,main);properties.clear();calls.clear();fail_path.clear();missing.clear();fail_count=0;refuse_child_exit=false;gets=saves=exits=0;main_state=6;
+    text_language=1;language_changes=language_failures=0;pending_text_refresh=false;
     history={};save_watch={};load_watch={};catalog_history_revision=0;native_can_save=history_valid=catalog_refresh_ok=true;archive_pending=false;deleted_saves=0;
     deferred_pause_exit=quiet_exit_pending=false;
     save_hotkey=SaveHotkey::None;host_playing=false;latest_available=checkpoint_load_ok=menu_load_ok=profile_ready=profile_read_ok=true;latest_loads=checkpoint_loads=menu_loads=main_closes=0;PublishSaveNotice(SaveNoticeKind::None,{});
@@ -411,6 +422,36 @@ int main(){
     ProcessNativeOptions(movie);Check(pc_suspend&&GetNativeOptionsState().pending&&saves==before_saves,"native dialog retains queued Apply and releases host capture");
     properties["_root.objMonolithGlobalEvents.m_bMessageBoxEnabled"]=Value::Bool(false);ProcessNativeOptions(movie);
     Check(!pc_suspend&&!GetNativeOptionsState().pending&&GetNativeOptionsState().result==NativeOptionsResult::Applied,"dialog dismissal resumes the same full native Apply");
+    for(bool main:{true,false}){
+        Reset(main);InstallRows(movie);generation=GetNativeOptionsState().generation;
+        auto translated=GetNativeOptionsState().values;translated.text_language=5;
+        Check(RequestNativeOptionsApply(generation,translated)!=0,"language change queues in both main and pause Options");
+        Check(text_language==1,"queued language leaves live text intact until native dispatch");
+        ProcessNativeOptions(movie);
+        Check(text_language==5&&language_changes==1&&GetNativeOptionsState().values==translated&&
+              GetNativeOptionsState().result==NativeOptionsResult::Applied&&!exits,
+              "language applies inside the current Options lifetime without a restart or exit");
+        RequestNativeOptionsApply(generation,translated);ProcessNativeOptions(movie);
+        Check(language_changes==1,"reapplying unchanged language does not reload text");
+        auto rejected=translated;rejected.text_language=1;rejected.music=.17;language_failures=1;
+        RequestNativeOptionsApply(generation,rejected);ProcessNativeOptions(movie);
+        Check(GetNativeOptionsState().result==NativeOptionsResult::Failed&&
+              GetNativeOptionsState().values==translated&&text_language==5,
+              "language load failure restores earlier native preferences and keeps prior text");
+        RequestNativeOptionsApply(generation,rejected);ProcessNativeOptions(movie);
+        Check(GetNativeOptionsState().result==NativeOptionsResult::Applied&&text_language==1&&
+              GetNativeOptionsState().values==rejected&&GetNativeOptionsState().generation==generation,
+              "retry switches back to English in the same main or pause Options session");
+        pending_text_refresh=true;language_failures=2;
+        RequestNativeOptionsApply(generation,rejected);ProcessNativeOptions(movie);
+        Check(GetNativeOptionsState().result==NativeOptionsResult::RollbackFailed&&pending_text_refresh,
+              "failed refresh and rollback cannot report success merely because the language ID matches");
+        ProcessNativeOptions(movie);
+        Check(GetNativeOptionsState().ready,"recapture allows retry after text refresh recovery failure");
+        RequestNativeOptionsApply(generation,rejected);ProcessNativeOptions(movie);
+        Check(GetNativeOptionsState().result==NativeOptionsResult::Applied&&!pending_text_refresh,
+              "same-value recovery retries text refresh before acknowledging success");
+    }
     const auto show_saves=[&](bool main=true){Reset(main);InstallRows(movie);FocusNativePcOption(movie,3);ProcessNativeOptions(movie);pc_open=true;};
     for(bool main:{true,false}){
         Reset(main);checkpoint="worlds\\sp\\mission_01\\m01.wld|[ERROR: Invalid string ID]";

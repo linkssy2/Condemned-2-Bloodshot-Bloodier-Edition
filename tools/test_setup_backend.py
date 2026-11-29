@@ -348,7 +348,9 @@ class SetupTests(unittest.TestCase):
                 inode = target.stat().st_ino; before = target.stat().st_mtime_ns
                 def inconsistent(stream, cancel=lambda: None):
                     return "a" * 64 if os.fstat(stream.fileno()).st_ino == inode else original_digest(stream, cancel)
-                with patch.object(backend, "digest", side_effect=inconsistent):
+                # Check the recovered inode before the later, successful-commit cleanup.
+                with patch.object(backend, "digest", side_effect=inconsistent), \
+                     patch.object(self.service, "cleanup_installed", return_value=[]):
                     self.assertTrue(self.prepare()["ready"])
                 self.assertEqual(target.read_bytes(), data); self.assertNotEqual(target.stat().st_ino, inode)
                 backups = list((stage / ".setup/readback-recovery").glob("*/original"))
@@ -702,6 +704,200 @@ raise SystemExit("interruption point was not reached")
         self.assertEqual(self.service.discover("tu"),self.root/"assets/update.bin")
         self.assert_userdata()
 
+    def test_repeated_updates_keep_one_generation_and_preserve_user_sources(self):
+        for _ in range(3):
+            self.assertTrue(self.prepare()["ready"])
+            stage = self.root / self.active()["game"]
+            self.assertEqual(list((self.root / "assets/.installed").iterdir()), [stage])
+            self.assertFalse((stage / ".setup").exists())
+            self.assertFalse((self.service.state / "cleanup.json").exists())
+            self.assertTrue(self.service.install_state(deep=True)["ready"])
+            self.assertEqual((self.root / "assets/owned.iso").read_bytes(), self.iso.read_bytes())
+            self.assertEqual((self.root / "assets/update.bin").read_bytes(), TU)
+            self.assert_userdata()
+        # Explicit Prepare still recompiles even when runtime readiness was already true.
+        self.assertEqual(self.helpers.count("compiling"), 3)
+
+    @unittest.skipIf(backend.LINUX, "Windows compact layout")
+    def test_organized_updates_clean_generations_and_preserve_game_userdata(self):
+        self.organized_windows()
+        self.prepare(); old = self.root / self.active()["game"]
+        self.prepare(); current = self.root / self.active()["game"]
+        self.assertFalse(old.exists()); self.assertFalse((current / ".setup").exists())
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        for name in ("settings.toml", "saves/user.sav", "hdd/Content/profile.dat"):
+            self.assertEqual((self.root / "game" / name).read_bytes(), b"preserve user data")
+
+    def test_cleanup_preserves_foreign_modified_unowned_and_non_generation_files(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        (old / "autoexec.cfg").write_bytes(b"user edited this")
+        (old / "keep.sav").write_bytes(b"user save")
+        (old / "keep-folder").mkdir()
+        unowned = old.parent / ("f" * 32); shutil.copytree(old, unowned)
+        (unowned / ".setup-owner.json").unlink()
+        other = old.parent / "my-backup"; other.mkdir(); (other / "file").write_bytes(b"keep")
+        result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("Cleanup retained", result["message"])
+        self.assertEqual((old / "autoexec.cfg").read_bytes(), b"user edited this")
+        self.assertEqual((old / "keep.sav").read_bytes(), b"user save")
+        self.assertTrue((old / "keep-folder").is_dir())
+        self.assertFalse((old / "Layer01.Arch02").exists())
+        self.assertEqual((unowned / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assertEqual((other / "file").read_bytes(), b"keep")
+        self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    def test_cleanup_legacy_metadata_preserves_unrecorded_backups_and_recovery(self):
+        with patch.object(self.service, "cleanup_installed", return_value=[]): self.prepare()
+        old = self.root / self.active()["game"]
+        manifest_path = old / ".setup-manifest.json"; manifest = backend.read_json(manifest_path)
+        del manifest["temporary"]; backend.atomic_json(manifest_path, manifest)
+        active = self.active(); active["manifest_sha256"] = backend.file_hash(manifest_path)
+        backend.atomic_json(self.service.state / "active.json", active)
+        backup = old / ".setup/code-backup/0"; backup.parent.mkdir(); backup.write_bytes(b"old code")
+        recovery = old / ".setup/readback-recovery" / ("a" * 32)
+        recovery.mkdir(parents=True); (recovery / "original").write_bytes(b"recovered bytes")
+        result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("Cleanup retained", result["message"])
+        self.assertFalse((old / "Layer01.Arch02").exists()); self.assertFalse((old / ".setup/base/default.xex").exists())
+        self.assertEqual(backup.read_bytes(), b"old code")
+        self.assertEqual((recovery / "original").read_bytes(), b"recovered bytes")
+
+    def test_cleanup_refuses_forged_manifest_and_temporary_escape(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        manifest_path = old / ".setup-manifest.json"; manifest = backend.read_json(manifest_path)
+        manifest["temporary"]["../../settings.toml"] = sha(b"preserve user data")
+        backend.atomic_json(manifest_path, manifest)
+        result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("Invalid temporary file", result["message"])
+        self.assertEqual((old / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assert_userdata()
+        manifest["temporary"].pop("../../settings.toml")
+        manifest["files"][0]["sha256"] = "0" * 64
+        backend.atomic_json(manifest_path, manifest)
+        self.assertIn("Installed file list differs", self.service.cleanup_message("Ready."))
+        self.assertEqual((old / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+
+    def test_cleanup_hardlinks_stop_whole_generation_preflight(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        linked = old / "user-link"; outside = self.root / "saves/user.sav"
+        os.link(outside, linked)
+        result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("Linked or special", result["message"])
+        self.assertEqual(linked.read_bytes(), b"preserve user data")
+        self.assertEqual((old / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Native symlink creation")
+    def test_cleanup_rejects_linked_generation_and_linked_child(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        (old / "redirect").symlink_to(self.root / "saves", target_is_directory=True)
+        linked = old.parent / ("e" * 32); linked.symlink_to(self.root / "saves", target_is_directory=True)
+        result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("linked or redirected", result["message"])
+        self.assertTrue(linked.is_symlink()); self.assertTrue((old / "redirect").is_symlink())
+        self.assertEqual((old / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assert_userdata()
+
+    def test_cleanup_interrupted_file_removal_retries_on_launch_without_prepare(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        unlink = Path.unlink; interrupted = False
+        def fail(path, *args, **kwargs):
+            nonlocal interrupted
+            if path == old / "Layer01.Arch02":
+                interrupted = True; raise OSError("cleanup disk busy")
+            return unlink(path, *args, **kwargs)
+        with patch.object(Path, "unlink", fail): result = self.prepare()
+        self.assertTrue(interrupted); self.assertTrue(result["ready"])
+        self.assertIn("cleanup disk busy", result["message"])
+        self.assertTrue((self.service.state / "cleanup.json").exists())
+        calls = list(self.helpers)
+        real_popen = backend.subprocess.Popen
+        def launch(command, *args, **kwargs):
+            if command == [str(self.root / backend.RUNTIME)]: return type("Child", (), {"pid": 321})()
+            return real_popen(command, *args, **kwargs)
+        with patch.object(backend.subprocess, "Popen", side_effect=launch): self.service.launch()
+        self.assertFalse(old.exists()); self.assertFalse((self.service.state / "cleanup.json").exists())
+        self.assertEqual(calls, self.helpers); self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_cleanup_interrupted_final_metadata_removal_retries_safely(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        unlink = Path.unlink
+        def fail(path, *args, **kwargs):
+            if path == old / ".setup-owner.json": raise OSError("metadata interruption")
+            return unlink(path, *args, **kwargs)
+        with patch.object(Path, "unlink", fail): result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("metadata interruption", result["message"])
+        self.assertFalse((old / ".setup-manifest.json").exists())
+        self.assertEqual(self.service.cleanup_installed(), [])
+        self.assertFalse(old.exists()); self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_cleanup_changed_active_temporary_file_is_preserved(self):
+        with patch.object(self.service, "cleanup_installed", return_value=[]): self.prepare()
+        stage = self.root / self.active()["game"]
+        metadata = next((stage / ".setup").glob("shaders-*/shader-preparation.json"))
+        metadata.write_bytes(b"user changed this report")
+        active_before = (self.service.state / "active.json").read_bytes()
+        result = self.service.cleanup_installed()
+        self.assertTrue(result); self.assertEqual(metadata.read_bytes(), b"user changed this report")
+        self.assertEqual((self.service.state / "active.json").read_bytes(), active_before)
+        self.assertFalse((stage / ".setup/base/default.xex").exists())
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_cleanup_directory_removal_interruption_retries_from_journal(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        rmdir = Path.rmdir
+        def fail(path):
+            if path == old: raise OSError("directory interruption")
+            return rmdir(path)
+        with patch.object(Path, "rmdir", fail): result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("directory interruption", result["message"])
+        self.assertTrue(old.exists()); self.assertEqual(list(old.iterdir()), [])
+        self.assertEqual(self.service.cleanup_installed(), []); self.assertFalse(old.exists())
+
+    def test_cleanup_removes_verified_code_stamp_and_shader_backups_after_commit(self):
+        self.prepare()
+        for name in self.service.code_files[1:]:
+            path = self.root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b"old build stamp")
+        cache = self.root / self.service.cache_path; cache.write_bytes(CACHE + CACHE[8:])
+        with patch.object(self.service, "cleanup_installed", return_value=[]): self.prepare()
+        stage = self.root / self.active()["game"]
+        for index in range(3): self.assertTrue((stage / f".setup/code-backup/{index}").is_file())
+        self.assertEqual((stage / ".setup/previous-shaders.bin").read_bytes(), CACHE + CACHE[8:])
+        self.assertEqual(self.service.cleanup_installed(), [])
+        self.assertFalse((stage / ".setup").exists())
+        for name in self.service.code_files[1:]: self.assertEqual((self.root / name).read_bytes(), b"old build stamp")
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_cleanup_cancellation_after_commit_keeps_new_install_ready_and_retryable(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        original_commit = self.service.commit
+        def commit(*args):
+            original_commit(*args)
+            self.service.cancelled = Mock(side_effect=backend.Cancelled("test cancellation"))
+        with patch.object(self.service, "commit", side_effect=commit): result = self.prepare()
+        self.assertTrue(result["ready"]); self.assertIn("cleanup paused", result["message"])
+        self.assertNotEqual(self.root / self.active()["game"], old); self.assertTrue(old.exists())
+        self.service.cancelled = lambda: None
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assertEqual(self.service.cleanup_installed(), []); self.assertFalse(old.exists())
+
+    def test_cleanup_preserves_pending_transaction_until_it_succeeds(self):
+        self.prepare(); old = self.root / self.active()["game"]
+        relative, stage = self.service.pending_stage()
+        (stage / "default.xex").write_bytes(UPDATED)
+        self.assertIn("recovery is pending", self.service.cleanup_message("Ready."))
+        self.assertEqual((stage / "default.xex").read_bytes(), UPDATED)
+        self.assertEqual((old / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_cleanup_refuses_active_generation_in_recovery_journal(self):
+        self.prepare(); active = self.active(); stage = self.root / active["game"]
+        backend.atomic_json(self.service.state / "cleanup.json", dict(schema=1, generations={
+            active["game"]: dict(manifest_sha256=active["manifest_sha256"], owner_sha256=backend.file_hash(stage / ".setup-owner.json"))}))
+        self.assertIn("Invalid cleanup recovery", self.service.cleanup_message("Ready."))
+        self.assertEqual((stage / "Layer01.Arch02").read_bytes(), FILES["Layer01.Arch02"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
     def test_status_sources_never_create_installation(self):
         result=self.service.status(self.iso,self.tu)
         self.assertTrue(result["iso"]["valid"] and result["tu"]["valid"])
@@ -801,7 +997,8 @@ raise SystemExit("interruption point was not reached")
         relative,stage=self.service.pending_stage();patch_file=stage/".setup/update/default.xexp"
         patch_file.parent.mkdir(parents=True);patch_file.write_bytes(b"partial update")
         self.assertTrue(self.service.prepare()["ready"])
-        self.assertFalse(partial.exists());self.assertEqual(patch_file.read_bytes(),PATCH)
+        self.assertFalse(partial.exists());self.assertFalse(patch_file.exists())
+        self.assertEqual((stage / "default.xex").read_bytes(), UPDATED)
 
     def test_corrupted_code_backup_never_becomes_rollback_authority(self):
         self.prepare();original=(self.root/backend.GAME_CODE).read_bytes()

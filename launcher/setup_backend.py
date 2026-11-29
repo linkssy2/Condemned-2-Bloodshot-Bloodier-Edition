@@ -1076,6 +1076,172 @@ class Backend:
             if published:
                 target.unlink(missing_ok=True)
 
+    def temporary_files(self, stage, shader_output):
+        """Record only installer-created scratch files, before committing their generation."""
+        files = {".setup/base/default.xex": self.expected["default.xex"]["sha256"],
+                 ".setup/update/default.xexp": PATCH_SHA}
+        for name in ("shader-preparation.json", "cache/shaders.bin"):
+            path = inside(shader_output, name)
+            files[path.relative_to(stage).as_posix()] = file_hash(path, self.cancelled)
+        for index, entry in enumerate(read_json(self.state / "code.json")["files"]):
+            if entry["sha256"] is not None:
+                files[f".setup/code-backup/{index}"] = entry["sha256"]
+        cache = inside(self.root, self.cache_path)
+        if cache.exists():
+            files[".setup/previous-shaders.bin"] = file_hash(cache, self.cancelled)
+        return files
+
+    def cleanup_installed(self):
+        """Called under the setup lock only after the active installation is verified.
+
+        Content is checked before removal. Metadata remains until the directory is
+        empty; the small journal makes its final removals retryable after interruption.
+        Unknown or changed files are never part of the deletion plan.
+        """
+        retained = []
+        journal_path = self.state / "cleanup.json"
+        try:
+            active_path = self.state / "active.json"
+            active = read_json(active_path)
+            current = active.get("game", "")
+            require(GENERATION.fullmatch(current), "Invalid active installation for cleanup.")
+            active_hash = file_hash(active_path)
+            require(not (self.state / "code.json").exists(), "Code recovery is pending.")
+            pending_path = self.state / "pending.json"
+            if pending_path.exists():
+                pending = read_json(pending_path)
+                require(pending.get("phase") == "complete" and pending.get("game") == current,
+                        "Installation recovery is pending.")
+            journal = read_json(journal_path) if journal_path.exists() else dict(schema=1, generations={})
+            records = journal.get("generations")
+            require(journal.get("schema") == 1 and isinstance(records, dict) and len(records) <= 1024 and
+                    all(GENERATION.fullmatch(name) and name != current and isinstance(value, dict) and
+                        set(value) == {"manifest_sha256", "owner_sha256"} and
+                        all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) for sha in value.values())
+                        for name, value in records.items()), "Invalid cleanup recovery record.")
+            installed = inside(self.root, "assets/.installed")
+            candidates = list(installed.iterdir())
+            require(len(candidates) <= 1024, "Too many installation folders for automatic cleanup.")
+            names = sorted({path.relative_to(self.root).as_posix() for path in candidates
+                            if GENERATION.fullmatch(path.relative_to(self.root).as_posix())} | set(records))
+            for relative in names:
+                try:
+                    self.cancelled()
+                    stage = inside(self.root, relative)
+                    require(verify_file(active_path, active_hash), "Active installation changed during cleanup.")
+                    owner_path, manifest_path = stage / ".setup-owner.json", stage / ".setup-manifest.json"
+                    record = records.get(relative)
+                    if record is not None and not manifest_path.exists():
+                        # Only a previously journalled final metadata removal may resume here.
+                        if stage.exists():
+                            require({p.name for p in stage.iterdir()} <= {".setup-owner.json"},
+                                    "Cleanup metadata is missing but other files remain.")
+                            if owner_path.exists():
+                                require(read_json(owner_path) == dict(schema=1, product="Condemned2", transaction=stage.name)
+                                        and owner_path.stat().st_nlink == 1 and
+                                        verify_file(owner_path, record.get("owner_sha256")), "Cleanup ownership changed.")
+                                owner_path.unlink()
+                            stage.rmdir()
+                        del records[relative]; atomic_json(journal_path, journal)
+                        continue
+                    require(read_json(owner_path) == dict(schema=1, product="Condemned2", transaction=stage.name),
+                            "Folder is not owned by this installer.")
+                    manifest = read_json(manifest_path)
+                    manifest_hash, owner_hash = file_hash(manifest_path), file_hash(owner_path)
+                    require(relative != current or manifest_hash == active.get("manifest_sha256"),
+                            "Active installation manifest changed.")
+                    if record is not None:
+                        require(record == dict(manifest_sha256=manifest_hash, owner_sha256=owner_hash),
+                                "Cleanup metadata changed.")
+                    expected = {item["path"]: item["sha256"] for item in self.expected.values()}
+                    expected["default.xex"] = UPDATED_SHA
+                    entries = manifest.get("files")
+                    require(manifest.get("schema") == 1 and manifest.get("title_id") == "534507EF" and
+                            isinstance(entries, list) and len(entries) == len(expected) and
+                            all(isinstance(item, dict) and expected.get(item.get("path")) == item.get("sha256")
+                                and item.get("path") in expected for item in entries) and
+                            len({item["path"] for item in entries}) == len(expected), "Installed file list differs.")
+                    allowed = {} if relative == current else dict(expected)
+                    allowed.update({".setup/base/default.xex": self.expected["default.xex"]["sha256"],
+                                    ".setup/update/default.xexp": PATCH_SHA})
+                    temporary = manifest.get("temporary", {})
+                    require(isinstance(temporary, dict) and len(temporary) <= 128, "Invalid temporary file record.")
+                    for name, sha in temporary.items():
+                        require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) and
+                                (name in (".setup/base/default.xex", ".setup/update/default.xexp", ".setup/previous-shaders.bin") or
+                                 re.fullmatch(r"\.setup/code-backup/[0-2]", name) or
+                                 re.fullmatch(r"\.setup/shaders-[0-9a-f]{32}/(?:shader-preparation\.json|cache/shaders\.bin)", name)) and
+                                (name not in allowed or allowed[name] == sha), "Invalid temporary file path or hash.")
+                        allowed[name] = sha
+                    known_dirs = {parent.as_posix() for name in allowed for parent in Path(name).parents if parent != Path(".")}
+                    # Preflight the complete tree without following links, before deleting anything.
+                    directories, files, todo = [], [], [stage]
+                    while todo:
+                        folder = todo.pop()
+                        for path in no_links(folder).iterdir():
+                            no_links(path); info = path.stat()
+                            require(len(directories) + len(files) < 4096, "Installation has too many files for cleanup.")
+                            if stat.S_ISDIR(info.st_mode):
+                                directories.append(path); todo.append(path)
+                            else:
+                                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Linked or special file prevents cleanup.")
+                                files.append(path)
+                    deletions = []
+                    for index, path in enumerate(files):
+                        name = path.relative_to(stage).as_posix()
+                        if name not in allowed:
+                            continue
+                        self.progress("checking", "Checking completed installation files for cleanup", index / max(len(files), 1))
+                        with source_file(path) as stream:
+                            identity = fingerprint(stream)
+                            matches = digest(stream, self.cancelled) == allowed[name]
+                            require(fingerprint(stream) == identity, "File changed during cleanup verification.")
+                        if matches:
+                            deletions.append((name, identity))
+                    if relative != current and record is None:
+                        records[relative] = dict(manifest_sha256=manifest_hash, owner_sha256=owner_hash)
+                        atomic_json(journal_path, journal)
+                    for name, identity in deletions:
+                        self.cancelled()
+                        path = inside(stage, name)
+                        with source_file(path) as stream:
+                            require(fingerprint(stream) == identity and os.fstat(stream.fileno()).st_nlink == 1,
+                                    "File changed before cleanup removal.")
+                        no_links(path).unlink()
+                    for folder in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+                        if folder.relative_to(stage).as_posix() in known_dirs and not any(no_links(folder).iterdir()):
+                            folder.rmdir()
+                    remaining = {p.name for p in stage.iterdir()}
+                    if relative == current:
+                        if (stage / ".setup").exists():
+                            retained.append(f"{relative}/.setup (unrecognized or changed temporary files)")
+                    elif remaining == {".setup-owner.json", ".setup-manifest.json"}:
+                        require(verify_file(manifest_path, manifest_hash) and verify_file(owner_path, owner_hash),
+                                "Cleanup metadata changed before removal.")
+                        manifest_path.unlink(); owner_path.unlink(); stage.rmdir()
+                        del records[relative]; atomic_json(journal_path, journal)
+                    else:
+                        retained.append(f"{relative} (unrecognized or changed files)")
+                except Cancelled:
+                    retained.append("cleanup paused; remaining files will be checked on the next Play")
+                    break
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    retained.append(f"{relative} ({error})")
+            if not records:
+                journal_path.unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            retained.append(str(error))
+        return retained
+
+    def cleanup_message(self, message):
+        retained = self.cleanup_installed()
+        if retained:
+            message += " Cleanup retained: " + "; ".join(retained[:3])
+            if len(retained) > 3:
+                message += f"; and {len(retained) - 3} more folders."
+            message += " Unrecognized files were preserved. Play retries cleanup."
+        return message
+
     def prepare(self, iso=None, tu=None):
         with self.lock(), ExitStack() as held:
             self.cancelled()
@@ -1173,10 +1339,11 @@ class Backend:
                 prepared.append(dict(path=self.cache_path, size=shader_cache.stat().st_size, sha256=file_hash(shader_cache, self.cancelled)))
                 manifest_path = stage / ".setup-manifest.json"
                 atomic_json(manifest_path, dict(schema=1, title_id="534507EF", files=installed, prepared=prepared,
+                                               temporary=self.temporary_files(stage, shader_output),
                                                iso="assets/" + imported_iso.name, tu="assets/" + imported_tu.name))
                 self.cancelled()
                 self.commit(stage, relative, shader_cache, manifest_path)
-            return dict(ready=True, message="Installation complete. Ready to play.")
+            return dict(ready=True, message=self.cleanup_message("Installation complete. Ready to play."))
 
     def launch(self, diagnostics=False):
         with self.lock():
@@ -1185,6 +1352,7 @@ class Backend:
             executable = inside(self.root, self.runtime_path)
             require(not game_running(executable), "This copy of Condemned 2 is already running.")
             self.cancelled()
+            message = self.cleanup_message("Diagnostic run started. Logs are in the launcher's diagnostics folder." if diagnostics else "Game started.")
             env = child_environment(self.root)
             with ExitStack() as streams:
                 output = subprocess.DEVNULL
@@ -1196,7 +1364,7 @@ class Backend:
                 process = subprocess.Popen([str(executable)], cwd=self.runtime_root, close_fds=True,
                                            start_new_session=LINUX, env=env, stdin=subprocess.DEVNULL,
                                            stdout=output, stderr=output)
-            return dict(ready=True, message="Diagnostic run started. Logs are in the launcher's diagnostics folder." if diagnostics else "Game started.", pid=process.pid)
+            return dict(ready=True, message=message, pid=process.pid)
 
 
 def main(argv=None):

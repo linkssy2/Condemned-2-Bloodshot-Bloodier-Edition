@@ -365,16 +365,17 @@ void UpdateCursor() {
     const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
     const bool menu_cursor = !captured && (!gameplay || settings_open) && cursor_in_client &&
         active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active);
-    const auto custom = menu_cursor ? MenuCursor() : nullptr;
-    if (captured || custom) {
+    const bool hide = captured || (menu_cursor && prompt_device.load(std::memory_order_relaxed) == PromptDevice::Controller);
+    const auto custom = menu_cursor && !hide ? MenuCursor() : nullptr;
+    if (hide || custom) {
         if (ImGui::GetCurrentContext() && !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange)) {
             ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
             cursor_flag_owned = true;
         }
 #ifdef _WIN32
-        SetCursor(captured ? nullptr : custom);
+        SetCursor(hide ? nullptr : custom);
 #else
-        if(captured)SDL_HideCursor();else {SDL_ShowCursor();if(custom)SDL_SetCursor(custom);}
+        if(hide)SDL_HideCursor();else {SDL_ShowCursor();if(custom)SDL_SetCursor(custom);}
 #endif
         cursor_overridden = true;
     } else {
@@ -455,6 +456,10 @@ void RequestCapture() {
     if (app::HostThread() == window_thread) ReconcileCapture();
     else if (!capture_posted) capture_posted = app::PostHostMessage(window, kCaptureMessage, 0, 0);
 }
+void SetPromptDevice(PromptDevice device) {
+    if (prompt_device.exchange(device, std::memory_order_relaxed) != device)
+        RequestCapture(); // Cursor ownership stays on the window thread, including controller polling.
+}
 void SetKey(uint32_t key, bool down, bool repeat = false) {
     Key& state = keys[key];
     if (state.suppress) { if (!down) state = {}; return; }
@@ -475,7 +480,7 @@ void ObserveHostKey(uint32_t key, bool down, bool repeat = false) {
     const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
     const bool focused = active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active);
     if (focused && down && !repeat && !was_down)
-        prompt_device.store(PromptDevice::KeyboardMouse, std::memory_order_relaxed);
+        SetPromptDevice(PromptDevice::KeyboardMouse);
     if(down&&NativeLoadPreparing())close_ignore[key]=true;
     if (settings_open && capture_key && !NativeLoadPreparing() && focused && down && !repeat && !was_down && !capture_ignore[key] && !captured_key)
         captured_key = key;
@@ -533,19 +538,19 @@ void RawMouse(const float* raw) {
         if (absolute_valid) {
             motion.x += float(x - absolute_x); motion.y += float(y - absolute_y);
             if (x != absolute_x || y != absolute_y)
-                prompt_device.store(PromptDevice::KeyboardMouse, std::memory_order_relaxed);
+                SetPromptDevice(PromptDevice::KeyboardMouse);
         }
         absolute_x = x; absolute_y = y; absolute_valid = true;
     } else if (raw.lLastX || raw.lLastY) {
         // Button-only packets may omit MOUSE_MOVE_ABSOLUTE; keep the absolute device's baseline.
         absolute_valid = false;
         motion.x += float(raw.lLastX); motion.y += float(raw.lLastY);
-        prompt_device.store(PromptDevice::KeyboardMouse, std::memory_order_relaxed);
+        SetPromptDevice(PromptDevice::KeyboardMouse);
     }
 #else
     if(raw&&std::isfinite(raw[0])&&std::isfinite(raw[1])&&(raw[0]||raw[1])) {
         motion.x+=raw[0];motion.y+=raw[1];
-        prompt_device.store(PromptDevice::KeyboardMouse,std::memory_order_relaxed);
+        SetPromptDevice(PromptDevice::KeyboardMouse);
     }
 #endif
     if(antenna_active) {
@@ -1056,12 +1061,12 @@ bool KeyboardMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, int
         app::HostRect client;
         cursor_in_client = window && app::ClientRect(window, &client) && x >= client.left && x < client.right &&
             y >= client.top && y < client.bottom;
-        UpdateCursor();
         if (!captured && active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active)) {
             if (pointer_position_valid && (x != pointer_x || y != pointer_y))
-                prompt_device.store(PromptDevice::KeyboardMouse, std::memory_order_relaxed);
+                SetPromptDevice(PromptDevice::KeyboardMouse);
             pointer_x = x; pointer_y = y; pointer_position_valid = true;
         }
+        UpdateCursor();
         QueueMenuMouse(MenuMouseKind::Move, x, y);
     }
     if (message == WM_MOUSELEAVE) {
@@ -1077,7 +1082,7 @@ bool KeyboardMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, int
     if (message == WM_MOUSEWHEEL) {
         const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
         if (short(HIWORD(key)) && active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active))
-            prompt_device.store(PromptDevice::KeyboardMouse, std::memory_order_relaxed);
+            SetPromptDevice(PromptDevice::KeyboardMouse);
 #ifdef _WIN32
         POINT position{short(LOWORD(flags)), short(HIWORD(flags))};
         if (short(HIWORD(key)) && window && ScreenToClient(window, &position))
@@ -1188,7 +1193,7 @@ void KeyboardPad(int port, input::Pad& pad) {
         const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
         if (port == 0 && active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active) &&
             PadActuated(pad, previous_pads[port])) {
-            prompt_device.store(PromptDevice::Controller, std::memory_order_relaxed);
+            SetPromptDevice(PromptDevice::Controller);
             tool_offset = {}; tool_mouse_owned = false;
             tool_release_component = tool_release_selection = 0;
         }
