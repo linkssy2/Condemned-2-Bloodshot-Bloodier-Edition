@@ -98,9 +98,11 @@ TestIo& TestIO() { return test_io; }
 #include "../src/common/key_names.cpp"
 namespace logx { void Write(Level, const char*, ...) {} }
 int native_tutorial=-1;
+bool native_video=false;
 unsigned tutorial_refreshes=0;
 namespace condemned2 {
 void RefreshTutorialInput(){++tutorial_refreshes;if(native_tutorial>=0)SetTutorialInput(native_tutorial!=0);}
+bool FullscreenVideoActive(){return native_video;}
 }
 
 void Message(UINT msg, uintptr_t key = 0, intptr_t flags = 0) { condemned2::KeyboardMessage(reinterpret_cast<void*>(1), msg, key, flags, nullptr); }
@@ -108,7 +110,7 @@ void Key(UINT key, bool down, bool repeat = false) { Message(down ? WM_KEYDOWN :
 void Pump() { thread_id = 1; auto q = posted; posted.clear(); for (auto m : q) Message(m); }
 void Reset(bool active = false) {
     condemned2::PublishSaveNotice(condemned2::SaveNoticeKind::None,{});
-    native_tutorial=-1;tutorial_refreshes=0;
+    native_tutorial=-1;tutorial_refreshes=0;native_video=false;
     thread_id = 1; condemned2::SetSettingsMenuOpen(false); Message(WM_KILLFOCUS); condemned2::SetGameplayInput(false);
     condemned2::SetTutorialInput(false);
     foreground = reinterpret_cast<HWND>(1); minimized = false; visible = true;
@@ -932,6 +934,38 @@ int main() {
     Reset();crow_ready=false;p={true,input::kA};condemned2::KeyboardPad(0,p);
     Check(cursor==nullptr,"controller menus hide the system cursor even if crow artwork is unavailable");
     Message(WM_LBUTTONDOWN);Check(cursor==reinterpret_cast<HCURSOR>(2),"missing crow falls back to the system cursor on mouse takeover");
+    Reset();native_video=true;condemned2::RefreshVideoCursor();
+    Check(!cursor&&!clipped&&(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+        "FMV starts with hidden cursor and no pointer capture without requiring mouse motion");
+    Message(WM_MOUSEMOVE,0,MAKELPARAM(20,20));Message(WM_MOUSEMOVE,0,MAKELPARAM(21,20));
+    Check(!cursor,"moving mouse during FMV cannot reveal the cursor");
+    Message(WM_LBUTTONDOWN);Message(WM_LBUTTONUP);Key(VK_RETURN,true);
+    Check(!cursor&&(Poll().buttons&input::kA),"FMV cursor stays hidden while native keyboard skip input remains available");Key(VK_RETURN,false);
+    Message(WM_MOUSEWHEEL,uintptr_t(120u<<16));Message(WM_SETCURSOR,0,HTCLIENT);
+    Check(!cursor,"wheel and Windows cursor refresh cannot expose the FMV cursor");
+    condemned2::SetSettingsMenuOpen(true);
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"host settings retain mouse interaction over a movie");
+    condemned2::SetSettingsMenuOpen(false);Check(!cursor,"closing host settings returns FMV cursor suppression");
+    foreground=nullptr;Message(WM_KILLFOCUS);
+    Check(cursor==reinterpret_cast<HCURSOR>(2)&&!(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+        "Alt-Tab during FMV restores desktop cursor and releases ImGui ownership");
+    foreground=reinterpret_cast<HWND>(1);Message(WM_SETFOCUS);Check(!cursor,"refocusing FMV hides the cursor again");
+    Message(WM_MOUSELEAVE);Check(cursor==reinterpret_cast<HCURSOR>(2),"leaving FMV client restores desktop cursor");
+    Message(WM_MOUSEMOVE,0,MAKELPARAM(22,20));Check(!cursor,"reentering FMV client hides cursor");
+    native_video=false;condemned2::RefreshVideoCursor();
+    Check(cursor==reinterpret_cast<HCURSOR>(3)&&!clipped,"FMV completion restores menu pointer without mouse movement");
+    native_video=true;condemned2::RefreshVideoCursor();p={true,input::kDpadDown};condemned2::KeyboardPad(0,p);
+    native_video=false;condemned2::RefreshVideoCursor();
+    Check(!cursor&&device()==PromptDevice::Controller,"FMV completion respects controller-owned menu cursor");
+    Reset(true);native_video=true;condemned2::RefreshVideoCursor();Key(VK_ESCAPE,true);
+    Check(!clipped&&!cursor,"FMV stays cursor-free when gameplay capture is released");
+    native_video=false;condemned2::RefreshVideoCursor();Check(cursor!=nullptr,"ending FMV restores intentionally released gameplay pointer");
+    Reset();thread_id=2;native_video=true;condemned2::RefreshVideoCursor();
+    Check(cursor==reinterpret_cast<HCURSOR>(3)&&posted.size()==1,"render-thread FMV start queues visibility without touching Windows cursor");
+    Pump();Check(!cursor,"window thread applies queued FMV hide");
+    thread_id=2;native_video=false;condemned2::RefreshVideoCursor();
+    Check(!cursor&&posted.size()==1,"render-thread FMV end queues cursor restore");
+    Pump();Check(cursor==reinterpret_cast<HCURSOR>(3),"window thread restores pointer after FMV end");
     Reset(); Key('E',true); Check(device()==PromptDevice::KeyboardMouse,"fresh keyboard selects keyboard prompts");
     p={true,input::kA}; condemned2::KeyboardPad(1,p);
     Check(device()==PromptDevice::KeyboardMouse,"secondary physical pad cannot change player-one prompts");

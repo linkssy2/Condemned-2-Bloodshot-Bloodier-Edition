@@ -1,6 +1,7 @@
 #include "xdk/hle.h"
 #include "app/app.h"
 #include "common/input.h"
+#include "input_hooks.h"
 #include "common/native_prompts.h"
 #include "common/settings_menu.h"
 #include "native_gfx.h"
@@ -148,13 +149,7 @@ struct Cache {
 thread_local std::unordered_map<uint32_t, Cache> movies;
 
 bool VideoOwnsPromptFrame() {
-    // Attract leaves the frontend timeline alive. The gameplay video owner is
-    // the exact static object82935E60: state+1224 and fullscreen handle+1388,
-    // tested by82327CE8 before its video-only draw. Do not infer cinematics
-    // from camera/input suppression, which also covers interactive sequences.
-    if(mem::IsCommitted(0x829361D8)&&kernel::R8(0x829361D8))return true;
-    return mem::IsCommitted(0x82936328)&&mem::IsCommitted(0x829363CC)&&
-        kernel::R32(0x82936328)==2&&kernel::R32(0x829363CC)!=0;
+    return condemned2::FullscreenVideoActive();
 }
 
 void MainMenuHeader(Movie& movie) {

@@ -215,6 +215,7 @@ class Stager:
             (DEPS / "dxc-1.8.2505.1/LICENSE-MS.txt", "licenses/native/DXC-MS.txt"),
             (DEPS / "vkd3d-proton-3.0.1/COPYING", "licenses/native/vkd3d.txt"),
             (ROOT / "sdk/LICENSE", "licenses/native/runtime.txt"),
+            (ROOT / "src/common/shaders/xegtao/LICENSE", "licenses/native/XeGTAO-MIT.txt"),
             (ROOT / "sdk/THIRD_PARTY.txt", "licenses/native/runtime-third-party.txt"),
             (ROOT / "sdk/third_party/bcdec/bcdec.h", "licenses/native/bcdec.h"),
             (ROOT / "sdk/third_party/bcdec/README.md", "licenses/native/bcdec-provenance.md"),

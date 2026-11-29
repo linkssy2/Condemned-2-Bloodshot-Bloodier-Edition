@@ -46,6 +46,7 @@ bool controller_interact = false, controller_interact_gate = true;
 bool captured = false, released_cursor = false, capture_posted = false;
 bool cursor_flag_owned = false;
 bool cursor_in_client = false, cursor_overridden = false;
+bool fullscreen_video = false;
 bool settings_open = false, capture_key = false;
 bool settings_menu_mouse = false;
 uint32_t captured_key = 0;
@@ -363,9 +364,11 @@ void TraceCapture(const char* site) {
 }
 void UpdateCursor() {
     const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
-    const bool menu_cursor = !captured && (!gameplay || settings_open) && cursor_in_client &&
+    const bool active_client = cursor_in_client &&
         active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active);
-    const bool hide = captured || (menu_cursor && prompt_device.load(std::memory_order_relaxed) == PromptDevice::Controller);
+    const bool menu_cursor = !captured && (!gameplay || settings_open) && active_client;
+    const bool hide = captured || (active_client && fullscreen_video && !settings_open) ||
+        (menu_cursor && prompt_device.load(std::memory_order_relaxed) == PromptDevice::Controller);
     const auto custom = menu_cursor && !hide ? MenuCursor() : nullptr;
     if (hide || custom) {
         if (ImGui::GetCurrentContext() && !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange)) {
@@ -859,6 +862,13 @@ void InputWindow(void* value) {
     LOGR("input: raw mouse registration %s", raw_ready ? "ready" : "failed; keyboard/controller remain available");
     RequestCapture();
 }
+void RefreshVideoCursor() {
+    std::lock_guard lock(app::UiLock());
+    const bool active = FullscreenVideoActive();
+    if (fullscreen_video == active) return;
+    fullscreen_video = active;
+    RequestCapture();
+}
 void SetGameplayInput(bool active, bool save_only_pause) {
     std::lock_guard lock(app::UiLock());
     const bool was_save_paused = save_paused;
@@ -993,6 +1003,7 @@ void SaveInputSettings(void* value) {
 }
 
 bool KeyboardMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result) {
+    RefreshVideoCursor();
     if((message>=WM_KEYFIRST&&message<=WM_KEYLAST)||(message>=WM_LBUTTONDOWN&&message<=WM_XBUTTONDBLCLK))
         RefreshTutorialInput();
     std::lock_guard lock(app::UiLock());

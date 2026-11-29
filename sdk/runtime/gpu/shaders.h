@@ -70,6 +70,8 @@ struct ShaderHooks {
     virtual std::string Output() const { return {}; }
     // Optional title-specific output for this exact pixel microcode.
     virtual std::string PixelOutput(const uint32_t* /*code*/, size_t /*dwords*/) const { return Output(); }
+    // Exact native-program rewrites after translation; false refuses an unexpected source layout.
+    virtual bool TransformPixelSource(const uint32_t*, size_t, std::string&) const { return true; }
 };
 inline const ShaderHooks* g_shader_hooks = nullptr;
 

@@ -156,6 +156,19 @@ bool C2SkipCheckpointLoadingFlag(PPCContext& ctx, uint8_t*) {
 }
 
 namespace condemned2 {
+bool FullscreenVideoActive() {
+    // Attract keeps its menu timeline alive; gameplay movies use the separate
+    // fullscreen handle tested by 82327CE8, not camera/input suppression.
+    if (InputRange(0x829361D8,1) && kernel::R8(0x829361D8)) return true;
+    if (!InputRange(0x82936328,4)) return false;
+    const uint32_t state = kernel::R32(0x82936328);
+    // 82367648 draws each live type-3 frontend layer as a full-window movie.
+    constexpr uint32_t frontend = 0x82935E68;
+    if (state==1 && InputRange(frontend,256) && !kernel::R8(frontend+252))
+        for (uint32_t layer=0; layer<4; ++layer)
+            if (kernel::R32(frontend+56+24*layer)==3 && kernel::R32(frontend+172+24*layer)) return true;
+    return state==2 && InputRange(0x829363CC,4) && kernel::R32(0x829363CC)!=0;
+}
 // Frontend draws continue after the camera and player HUD callbacks stop.
 // Refresh the same authoritative title-state predicate on that surviving path.
 void RefreshTutorialInput() { SetTutorialInput(BlockingTutorial()); }

@@ -29,6 +29,7 @@
 #include "native_option_shapes.h"
 #include "native_prompts.h"
 #include "audio/xaudio2.h"
+#include "gpu/hdr.h"
 
 namespace condemned2 {
 namespace {
@@ -39,6 +40,9 @@ struct Graphics {
     app::DisplayMode mode;
     uint32_t width, height, scale, cap, aniso, msaa;
     bool vsync, motion_blur, film_grain, show_fps;
+    bool hdr;
+    uint32_t hdr_peak_nits, hdr_paper_white_nits;
+    int ambient_occlusion;
     app::AspectMode aspect;
     uint32_t audio_output, language;
     ViewPreferences view;
@@ -47,20 +51,24 @@ struct Graphics {
 Graphics ReadGraphics() {
     const auto& s = app::Get();
     return {s.display_mode, s.width, s.height, s.render_percent, s.fps_cap, s.aniso, s.msaa,
-            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), gShowFps, s.aspect_mode, s.audio_output, s.language, GetViewPreferences()};
+            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), gShowFps, s.hdr, s.hdr_peak_nits, s.hdr_paper_white_nits,
+            AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences()};
 }
 void WriteGraphics(const Graphics& g) {
     auto& s = app::Get();
     s.display_mode = g.mode; s.width = g.width; s.height = g.height;
     s.render_percent = g.scale; s.fps_cap = g.cap; s.aniso = g.aniso; s.msaa = g.msaa; s.vsync = g.vsync;
+    s.hdr = g.hdr; s.hdr_peak_nits = g.hdr_peak_nits; s.hdr_paper_white_nits = g.hdr_paper_white_nits;
     SetMotionBlurEnabled(g.motion_blur);
     SetFilmGrainEnabled(g.film_grain);
+    SetAmbientOcclusionQuality(g.ambient_occlusion);
     gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output; s.language = g.language;
     audio::SetOutputMode(g.audio_output);
     SetViewPreferences(g.view);
 }
 bool DisplayChanged(const Graphics& a, const Graphics& b) {
-    return a.mode != b.mode || a.width != b.width || a.height != b.height || a.aspect != b.aspect;
+    return a.mode != b.mode || a.width != b.width || a.height != b.height || a.aspect != b.aspect ||
+           a.hdr != b.hdr || (a.hdr && (a.hdr_peak_nits != b.hdr_peak_nits || a.hdr_paper_white_nits != b.hdr_paper_white_nits));
 }
 bool native_visible = false, opened = false, focus_first = false, preview = false;
 bool main_menu = false;
@@ -85,6 +93,27 @@ bool native_bound = false, close_after_restore = false;
 uint64_t preview_deadline = 0;
 std::string status;
 bool status_error = false;
+const char* HdrUnavailable(gpu::HdrState state) {
+    switch (state) {
+    case gpu::HdrState::Unsupported: return "HDR is not supported on this display or platform.";
+    case gpu::HdrState::DisabledInSystem: return "Enable HDR in your system display settings first.";
+    case gpu::HdrState::Failed: return "HDR output failed. Switch HDR Off, apply, then try again.";
+    default: return nullptr;
+    }
+}
+bool ValidateHdrDraft() {
+    if (draft.hdr_peak_nits < 200 || draft.hdr_peak_nits > 4000 ||
+        draft.hdr_paper_white_nits < 80 || draft.hdr_paper_white_nits > 400 ||
+        draft.hdr_paper_white_nits > draft.hdr_peak_nits) {
+        status = "HDR luminance is outside its valid range."; status_error = true; return false;
+    }
+    if (draft.hdr) {
+        if (const auto* error = HdrUnavailable(gpu::GetHdrStatus().state)) {
+            status = error; status_error = true; return false;
+        }
+    }
+    return true;
+}
 ImFont* font = nullptr;
 ImFont* bold_font = nullptr;
 app::HostWindow host_window = nullptr;
@@ -350,6 +379,15 @@ void RevertPreview() {
     RestoreNative();
     LOGR("settings menu: display preview reverted");
 }
+void CheckDisplayPreview() {
+    if (!preview) return;
+    if (draft.hdr) {
+        if (const auto* error = HdrUnavailable(gpu::GetHdrStatus().state)) {
+            RevertPreview(); status = error; status_error = true; return;
+        }
+    }
+    if (app::HostTicks() >= preview_deadline) RevertPreview();
+}
 void FinishClose() {
     if (preview) {
         preview = false; StopPreviewTimer();
@@ -386,10 +424,17 @@ void Persist() {
         RestoreNative();
     }
 }
-void KeepPreview() {
-    preview = false; StopPreviewTimer(); Persist();
+bool KeepPreview() {
+    CheckDisplayPreview();
+    if (!preview) return true;
+    if (draft.hdr != (gpu::GetHdrStatus().state == gpu::HdrState::Active)) {
+        status = "Waiting for the display change. Settings have not been saved."; status_error = false; return false;
+    }
+    preview = false; StopPreviewTimer(); Persist(); return true;
 }
 void CommitSettings() {
+    // Native settings may have completed asynchronously after the capability check in Apply.
+    if (!ValidateHdrDraft()) { RestoreNative(); return; }
     if (!SetInputPreferences(controls, &status)) { status_error = true; RestoreNative(); return; }
     WriteGraphics(draft);
     if (DisplayChanged(draft, previous)) {
@@ -404,6 +449,7 @@ void CommitSettings() {
 }
 void Apply() {
     if (!opened || pc_suspended || preview || native_phase!=NativePhase::Idle) return;
+    if (!ValidateHdrDraft()) return;
     if (!native_bound && draft.language != app::Get().language) {
         status = "Text language is available in Options > Controls."; status_error = true; return;
     }
@@ -509,9 +555,9 @@ bool Button(const char* label, ImVec2 size, bool current = false) {
     ScreenText(draw,{lo.x+(hi.x-lo.x-text.x)*.5f,lo.y+(hi.y-lo.y-text.y)*.5f},shown.c_str());
     return pressed;
 }
-void Cycle(const char* label, int& index, const std::vector<std::string>& choices, float scale) {
+void Cycle(const char* label, int& index, const std::vector<std::string>& choices, float scale, float height = 39) {
     ImGui::PushID(label);
-    bool next = Button("###value", {650 * scale, 39 * scale});
+    bool next = Button("###value", {650 * scale, height * scale});
     if (focus_first) { ImGui::SetKeyboardFocusHere(-1); focus_first = false; }
     bool focused = !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) && ImGui::IsItemFocused();
     int delta = next || (focused && (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight))) ? 1 : 0;
@@ -537,20 +583,20 @@ void Cycle(const char* label, int& index, const std::vector<std::string>& choice
 }
 template<size_t N>
 void ValueCycle(const char* label, uint32_t& value, const std::array<uint32_t, N>& values,
-                const std::vector<std::string>& names, float scale) {
+                const std::vector<std::string>& names, float scale, float height = 39) {
     auto found = std::find(values.begin(), values.end(), value);
     std::vector<std::string> displayed = names;
     int index = int(found - values.begin());
     if (found == values.end()) displayed.push_back("Custom (" + std::to_string(value) + ")");
     int before = index;
-    Cycle(label, index, displayed, scale);
+    Cycle(label, index, displayed, scale, height);
     if (index != before && size_t(index) < N) value = values[size_t(index)];
 }
 void DisplayPage(float scale) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * scale, 2 * scale});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 3 * scale});
     int mode = int(draft.mode);
-    Cycle("Display mode", mode, {"Fullscreen", "Borderless", "Windowed"}, scale);
+    Cycle("Display mode", mode, {"Fullscreen", "Borderless", "Windowed"}, scale, 30);
     draft.mode = app::DisplayMode(mode);
     int resolution = 0;
     std::vector<std::string> names;
@@ -560,7 +606,7 @@ void DisplayPage(float scale) {
         if (r.width == draft.width && r.height == draft.height) resolution = int(i);
     }
     int old_resolution = resolution;
-    Cycle("Resolution", resolution, names, scale);
+    Cycle("Resolution", resolution, names, scale, 30);
     if (resolution != old_resolution) {
         draft.width = resolutions[size_t(resolution)].width; draft.height = resolutions[size_t(resolution)].height;
     }
@@ -568,15 +614,45 @@ void DisplayPage(float scale) {
     ValueCycle("Aspect ratio", aspect,
                std::array<uint32_t, 4>{uint32_t(app::AspectMode::Widescreen), uint32_t(app::AspectMode::Display),
                                        uint32_t(app::AspectMode::Ultrawide), uint32_t(app::AspectMode::Superwide)},
-               {"Original 16:9", "Match display", "21:9", "32:9"}, scale);
+               {"Original 16:9", "Match display", "21:9", "32:9"}, scale, 30);
     draft.aspect = app::AspectMode(aspect);
     int sync = draft.vsync ? 1 : 0;
-    Cycle("Vertical sync", sync, {"Off", "On"}, scale); draft.vsync = sync != 0;
+    Cycle("Vertical sync", sync, {"Off", "On"}, scale, 30); draft.vsync = sync != 0;
     ValueCycle("Frame limit", draft.cap, std::array<uint32_t, 9>{1, 30, 60, 90, 120, 144, 165, 240, 0},
-               {"Display refresh", "30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Unlimited"}, scale);
+               {"Display refresh", "30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Unlimited"}, scale, 30);
     int counter = draft.show_fps ? 1 : 0;
-    Cycle("FPS / frame time", counter, {"Off", "On"}, scale); draft.show_fps = counter != 0;
-    ImGui::Spacing(); ImGui::TextWrapped("Ultrawide is experimental. Menus and HUD retain their proportions in the center. Other display shapes use bars. V-sync and driver limits can limit actual FPS.");
+    Cycle("FPS / frame time", counter, {"Off", "On"}, scale, 30); draft.show_fps = counter != 0;
+    const auto hdr_state = gpu::GetHdrStatus().state;
+    const auto* hdr_error = HdrUnavailable(hdr_state);
+    int hdr = draft.hdr ? 1 : 0;
+    ImGui::BeginDisabled(!draft.hdr && hdr_error != nullptr);
+    Cycle("HDR", hdr, {"Off", "On"}, scale, 30); draft.hdr = hdr != 0;
+    ImGui::EndDisabled();
+    if (draft.hdr) {
+        ValueCycle("Peak brightness (nits)", draft.hdr_peak_nits,
+                   std::array<uint32_t, 11>{200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 3000, 4000},
+                   {"200", "300", "400", "500", "600", "800", "1000", "1500", "2000", "3000", "4000"}, scale, 30);
+        draft.hdr_paper_white_nits = std::min(draft.hdr_paper_white_nits, draft.hdr_peak_nits);
+        std::vector<uint32_t> whites;
+        std::vector<std::string> white_names;
+        int white = 0;
+        for (const auto value : {80u, 100u, 120u, 160u, 200u, 250u, 300u, 350u, 400u}) {
+            if (value > draft.hdr_peak_nits) continue;
+            if (value == draft.hdr_paper_white_nits) white = int(whites.size());
+            whites.push_back(value); white_names.push_back(std::to_string(value));
+        }
+        if (std::find(whites.begin(), whites.end(), draft.hdr_paper_white_nits) == whites.end()) {
+            white = int(whites.size()); whites.push_back(draft.hdr_paper_white_nits);
+            white_names.push_back(std::to_string(draft.hdr_paper_white_nits));
+        }
+        Cycle("Paper white (nits)", white, white_names, scale, 30);
+        draft.hdr_paper_white_nits = whites[size_t(white)];
+        ImGui::Spacing(); ImGui::TextWrapped("Match peak to your display. Paper white sets reference brightness.");
+    } else {
+        ImGui::Spacing();
+        if (hdr_error) ImGui::TextWrapped("%s", hdr_error);
+        ImGui::TextWrapped("Ultrawide is experimental; menus and HUD stay centered. Display and driver limits affect FPS.");
+    }
     ImGui::PopStyleVar(2);
 }
 void Percentage(const char* label, uint32_t& value, int low, int high, float scale) {
@@ -629,7 +705,7 @@ void NativePercentage(const char* label,double& value,float scale) {
 }
 void ResetGraphicsSection() {
     const ViewPreferences original;
-    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = true;native_draft.gamma=.5; }
+    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = true; draft.ambient_occlusion = 0; native_draft.gamma=.5; }
     else if (graphics_section == 1) {
         draft.view.world_fov_percent = original.world_fov_percent;
         draft.view.weapon_fov_percent = original.weapon_fov_percent;
@@ -642,6 +718,7 @@ void ResetGraphicsSection() {
     } else {
         draft.mode = app::DisplayMode::Borderless; draft.width = draft.height = 0;
         draft.aspect = app::AspectMode::Widescreen; draft.cap = 1; draft.vsync = true; draft.show_fps = false;
+        draft.hdr = false; draft.hdr_peak_nits = 1000; draft.hdr_paper_white_nits = 200;
     }
 }
 void GraphicsPage(float scale) {
@@ -673,17 +750,18 @@ void GraphicsPage(float scale) {
         ImGui::Spacing(); ImGui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
     } else {
     ValueCycle("Render scale", draft.scale, std::array<uint32_t, 7>{50, 75, 100, 125, 150, 175, 200},
-               {"50%", "75%", "100%", "125%", "150%", "175%", "200%"}, scale);
+               {"50%", "75%", "100%", "125%", "150%", "175%", "200%"}, scale, 30);
     ValueCycle("Texture filtering", draft.aniso, std::array<uint32_t, 5>{0, 2, 4, 8, 16},
-               {"Game default", "2x anisotropic", "4x anisotropic", "8x anisotropic", "16x anisotropic"}, scale);
+               {"Game default", "2x anisotropic", "4x anisotropic", "8x anisotropic", "16x anisotropic"}, scale, 30);
     ValueCycle("Multisample AA", draft.msaa, std::array<uint32_t, 4>{0, 2, 4, 8},
-               {"Off", "2x", "4x", "8x"}, scale);
+               {"Off", "2x", "4x", "8x"}, scale, 30);
     int blur = draft.motion_blur ? 1 : 0;
-    Cycle("Motion blur", blur, {"Off", "On"}, scale); draft.motion_blur = blur != 0;
+    Cycle("Motion blur", blur, {"Off", "On"}, scale, 30); draft.motion_blur = blur != 0;
     int grain = draft.film_grain ? 1 : 0;
-    Cycle("Film grain", grain, {"Off", "On"}, scale); draft.film_grain = grain != 0;
+    Cycle("Film grain", grain, {"Off", "On"}, scale, 30); draft.film_grain = grain != 0;
+    Cycle("Ambient occlusion", draft.ambient_occlusion, {"Off", "Low", "Medium", "High"}, scale, 30);
     NativePercentage("Brightness",native_draft.gamma,scale);
-    ImGui::Spacing(); ImGui::TextWrapped("Higher render scale sharpens the picture. Texture filtering keeps distant surfaces clearer. Anti-aliasing smooths jagged edges.");
+    ImGui::Spacing(); ImGui::TextWrapped("Render scale sharpens the image. Filtering clears distant textures; AA smooths edges. Ambient occlusion shades where surfaces meet and in corners.");
     }
     ImGui::PopStyleVar(2);
 }
@@ -1099,7 +1177,7 @@ bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t fla
     bool handled = KeyboardMessage(window, message, key, flags, result);
     std::lock_guard lock(app::UiLock());
     if (message == WM_TIMER && key == kPreviewTimer) {
-        if (preview && app::HostTicks() >= preview_deadline) RevertPreview();
+        CheckDisplayPreview();
         if (result) *result = 0;
         return true;
     }
@@ -1110,6 +1188,7 @@ bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t fla
     return handled;
 }
 void DrawSettingsMenu(double fps) {
+    RefreshVideoCursor(); // FMVs can stop the native menu/player callbacks.
     PumpNativeOptions();
     if(TakeNativeLoadCover()) {
         const auto size=ImGui::GetIO().DisplaySize;
@@ -1166,7 +1245,7 @@ void DrawSettingsMenu(double fps) {
             held |= ImGui::IsKeyDown(key);
         if (!held) { opening_release = false; release_frame = true; }
     }
-    if (preview && app::HostTicks() >= preview_deadline) RevertPreview();
+    CheckDisplayPreview();
     const bool right_back = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     const bool key_back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
                           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
@@ -1274,7 +1353,11 @@ void DrawSettingsMenu(double fps) {
         if (preview) {
             auto remaining = preview_deadline > app::HostTicks() ? (preview_deadline - app::HostTicks() + 999) / 1000 : 0;
             ImGui::Text("Keep these display settings? Reverting in %llu seconds.", (unsigned long long)remaining);
-            if (Button("Keep changes", {250 * scale, 42 * scale})) { KeepPreview(); ImGui::CloseCurrentPopup(); }
+            const bool output_pending = draft.hdr != (gpu::GetHdrStatus().state == gpu::HdrState::Active);
+            if (output_pending) ImGui::TextWrapped("Waiting for the display change. Settings have not been saved.");
+            ImGui::BeginDisabled(output_pending);
+            if (Button("Keep changes", {250 * scale, 42 * scale}) && KeepPreview()) ImGui::CloseCurrentPopup();
+            ImGui::EndDisabled();
             ImGui::SameLine();
             if (Button("Revert", {250 * scale, 42 * scale}) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
                 ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {

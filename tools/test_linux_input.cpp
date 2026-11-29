@@ -10,7 +10,11 @@
 namespace logx { void Write(Level,const char*,...){} }
 namespace app {Settings& Get(){static Settings value;return value;}}
 namespace input {int KeyboardPort(){return 0;}}
-namespace condemned2 {void RefreshTutorialInput(){} SDL_Cursor* MenuCursor(){return nullptr;}}
+namespace condemned2 {
+bool test_video_active=false;
+bool FullscreenVideoActive(){return test_video_active;}
+void RefreshTutorialInput(){} SDL_Cursor* MenuCursor(){return nullptr;}
+}
 namespace {
 int checks=0;
 void Check(bool value,const char* label){++checks;if(!value){std::fprintf(stderr,"FAIL %d: %s\n",checks,label);std::exit(1);}}
@@ -92,6 +96,49 @@ int main(){
     while(SDL_PollEvent(&event))if(event.type==app::request_event)
         message(uint32_t(event.user.code),reinterpret_cast<uintptr_t>(event.user.data1),reinterpret_cast<intptr_t>(event.user.data2));
     Check(!SDL_CursorVisible()&&!condemned2::capture_posted,"window thread applies queued controller cursor visibility");
+
+    message(WM_MOUSEMOVE,0,app::Point(23,20));
+    Check(SDL_CursorVisible(),"FMV fixture starts with mouse menu cursor visible");
+    condemned2::test_video_active=true;condemned2::RefreshVideoCursor();
+    Check(!SDL_CursorVisible()&&!condemned2::captured,"video start hides cursor without movement or pointer capture");
+    Check(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange,"video owns cursor against ImGui frame reset");
+    message(WM_MOUSEMOVE,0,app::Point(24,20));
+    Check(!SDL_CursorVisible(),"mouse movement cannot reveal cursor over FMV");
+    message(WM_LBUTTONDOWN,0,app::Point(24,20));
+    Check(!SDL_CursorVisible(),"fresh mouse click cannot reveal cursor over FMV");message(WM_LBUTTONUP,0,app::Point(24,20));
+    Key('P',true);Check(!SDL_CursorVisible(),"fresh keyboard input cannot reveal cursor over FMV");Key('P',false);
+    message(WM_MOUSEWHEEL,uintptr_t(120u<<16),app::Point(24,20));
+    Check(!SDL_CursorVisible(),"mouse wheel cannot reveal cursor over FMV");
+    condemned2::SetSettingsMenuOpen(true);ImGui::GetIO().WantCaptureMouse=true;
+    Check(SDL_CursorVisible(),"interactive settings over video retain a usable mouse cursor");
+    ImGui::GetIO().WantCaptureMouse=false;condemned2::SetSettingsMenuOpen(false);
+    Check(!SDL_CursorVisible(),"closing settings restores video cursor suppression");
+    app::flags=0;message(WM_KILLFOCUS);
+    Check(SDL_CursorVisible()&&!(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),"video focus loss restores desktop cursor and releases ImGui ownership");
+    app::flags=SDL_WINDOW_INPUT_FOCUS;message(WM_SETFOCUS);message(WM_MOUSEMOVE,0,app::Point(24,20));
+    Check(!SDL_CursorVisible(),"video refocus and client reentry restore hidden cursor");
+    message(WM_MOUSELEAVE);Check(SDL_CursorVisible(),"video client leave restores global SDL cursor");
+    message(WM_MOUSEMOVE,0,app::Point(24,20));Check(!SDL_CursorVisible(),"video client reentry suppresses cursor again");
+    condemned2::SetGameplayInput(true);Key(VK_ESCAPE,true);message(WM_SETCURSOR,0,HTCLIENT);
+    Check(!condemned2::captured&&!SDL_CursorVisible(),"ingame FMV hides cursor even when gameplay pointer capture is released");
+    Key(VK_ESCAPE,false);
+    condemned2::SetGameplayInput(false);
+    condemned2::test_video_active=false;condemned2::RefreshVideoCursor();
+    Check(SDL_CursorVisible()&&!(ImGui::GetIO().ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),"video end restores mouse menu cursor without movement");
+    controller();condemned2::test_video_active=true;condemned2::RefreshVideoCursor();
+    condemned2::test_video_active=false;condemned2::RefreshVideoCursor();
+    Check(!SDL_CursorVisible()&&condemned2::ActivePromptDevice()==condemned2::PromptDevice::Controller,"video end preserves controller-owned hidden cursor");
+    message(WM_MOUSEMOVE,0,app::Point(25,20));Check(SDL_CursorVisible(),"mouse takeover after video returns normal menu behavior");
+    std::thread video_thread([]{condemned2::test_video_active=true;condemned2::RefreshVideoCursor();});video_thread.join();
+    Check(SDL_CursorVisible()&&condemned2::capture_posted,"video worker queues cursor visibility without calling SDL window operations");
+    while(SDL_PollEvent(&event))if(event.type==app::request_event)
+        message(uint32_t(event.user.code),reinterpret_cast<uintptr_t>(event.user.data1),reinterpret_cast<intptr_t>(event.user.data2));
+    Check(!SDL_CursorVisible()&&!condemned2::capture_posted,"window thread applies queued FMV visibility");
+    std::thread video_end_thread([]{condemned2::test_video_active=false;condemned2::RefreshVideoCursor();});video_end_thread.join();
+    Check(!SDL_CursorVisible()&&condemned2::capture_posted,"video completion on worker waits for window thread");
+    while(SDL_PollEvent(&event))if(event.type==app::request_event)
+        message(uint32_t(event.user.code),reinterpret_cast<uintptr_t>(event.user.data1),reinterpret_cast<intptr_t>(event.user.data2));
+    Check(SDL_CursorVisible()&&!condemned2::capture_posted,"window thread restores cursor after queued video completion");
     condemned2::KeyboardMessage(app::window,WM_DESTROY,0,0,nullptr);ImGui::DestroyContext();SDL_DestroyWindow(app::window);SDL_Quit();
     std::printf("PASS: %d native SDL input checks; hidden dummy window, no game/desktop control\n",checks);
 }

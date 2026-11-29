@@ -2,7 +2,9 @@
 
 Open **Condemned 2 Bloodier Edition.exe**.
 
-This is **version 0.2**, an early build. Bugs and unfinished behavior are expected.
+This is **version 0.2.1**, an early build. Bugs and unfinished behavior are expected.
+
+In-game **Graphics > Quality** includes optional XeGTAO ambient occlusion (Off, Low, Medium or High). **Graphics > Display** includes an experimental HDR toggle, peak brightness and paper white. Both effects default to **Off**. Enable Windows HDR first for HDR output; use the 15-second Keep/Revert preview when applying display changes. Fullscreen videos hide the cursor and restore the normal cursor behavior afterward.
 
 After preparation, **Condemned2.exe** starts the game directly. Keep it beside the launcher and the **game** folder.
 
@@ -25,9 +27,13 @@ Shader preparation compiles the original guest shaders into DXIL using the same 
 
 Use **Reduce motion** to stop decorative animation. Windows animation preferences are also respected. All controls support keyboard focus and activation.
 
-**Check for updates** checks the project's published GitHub releases when you choose it. If a newer numbered version is available, **View release** opens its download page. It never downloads or installs updates automatically. An offline or failed update check does not block preparation or play.
+**Check for updates** checks the project's published GitHub releases when you choose it. If a newer numbered Windows package is available with a verified download checksum, **Install update** downloads and verifies it, then restarts the launcher to replace package files and prepare the updated game. **View release** still opens its release notes. Checking alone never installs anything; an offline check does not block preparation or play.
 
-Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Extract the Windows 0.2 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation. Leave **assets**, installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
+Quit the game before selecting **Install update**. Downloads can be cancelled before the launcher hands off installation. The updater keeps recovery copies until package replacement finishes, then removes them. If installation is interrupted, reopen the launcher to recover. Saves, settings, original source files, and prepared game data remain in place. Modified package files are reported instead of overwritten. Keep enough temporary space for the download, recovery copies, and game preparation.
+
+Launchers distributed with 0.1 and 0.2 only link to downloads. Manually upgrade to 0.2.1 once to receive **Install update** for later compatible releases. Manual installation remains available:
+
+Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Extract the Windows 0.2.1 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation. Leave **assets**, installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
 
 Preparation needs temporary space for new game data. Once the new installation is verified and activated, setup removes superseded installer-owned game-data folders. Your saves, settings, original ISO/title update, and unknown user files remain untouched; a second full installation is not required. If package replacement is interrupted, close the game and launcher and extract the complete package again. Preparation failures can be retried with **Try again** after correcting the error. Manual package replacement is not automatically rolled back. Check your checkpoint before removing your save/settings backup.
 

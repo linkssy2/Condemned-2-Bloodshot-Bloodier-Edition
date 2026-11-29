@@ -24,7 +24,8 @@ constexpr uint32_t ladder=0x71000,special=0x72000,ladder_fx=0x73000,antenna_fx=0
 constexpr uint32_t pages[]={stack,scene_stack,0x12000,player,camera,body,weapon,body_model,weapon_model,second_model,npc,scratch,ladder,special,ladder_fx,antenna_fx,0x82936000};
 condemned2::ViewPreferences preferences;
 unsigned passed=0,frame_calls=0,body_calls=0,weapon_calls=0,begin_calls=0,motion_calls=0,tan_calls=0,render_calls=0,object_calls=0,previous_calls=0;
-std::function<void(PPCContext&)> frame_script,render_script;
+std::function<void(PPCContext&)> frame_script,render_script,opaque_script;
+int ao_quality=0;
 bool committed=true,invalid_matrix=false;
 float native_h=1.5f,native_v=.9f,current_scale=1,previous_scale=1;
 float presentation_aspect=16.f/9.f,current_vertical_scale=1,previous_vertical_scale=1;
@@ -34,7 +35,7 @@ bool Near(float a,float b){return std::abs(a-b)<0.0001f*std::max(1.f,std::abs(b)
 void WriteFloat(uint32_t at,float value){kernel::W32(at,std::bit_cast<uint32_t>(value));}
 void Reset(){
     for(auto page:pages)std::memset(kernel::g_base+page,0,4096);
-    preferences={};committed=true;invalid_matrix=false;
+    preferences={};committed=true;invalid_matrix=false;ao_quality=0;
     frame_calls=body_calls=weapon_calls=begin_calls=motion_calls=tan_calls=render_calls=object_calls=previous_calls=0;
     current_scale=previous_scale=current_vertical_scale=previous_vertical_scale=1;
     presentation_aspect=16.f/9.f;native_h=1.5f;native_v=.9f;
@@ -43,11 +44,13 @@ void Reset(){
     kernel::W32(weapon+20,player);kernel::W32(weapon+56,weapon_model);kernel::W32(weapon+296,second_model);
     kernel::W32(player+220,ladder);kernel::W32(ladder,0x8201A760);kernel::W32(ladder+4,player);kernel::W32(ladder_fx,0x8202468C);
     kernel::W32(player+232,special);kernel::W32(special,0x8201A998);kernel::W32(special+4,player);kernel::W32(antenna_fx,0x82022B74);
-    frame_script={};render_script={};
+    WriteFloat(scene+352,.9f);WriteFloat(scene+356,.5f);WriteFloat(scene+368,2.2f);
+    kernel::W32(scene+400,1280);kernel::W32(scene+404,720);
+    frame_script={};render_script={};opaque_script={};
 }
 }
 namespace mem { bool IsCommitted(uint32_t at){return committed && std::find(std::begin(pages),std::end(pages),at&~4095u)!=std::end(pages);} }
-namespace condemned2 { ViewPreferences GetViewPreferences(){return preferences;} }
+namespace condemned2 { ViewPreferences GetViewPreferences(){return preferences;} int AmbientOcclusionQuality(){return ao_quality;} }
 namespace app { float PresentationAspect(){return presentation_aspect;} }
 #include "../src/game/view_camera_hooks.cpp"
 
@@ -75,6 +78,7 @@ PPC_EXTERN_FUNC(__imp__sub_821234F8){
     ++render_calls;ctx.r[1]=scene_stack;ObserveViewScene(ctx,base);
     if(render_script)render_script(ctx);ctx.r[3]=1;
 }
+PPC_EXTERN_FUNC(__imp__sub_82145600){if(opaque_script)opaque_script(ctx);ctx.r[3]=0x4321;}
 PPC_EXTERN_FUNC(__imp__sub_8213F480){
     ++object_calls;ctx.r[1]=stack;
     for(unsigned i=0;i<16;++i)WriteFloat(stack+96+4*i,(i+1.f)/(i<4?current_scale:i<8?current_vertical_scale:1));
@@ -269,5 +273,55 @@ int main(){
     Reset();preferences.weapon_fov_percent=50;kernel::W32(body+4,player+4);kernel::W32(weapon+20,player+4);
     frame_script=[&](PPCContext& c){Viewport(c);Models(c);Check(view.model_count==0,"foreign body and weapon owners excluded");Projection(c,false);Render(c);};
     render_script=[&](PPCContext& c){Draw(c,body_model);MatrixExpected(1);};Frame();
+    // AO consumes an immutable, native main-camera snapshot only in the
+    // matching opaque pass. Menu/weapon/reflection projections stay untagged.
+    uint64_t last_scene_id=0;
+    for(unsigned reject=0;reject<15;++reject){
+        Reset();ao_quality=reject==1?0:2;
+        if(reject==2)kernel::W8(scene+320,1);
+        if(reject==3)WriteFloat(scene+352,0);
+        if(reject==4)WriteFloat(scene+356,std::numeric_limits<float>::infinity());
+        if(reject==5)WriteFloat(scene+360,std::numeric_limits<float>::quiet_NaN());
+        if(reject==6)WriteFloat(scene+368,-1);
+        if(reject==7)kernel::W32(scene+400,0);
+        if(reject==8)kernel::W32(scene+404,16385);
+        if(reject==14)kernel::W32(camera+604,1);
+        frame_script=[&](PPCContext& c){Viewport(c);Render(c,reject==9);};
+        render_script=[&](PPCContext& c){
+            auto snapshot=gpu::current_scene_projection;
+            Check(!snapshot.opaque_pass,"scene snapshot alone does not authorize AO");
+            if(reject==10)WriteFloat(scene+368,.01f);
+            if(reject==11)WriteFloat(scene+352,1.2f);
+            c.lr=reject==12?0:0x82141CEC;c.r[4]=reject==13?scene+4:scene;
+            sub_82145600(c,kernel::g_base);
+            Check(c.r[3]==0x4321,"native opaque-pass return preserved");
+            Check(gpu::current_scene_projection.id==snapshot.id&&!gpu::current_scene_projection.opaque_pass,
+                  "leaving opaque pass restores metadata and excludes later light/HUD passes");
+        };
+        opaque_script=[&](PPCContext&){
+            const auto p=gpu::current_scene_projection;
+            Check(p.opaque_pass==(reject==0),"only validated native main opaque pass qualifies");
+            if(reject==0){
+                Check(p.valid&&p.id>last_scene_id&&p.tan_x==.9f&&p.tan_y==.5f&&p.near_z==2.2f&&p.viewport.x2==1280&&p.viewport.y2==720,
+                      "exact completed native projection and full viewport copied");
+                last_scene_id=p.id;
+            }
+        };Frame();
+        Check(!gpu::current_scene_projection.valid&&!gpu::current_scene_projection.opaque_pass,
+              "main frame exit leaves no stale scene metadata");
+    }
+    Reset();ao_quality=2;
+    frame_script=[&](PPCContext& c){Viewport(c);Render(c);};
+    render_script=[&](PPCContext& c){
+        const auto outer=gpu::current_scene_projection;
+        c.lr=0x82141CEC;c.r[4]=scene;
+        opaque_script=[&](PPCContext&){throw std::runtime_error("opaque exception fixture");};
+        try{sub_82145600(c,kernel::g_base);}catch(const std::runtime_error&){}
+        Check(SameProjection(gpu::current_scene_projection,outer)&&!gpu::current_scene_projection.opaque_pass,
+              "opaque exception restores main scope without authorizing later passes");
+        throw std::runtime_error("scene exception fixture");
+    };
+    try{Frame();}catch(const std::runtime_error&){}
+    Check(!gpu::current_scene_projection.valid,"exceptional main scene/frame exit clears metadata");
     VirtualFree(kernel::g_base,0,MEM_RELEASE);std::printf("PASS: %u production camera FOV checks\n",passed);
 }

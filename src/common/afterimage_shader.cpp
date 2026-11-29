@@ -1,4 +1,6 @@
 #include "afterimage_shader.h"
+#include "ambient_occlusion.h"
+#include "hdr_scene.h"
 #include "gps_prompt_shader.h"
 #include "gpu/ext.h"
 #include "core/log.h"
@@ -33,6 +35,8 @@ xenos::TextureFetch Fetch(const gpu::State& state, uint32_t index) {
     return xenos::DecodeTextureFetch(words);
 }
 class Afterimage final : public gpu::Extension, public gpu::ShaderHooks {
+    condemned2::AmbientOcclusion ao_;
+    condemned2::HdrScene hdr_;
     using Clock = std::chrono::steady_clock;
     bool supported_ = false, motion_ = false, drawing_ = false, seeded_ = false;
     bool copy_back_ = false, failed_history_ = false, trace_ = false;
@@ -50,6 +54,7 @@ class Afterimage final : public gpu::Extension, public gpu::ShaderHooks {
         supported_ = false;
     }
 public:
+    explicit Afterimage(int (*quality_reader)()) : ao_(quality_reader) {}
     const gpu::ShaderHooks* Shaders() const override { return this; }
     bool ChangesTextures() const override { return gps_draw_; }
     std::string Declarations(gpu::ShaderStage stage, const gpu::ShaderOptions& options) const override {
@@ -70,6 +75,8 @@ public:
             flags |= decoded & condemned2::kGpsPromptTexture;
     }
     void Reset(gpu::Context& context) override {
+        ao_.Reset(context);
+        hdr_.Reset(context);
         gps_draw_ = false;
         motion_ = drawing_ = seeded_ = copy_back_ = failed_history_ = false;
         surface_ = {}; width_ = height_ = history_ = current_ = 0;
@@ -83,6 +90,7 @@ public:
              supported_ ? "available" : "unsupported (native fallback)");
     }
     void BeginDraw(const gpu::State& s, const uint32_t* code, size_t dwords, const gpu::ShaderInfo* info) override {
+        hdr_.Begin(s, code, dwords, info);
         drawing_ = true; motion_ = seeded_ = false;
         gps_draw_ = s.fetch && info && info->textures.size() == 1 && info->exports == 1 &&
             !info->writes_depth && condemned2::GpsPromptProgram(code, dwords) &&
@@ -120,15 +128,18 @@ public:
     void EndDraw() override { drawing_ = gps_draw_ = false; if (!seeded_) motion_ = false; }
     bool TargetKey(const gpu::Surface& sf, bool depth, uint64_t& key) override {
         if (Selected(sf, depth)) key = kHistoryTarget;
+        else if (hdr_.Selected(sf, depth)) key = condemned2::HdrScene::kTarget;
         return true;
     }
     void MakeTarget(const gpu::Surface& sf, bool depth, uint32_t, uint32_t, float&, DXGI_FORMAT& fmt) override {
         if (Selected(sf, depth)) fmt = kHistoryFormat;
+        else if (hdr_.Selected(sf, depth)) fmt = DXGI_FORMAT_R16G16B16A16_FLOAT;
     }
     void TargetSamples(const gpu::Surface& sf, bool depth, uint32_t& samples) override {
         if (Selected(sf, depth)) samples = 1; // Exact full-screen pass, no depth or second colour target.
     }
     bool TargetFailed(const gpu::Surface&, bool, uint64_t key) override {
+        if (hdr_.Failed(key)) return true;
         if (key != kHistoryTarget) return false;
         Failure("target allocation"); motion_ = copy_back_ = seeded_ = false;
         return true;
@@ -136,27 +147,30 @@ public:
     bool Bound(gpu::Context& context, const gpu::State&, gpu::Target* rt, gpu::Target*) override {
         if (motion_) {
             if (!rt || rt->key != kHistoryTarget || rt->fmt != kHistoryFormat || rt->samples != 1 ||
-                (!copy_back_ && !context.SeedTarget(*rt, 0))) {
+                (!copy_back_ && !context.SeedTarget(*rt, hdr_.SourceKey()))) {
                 Failure("target seed"); motion_ = seeded_ = false;
                 return true;
             }
             seeded_ = copy_back_ = true;
+            if (hdr_.Active()) context.Capture(*rt, "hdr_scene_before_motion", 1);
             return true; // Seed replaced root views; backend rebinds them and the target.
         }
-        if (copy_back_ && rt && rt->key == 0 && SameSurface(rt->surface, surface_) && rt->width == width_) {
+        if (copy_back_ && rt && rt->key == hdr_.SourceKey() && SameSurface(rt->surface, surface_) && rt->width == width_) {
             if (!context.SeedTarget(*rt, kHistoryTarget)) Failure("normal target copy-back");
             copy_back_ = false;
             return true;
         }
-        return false;
+        return hdr_.Bound(context, rt);
     }
     void Constants(float (*)[4], float* ext, const gpu::Target* rt, uint32_t) override {
         if (gps_draw_) { condemned2::FillGpsPromptConstants(ext); return; }
         ext[0] = seeded_ && rt && rt->key == kHistoryTarget ? 1.f : 0.f;
         ext[1] = exponent_;
+        ext[2] = hdr_.Active() && rt && (rt->key == kHistoryTarget || rt->key == condemned2::HdrScene::kTarget) ? 1.f : 0.f;
     }
     void ResolveDestination(const gpu::Target& source, const gpu::ResolveArgs& args,
                             uint64_t& key, DXGI_FORMAT& format) override {
+        hdr_.Resolve(source, args, key, format);
         if (source.key != kHistoryTarget) return;
         key = 0;
         if (!failed_history_ && args.source == 0 && args.dst_base == history_ && args.dst_faces == 1 &&
@@ -164,7 +178,14 @@ public:
             args.dst_pitch == width_ && args.dst_height == height_ && args.exp_bias == 0)
             format = kHistoryFormat;
     }
-    void ResolveFailed(const gpu::Target&, gpu::ResolveArgs& fallback) override {
+    bool ResolveByteAlpha(const gpu::Target& source, const gpu::ResolveArgs&) const override {
+        return hdr_.Active() && source.key == condemned2::HdrScene::kTarget;
+    }
+    void ResolveFailed(const gpu::Target& source, gpu::ResolveArgs& fallback) override {
+        if (hdr_.Active() && (source.key == condemned2::HdrScene::kTarget || source.key == kHistoryTarget)) {
+            hdr_.Failed(condemned2::HdrScene::kTarget);
+            if (source.key != kHistoryTarget) return;
+        }
         Failure("history resolve"); failed_history_ = true;
         // Keep already-drawn precision SOURCE for both halves and current resolve.
         // Reallocation on the second half must not discard the previously copied first half.
@@ -174,14 +195,22 @@ public:
             fallback.dst_x = fallback.dst_y = 0;
         }
     }
-    void Presenting(gpu::Context&) override {
+    void Resolving(gpu::Context& context, const gpu::State& state, gpu::Target& target, const gpu::ResolveArgs& args) override {
+        ao_.Resolve(context, state, target, args);
+        hdr_.Capture(context, target, args);
+    }
+    void Presenting(gpu::Context& context) override {
+        ao_.Present(context);
+        hdr_.Present(context);
         const auto now = Clock::now();
         elapsed_ = previous_ == Clock::time_point{} ? 1.f / 60 : std::chrono::duration<float>(now - previous_).count();
         previous_ = now;
         exponent_ = std::isfinite(elapsed_) && elapsed_ > 0 ? std::min(1.f, elapsed_ * 60.f) : 1.f;
     }
     std::string PixelOutput(const uint32_t* code, size_t dwords) const override {
-        if (!MotionProgram(code, dwords)) return {};
+        // GPS owns all four extension constants for packed key bindings.
+        if (condemned2::GpsPromptProgram(code, dwords)) return {};
+        if (!MotionProgram(code, dwords)) return condemned2::HdrPixelOutput(code, dwords);
         static std::atomic<bool> reported{false};
         if (!reported.exchange(true)) LOGR("afterimage: matched native motion blend; floating history and continuous timing");
         return R"(
@@ -194,14 +223,17 @@ public:
             oC[0].rgb += (c2_weight - c[219].x) * r[1].xyz;
         }
         // The former UNORM target clamped RGB and stored byte-valued HDR alpha.
-        oC[0].rgb = saturate(oC[0].rgb);
+        oC[0].rgb = g_ext.z == 1.0 ? max(oC[0].rgb, 0.0) : saturate(oC[0].rgb);
         oC[0].a = round(saturate(oC[0].a) * 255.0) / 255.0;
     }
 )";
     }
+    bool TransformPixelSource(const uint32_t* code, size_t dwords, std::string& source) const override {
+        return condemned2::TransformHdrPixelSource(code, dwords, source);
+    }
 };
 }
-void condemned2::InstallAfterimageShader(GpsPromptSnapshot (*snapshot_reader)()) {
+void condemned2::InstallAfterimageShader(GpsPromptSnapshot (*snapshot_reader)(), int (*ao_quality_reader)()) {
     SetGpsPromptSnapshotReader(snapshot_reader);
-    gpu::SetExtension(std::make_unique<Afterimage>());
+    gpu::SetExtension(std::make_unique<Afterimage>(ao_quality_reader));
 }

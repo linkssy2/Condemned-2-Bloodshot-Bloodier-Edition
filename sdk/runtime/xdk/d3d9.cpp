@@ -394,6 +394,7 @@ void ReadRegisters(uint32_t dev, gpu::State& s, uint32_t* raw = nullptr) {
     s.tiled_width = g_tiling.on ? uint32_t(g_tiling.extent.x2) : 0;
     s.tiled_height = g_tiling.on ? uint32_t(g_tiling.extent.y2) : 0;
     s.predicated = g_tiling.on ? SelectedTiles() : gpu::Rect{};
+    s.scene_projection = gpu::current_scene_projection;
     if constexpr (kDevClipPlanes != xdk::kUnknown) {
         for (uint32_t i = 0; i < 6; i++) {
             for (uint32_t k = 0; k < 4; k++) s.clip_planes[i][k] = GF(dev + kDevClipPlanes + (i * 4 + k) * 4);
@@ -688,6 +689,9 @@ void RunRecorded(gpu::Backend* backend, Recorded& r) {
     r.state.tiled_width = g_tiling.on ? uint32_t(g_tiling.extent.x2) : 0;
     r.state.tiled_height = g_tiling.on ? uint32_t(g_tiling.extent.y2) : 0;
     r.state.predicated = g_tiling.on ? SelectedTiles() : gpu::Rect{};
+    // A native command buffer may have been recorded outside this camera's
+    // scope. Like tiling, title projection metadata belongs to its playback.
+    r.state.scene_projection = gpu::current_scene_projection;
     if (r.op == RecordedOp::Draw) {
         r.draw.streams = r.streams.empty() ? nullptr : r.streams.data();
         backend->Draw(r.state, r.draw);

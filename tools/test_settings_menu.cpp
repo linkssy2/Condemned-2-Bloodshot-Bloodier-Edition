@@ -19,6 +19,7 @@
 #include "audio/xaudio2.h"
 #include "../src/common/graphics_settings.h"
 #include "../src/common/view_settings.h"
+#include "gpu/hdr.h"
 
 namespace {
 unsigned checks, save_calls, displays, timers, kills, close_posts, direct_closes;
@@ -36,6 +37,9 @@ uint64_t test_history_revision=1;
 std::vector<bool> settings_capture_changes;
 bool saved_motion_blur = true;
 bool saved_film_grain = true;
+int saved_ambient_occlusion = 0;
+bool saved_hdr = false;
+uint32_t saved_hdr_peak = 1000, saved_hdr_white = 200;
 bool saved_auto_aim = true;
 uint32_t saved_language = 0;
 condemned2::ViewPreferences saved_view;
@@ -76,9 +80,13 @@ void ApplyDisplay() { ++displays; }
 bool Save(std::string* error) {
     ++save_calls;
     if (!save_ok && error) *error = "injected write failure";
-    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; saved_language=Get().language; }
+    if (save_ok) { saved_hdr = Get().hdr; saved_hdr_peak = Get().hdr_peak_nits; saved_hdr_white = Get().hdr_paper_white_nits; }
+    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_ambient_occlusion = condemned2::AmbientOcclusionQuality(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; saved_language=Get().language; }
     return save_ok;
 }
+}
+namespace gpu {
+auto& test_hdr_state = g_hdr_state;
 }
 namespace logx {
 void Write(Level, const char* format, ...) {
@@ -92,17 +100,11 @@ void SetOutputMode(uint32_t mode) { test_output = mode; }
 OutputStatus GetOutputStatus() { return {.requested_mode = test_output, .ready = true}; }
 }
 namespace condemned2 {
-bool gMotionBlur = true;
-bool gFilmGrain = true;
-bool gShowFps = false;
 PromptDevice test_prompt_device = PromptDevice::KeyboardMouse;
+void RefreshVideoCursor() {}
 PromptDevice ActivePromptDevice() { return test_prompt_device; }
 PcSaveInfo GetPcSaveInfo() { return {}; }
 SaveHistoryState GetSaveHistory() { return {test_history_revision,{},{}}; }
-bool MotionBlurEnabled() { return gMotionBlur; }
-void SetMotionBlurEnabled(bool value) { gMotionBlur = value; }
-bool FilmGrainEnabled() { return gFilmGrain; }
-void SetFilmGrainEnabled(bool value) { gFilmGrain = value; }
 InputPreferences DefaultInputPreferences() { return {}; }
 InputPreferences GetInputPreferences() { return live_controls; }
 bool InteractContextActive(bool) { return save_notice_context; }
@@ -146,6 +148,7 @@ bool KeyboardMessage(void*, uint32_t, uintptr_t, intptr_t, intptr_t*) { return f
 #define GetTickCount64 FakeClock
 #define PostMessageW FakePostMessage
 #define DestroyWindow FakeDestroyWindow
+#include "../src/common/graphics_settings.cpp"
 #include "../src/common/native_options.cpp"
 #include "../src/common/view_settings.cpp"
 #ifdef TEST_PROMPT_FRAME_BEFORE
@@ -178,7 +181,8 @@ LiveSnapshot CaptureLive() { return {condemned2::ReadGraphics(), condemned2::Get
 bool SameGraphics(const condemned2::Graphics& a, const condemned2::Graphics& b) {
     const auto fields = [](const condemned2::Graphics& g) {
         return std::tie(g.mode,g.width,g.height,g.scale,g.cap,g.aniso,g.msaa,g.vsync,
-                        g.motion_blur,g.film_grain,g.show_fps,g.aspect,g.audio_output,g.language,g.view);
+                        g.motion_blur,g.film_grain,g.show_fps,g.hdr,g.hdr_peak_nits,g.hdr_paper_white_nits,
+                        g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view);
     };
     return fields(a) == fields(b);
 }
@@ -207,6 +211,9 @@ void Reset() {
     app::Get().aspect_mode = app::AspectMode::Widescreen;
     gMotionBlur = saved_motion_blur = true;
     gFilmGrain = saved_film_grain = true;
+    SetAmbientOcclusionQuality(0); saved_ambient_occlusion = 0;
+    gpu::test_hdr_state = gpu::HdrState::Unsupported;
+    saved_hdr = false; saved_hdr_peak = 1000; saved_hdr_white = 200;
     saved_auto_aim=true;
     saved_language=0;app::test_system_language=app::kEnglish;
     gShowFps = false; performance_history = {}; audio::test_output = audio::kOutputAuto;
@@ -339,6 +346,82 @@ int main() {
     Close();Check(FilmGrainEnabled()&&saved_film_grain&&!save_calls,"display cancellation restores film grain");
     Reset();draft.film_grain=false;ResetGraphicsSection();
     Check(draft.film_grain&&FilmGrainEnabled()&&!save_calls,"Quality reset restores film grain default in draft");
+    Reset(); Check(ReadGraphics().ambient_occlusion==0,"ambient occlusion defaults Off");
+    SetAmbientOcclusionQuality(-1);Check(AmbientOcclusionQuality()==0,"negative AO quality clamps to Off");
+    SetAmbientOcclusionQuality(99);Check(AmbientOcclusionQuality()==3,"AO setter clamps excessive quality to High");
+    gAmbientOcclusion=UINT32_MAX;Check(AmbientOcclusionQuality()==3,"AO reader cannot expose an out-of-range renderer quality");
+    Reset();draft.ambient_occlusion=3;Close();
+    Check(AmbientOcclusionQuality()==0&&!save_calls,"Cancel discards staged ambient occlusion");
+    for(int quality=0;quality<=3;++quality){
+        Reset();draft.ambient_occlusion=quality;Apply();
+        Check(AmbientOcclusionQuality()==quality&&saved_ambient_occlusion==quality&&save_calls==1&&!preview,
+              "every AO quality applies and persists immediately without display preview");
+    }
+    Reset();SetAmbientOcclusionQuality(1);draft=ReadGraphics();draft.ambient_occlusion=3;save_ok=false;Apply();
+    Check(AmbientOcclusionQuality()==1&&status_error,"failed AO persistence restores the previous nonzero quality");
+    Reset();SelectDisplay();draft.ambient_occlusion=2;Apply();
+    Check(preview&&AmbientOcclusionQuality()==2&&saved_ambient_occlusion==0,"display preview stages AO without saving early");
+    Close();Check(AmbientOcclusionQuality()==0&&!save_calls,"display cancellation also restores AO");
+    Reset();SetAmbientOcclusionQuality(3);draft=ReadGraphics();ResetGraphicsSection();
+    Check(draft.ambient_occlusion==0&&AmbientOcclusionQuality()==3&&!save_calls,"Quality defaults stage AO Off without changing live state");
+    Apply();Check(AmbientOcclusionQuality()==0&&saved_ambient_occlusion==0,"applying Quality defaults persists AO Off");
+    Reset();
+    Check(!app::Get().hdr && draft.hdr_peak_nits==1000 && draft.hdr_paper_white_nits==200,
+          "HDR defaults Off with1000-nit peak and200-nit reference white");
+    for (const auto unsupported : {gpu::HdrState::Unsupported, gpu::HdrState::DisabledInSystem, gpu::HdrState::Failed}) {
+        Reset(); gpu::test_hdr_state=unsupported; draft.hdr=true; Apply();
+        Check(!app::Get().hdr&&!preview&&!save_calls&&!displays&&status_error,
+              "unavailable HDR cannot apply or silently persist On");
+    }
+    Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; Apply();
+    Check(preview&&app::Get().hdr&&!saved_hdr&&!save_calls&&displays==1&&timers==1,
+          "HDR-only changes start guarded display preview without saving");
+    Check(!KeepPreview()&&preview&&!save_calls,"Keep waits for actual HDR output to become active");
+    gpu::test_hdr_state=gpu::HdrState::Active;
+    Check(KeepPreview()&&!preview&&saved_hdr&&save_calls==1,"confirmed HDR output can be kept and saved");
+    for (const auto lost : {gpu::HdrState::Unsupported, gpu::HdrState::DisabledInSystem, gpu::HdrState::Failed}) {
+        Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; Apply();
+        gpu::test_hdr_state=lost; CheckDisplayPreview();
+        Check(!preview&&!app::Get().hdr&&!save_calls&&status_error&&displays==2,
+              "capability loss or HDR failure automatically reverts without saving");
+    }
+    Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; Apply();
+    clock_ms=preview_deadline; intptr_t hdr_result=0; SettingsMessage(nullptr,WM_TIMER,kPreviewTimer,0,&hdr_result);
+    CheckRestored("HDR timeout restores SDR even without a rendered frame");
+    Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; Apply(); Close();
+    CheckRestored("Back during HDR preview restores SDR");
+    Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; Apply();
+    gpu::test_hdr_state=gpu::HdrState::Active; save_ok=false; KeepPreview();
+    Check(!app::Get().hdr&&!preview&&!saved_hdr&&status_error&&displays==2,
+          "HDR save failure restores the previous SDR display request");
+    Reset(); app::Get().hdr=true; gpu::test_hdr_state=gpu::HdrState::Active; draft=ReadGraphics();
+    draft.hdr_peak_nits=1500; draft.hdr_paper_white_nits=250; Apply();
+    Check(preview&&app::Get().hdr_peak_nits==1500&&!save_calls,"HDR calibration uses guarded preview");
+    KeepPreview();
+    Check(saved_hdr&&saved_hdr_peak==1500&&saved_hdr_white==250,"kept HDR calibration persists both luminance values");
+    draft.hdr=false; Apply();
+    Check(preview&&!app::Get().hdr&&!KeepPreview()&&preview,"SDR preview waits until HDR output has stopped");
+    gpu::test_hdr_state=gpu::HdrState::Available; KeepPreview();
+    Check(!preview&&!saved_hdr,"confirmed SDR output can be kept");
+    Reset();app::Get().hdr=true;app::Get().hdr_peak_nits=1200;app::Get().hdr_paper_white_nits=180;
+    gpu::test_hdr_state=gpu::HdrState::Active;draft=ReadGraphics();initial_live=CaptureLive();
+    draft.hdr_peak_nits=1500;draft.hdr_paper_white_nits=250;Apply();save_ok=false;KeepPreview();
+    CheckRestored("failed calibration save restores the previous active HDR mode and both luminance values");
+    Reset(); gpu::test_hdr_state=gpu::HdrState::Available; draft.hdr=true; draft.hdr_peak_nits=200;draft.hdr_paper_white_nits=250;Apply();
+    Check(!preview&&!app::Get().hdr&&!save_calls&&status_error,"reference white cannot exceed peak luminance");
+    Reset(); app::Get().hdr=true;gpu::test_hdr_state=gpu::HdrState::Active;draft=ReadGraphics();
+    graphics_section=4;ResetGraphicsSection();
+    Check(!draft.hdr&&draft.hdr_peak_nits==1000&&draft.hdr_paper_white_nits==200&&app::Get().hdr,
+          "Display defaults stage HDR Off without changing live output before Apply");
+    Reset();gpu::test_hdr_state=gpu::HdrState::Available;native_bound=true;native_generation=GetNativeOptionsState().generation;
+    draft.hdr=true;draft.language=app::kSpanish;Apply();
+    Check(native_phase==NativePhase::Applying&&!app::Get().hdr,"native language Apply waits before committing host HDR");
+    const auto hdr_native=TakeNative();gpu::test_hdr_state=gpu::HdrState::DisabledInSystem;CompleteNative(hdr_native);
+    Check(!app::Get().hdr&&!preview&&!save_calls&&status_error&&native_phase==NativePhase::Restoring,
+          "capability lost during asynchronous native Apply rejects HDR and restores native settings");
+    CompleteNative(TakeNative());
+    Check(GetNativeOptionsState().values.text_language==app::kEnglish,"HDR rejection restores the previous native language");
+    Reset();
     Check(controls.auto_aim&&live_controls.auto_aim,"Auto aim defaults on without changing native behavior");
     controls.auto_aim=false;Close();Check(live_controls.auto_aim&&!save_calls,"Cancel discards staged Auto aim change");
     Reset();controls.auto_aim=false;Apply();
@@ -1122,9 +1205,10 @@ int main() {
     const ViewShape view_shapes[] = {{1024,768,.8f,0,96}, {1280,720,1,0,0},
                                      {1720,720,1,220,0}, {1920,1080,1.5f,0,0}};
     for(const bool in_main : {false,true}) for(const auto shape:view_shapes) {
-        for(const auto category : {3,0,1,4,6}) {
+        for(const auto category : {3,0,1,4,6,7}) {
             Reset();page=category;graphics_section=4;main_menu=in_main;
             if(category==6){page=0;graphics_section=0;}
+            if(category==7){page=0;graphics_section=4;draft.hdr=true;gpu::test_hdr_state=gpu::HdrState::Active;}
             if(category==4)native_options::PublishSaves(GetNativeOptionsState().generation,
                 {{0,"Rock Bottom","Checkpoint saved 11/25/2026 10:20",true}},"Rock Bottom|11/25/2026 10:20");
             opened_at=0;clock_ms=2000;io.DisplaySize={shape.width,shape.height};font=help_font;
@@ -1148,7 +1232,7 @@ int main() {
             }
             if(category!=1&&body&&body->ScrollMax.y>0)std::fprintf(stderr,"layout page=%d main=%d size=%.0fx%.0f content=%.1f inner=%.1f scroll=%.1f\n",category,in_main,shape.width,shape.height,body->ContentSize.y,body->InnerRect.GetHeight(),body->ScrollMax.y);
             Check(category==1||(body && body->ScrollMax.y==0 && body->ContentSize.y<=body->InnerRect.GetHeight()+.01f),
-                  "native-font options including Quality with film grain fit both main and pause layouts at every tested aspect");
+                  "native-font options including AO and HDR calibration fit main and pause layouts at every tested aspect");
             const float dx=in_main?44:0,dy=in_main?-10:0;
             Check(std::abs(body->Pos.x-(shape.x+(170+dx)*shape.scale))<1.1f &&
                   std::abs(body->Pos.y-(shape.y+(200+dy)*shape.scale))<1.1f,
@@ -1280,6 +1364,49 @@ int main() {
     pad_press(input::kB);
     Check(!opened&&browse_preview&&!save_calls&&SameLive(initial_live),"controller B discards staged display edits and returns to the native category");
     for(const bool in_main:{false,true}) {
+        pad_open(0,in_main);gpu::test_hdr_state=gpu::HdrState::Available;frame();frame();
+        pad_reach(ImHashStr("###value",0,ImHashStr("HDR",0,body_window()->ID)));
+        ImRect hdr_row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];hdr_row.Translate(GImGui->NavWindow->Pos);
+        pad_press(input::kDpadRight);
+        Check(draft.hdr&&!app::Get().hdr&&!save_calls,"controller reaches and stages HDR without changing output");
+        pad_reach(ImHashStr("###value",0,ImHashStr("Peak brightness (nits)",0,body_window()->ID)));
+        pad_press(input::kDpadLeft);Check(draft.hdr_peak_nits==800,"controller adjusts peak luminance");
+        pad_reach(ImHashStr("###value",0,ImHashStr("Paper white (nits)",0,body_window()->ID)));
+        pad_press(input::kDpadRight);Check(draft.hdr_paper_white_nits==250,"controller adjusts reference white");
+        click(hdr_row.Max.x-15,hdr_row.GetCenter().y);
+        Check(!draft.hdr&&!app::Get().hdr,"mouse arrow switches staged HDR Off");
+        gpu::test_hdr_state=gpu::HdrState::DisabledInSystem;frame();frame();
+        click(hdr_row.Max.x-15,hdr_row.GetCenter().y);
+        Check(!draft.hdr,"HDR mouse control stays disabled when system HDR is off");
+        gpu::test_hdr_state=gpu::HdrState::Available;frame();frame();
+        click(hdr_row.Max.x-15,hdr_row.GetCenter().y);
+        Check(draft.hdr&&!app::Get().hdr,"mouse arrow switches staged HDR On");
+        pad_press(input::kB);
+        Check(!opened&&browse_preview&&!app::Get().hdr&&!save_calls,"controller Back discards HDR and calibration edits");
+    }
+    for(const bool in_main:{false,true}) {
+        pad_open(0,in_main);
+        pad_press(input::kDpadUp);
+        pad_reach(body_window()->GetID("Quality"),input::kDpadRight,5);
+        pad_press(input::kA);
+        pad_reach(ImHashStr("###value",0,ImHashStr("Ambient occlusion",0,body_window()->ID)));
+        pad_press(input::kDpadRight);
+        Check(draft.ambient_occlusion==1&&AmbientOcclusionQuality()==0&&!save_calls,
+              "controller navigates to AO and stages Low from main and pause menus");
+        pad_press(input::kA);
+        Check(draft.ambient_occlusion==2,"controller A cycles AO to Medium");
+        io.AddKeyEvent(ImGuiKey_RightArrow,true);frame();io.AddKeyEvent(ImGuiKey_RightArrow,false);frame();
+        Check(draft.ambient_occlusion==3,"keyboard Right cycles focused AO to High");
+        ImRect ao_row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];ao_row.Translate(GImGui->NavWindow->Pos);
+        click(ao_row.Min.x+ao_row.GetWidth()*333.f/650.f,ao_row.GetCenter().y);
+        Check(draft.ambient_occlusion==2,"mouse left arrow decreases AO quality");
+        click(ao_row.Max.x-15,ao_row.GetCenter().y);
+        Check(draft.ambient_occlusion==3,"mouse right arrow increases AO quality");
+        pad_press(input::kB);
+        Check(!opened&&browse_preview&&AmbientOcclusionQuality()==0&&!save_calls,
+              "controller Back discards AO edits without changing the live renderer");
+    }
+    for(const bool in_main:{false,true}) {
         pad_open(0,in_main);controller_body=body_window();
         for(const auto section:std::vector<std::pair<const char*,int>>{{"Quality",0},{"Camera",1},{"HUD",2},{"Cinematics",3},{"Display",4}}) {
             pad_press(input::kDpadUp);
@@ -1408,6 +1535,8 @@ int main() {
               std::abs(body->Pos.y-(shape.y+200*shape.scale))<1.1f &&
               std::abs(body->Size.x-660*shape.scale)<1.1f && std::abs(body->Size.y-380*shape.scale)<1.1f,
               "actual option body follows the centered 16:9 picture");
+        Check(body->Pos.y+body->Size.y<=shape.y+580*shape.scale+.1f,
+              "Graphics content ends before the navigation hint at592 and status at622");
         io.AddMousePosEvent(shape.x+266*shape.scale,shape.y+674*shape.scale); frame();
         io.AddMouseButtonEvent(0,true); frame(); io.AddMouseButtonEvent(0,false); frame();
         Check(save_calls==1 && !MotionBlurEnabled() && opened,

@@ -14,6 +14,7 @@
 #include <iterator>
 #include "app/app.h"
 #include "../src/common/view_settings.cpp"
+#include "../src/common/graphics_settings.cpp"
 
 namespace {
 std::filesystem::path test_root;
@@ -43,7 +44,7 @@ void TitleSave(void* value) {
     table.insert_or_assign("input_bindings", toml::table{{"move_forward", toml::array{87, 0}}});
     condemned2::SaveViewSettings(value);
 }
-void TitleLoad(const void* value) { ++loads; condemned2::LoadViewSettings(value); }
+void TitleLoad(const void* value) { ++loads; condemned2::LoadViewSettings(value); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); }
 std::string Read(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -54,7 +55,7 @@ void Write(const std::filesystem::path& file, const std::string& contents) {
 }
 }
 namespace app {
-const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
+const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
 std::filesystem::path ExeDir() { return test_root; }
 void* Window() { return nullptr; }
 #ifndef _WIN32
@@ -197,6 +198,61 @@ int main() {
     app::Load();
     Check(app::Get().language == app::kEnglish && app::BootLanguage() == app::kSpanish,
           "reload retains next-boot choice without changing the active language");
+    Write(file,"legacy = true\n"); app::Get()={}; app::Load();
+    Check(!app::Get().hdr&&app::Get().hdr_peak_nits==1000&&app::Get().hdr_paper_white_nits==200,
+          "legacy settings default to SDR with safe HDR calibration");
+    for(const bool enabled:{false,true}){
+        app::Get().hdr=enabled;app::Get().hdr_peak_nits=1500;app::Get().hdr_paper_white_nits=250;
+        Check(app::Save(&error),"HDR preference and calibration save atomically");
+        parsed=toml::parse_file(file.string());
+        Check(parsed["hdr"].value<bool>()==enabled&&parsed["hdr_peak_nits"].value<int>()==1500&&
+              parsed["hdr_paper_white_nits"].value<int>()==250,"HDR fields serialize with correct types");
+        app::Get()={};app::Load();
+        Check(app::Get().hdr==enabled&&app::Get().hdr_peak_nits==1500&&app::Get().hdr_paper_white_nits==250,
+              "HDR preference and calibration round trip through production Load");
+    }
+    Write(file,"hdr_peak_nits = 99999\nhdr_paper_white_nits = 99999\n");app::Load();
+    Check(app::Get().hdr_peak_nits==4000&&app::Get().hdr_paper_white_nits==400,"HDR luminance clamps to supported maxima");
+    Write(file,"hdr_peak_nits = 0\nhdr_paper_white_nits = 0\n");app::Load();
+    Check(app::Get().hdr_peak_nits==200&&app::Get().hdr_paper_white_nits==80,"HDR luminance clamps to supported minima");
+    Write(file,"hdr_peak_nits = 200\nhdr_paper_white_nits = 400\n");app::Load();
+    Check(app::Get().hdr_paper_white_nits==200,"loaded paper white cannot exceed display peak");
+    for(const char* invalid:{"-1","4294967296","'bright'","true","[]"}){
+        Write(file,std::string("hdr_peak_nits = ")+invalid+"\nhdr_paper_white_nits = "+invalid+"\n");
+        app::Get().hdr_peak_nits=1500;app::Get().hdr_paper_white_nits=250;app::Load();
+        Check(app::Get().hdr_peak_nits==1500&&app::Get().hdr_paper_white_nits==250,
+              "malformed or unrepresentable HDR luminance preserves valid state");
+    }
+    for(const char* invalid:{"1","'true'","[]"}){
+        Write(file,std::string("hdr = ")+invalid+"\n");app::Get().hdr=false;app::Load();
+        Check(!app::Get().hdr,"non-boolean HDR values cannot enable output");
+    }
+    app::Get().hdr=true;Check(app::Save(&error),"valid HDR state saves after malformed fixture");
+    original=Read(file);fail_replace=true;app::Get().hdr=false;
+    Check(!app::Save(&error)&&Read(file)==original,"HDR save failure preserves existing persisted output mode and calibration");
+    fail_replace=false;
+    Write(file,"unknown_legacy_setting = 1\n");
+    condemned2::SetAmbientOcclusionQuality(0);app::Load();
+    Check(condemned2::AmbientOcclusionQuality()==0,"legacy settings without AO retain the default Off");
+    for(int quality=0;quality<=3;++quality){
+        condemned2::SetAmbientOcclusionQuality(quality);
+        Check(app::Save(&error),"each AO quality saves through the production writer");
+        Check(toml::parse_file(file.string())["ambient_occlusion"].value<int>()==quality,"AO serializes as its numeric quality");
+        condemned2::SetAmbientOcclusionQuality((quality+1)%4);app::Load();
+        Check(condemned2::AmbientOcclusionQuality()==quality,"AO quality round trips through production Load");
+    }
+    Write(file,"ambient_occlusion = 999\n");app::Load();
+    Check(condemned2::gAmbientOcclusion==3,"out-of-range stored AO quality clamps to High before persistence");
+    for(const char* invalid:{"-1","4294967296","'High'","true","[]"}){
+        Write(file,std::string("ambient_occlusion = ")+invalid+"\n");
+        condemned2::SetAmbientOcclusionQuality(1);app::Load();
+        Check(condemned2::AmbientOcclusionQuality()==1,"invalid AO types and unrepresentable integers preserve the valid setting");
+    }
+    condemned2::SetAmbientOcclusionQuality(2);Check(app::Save(&error),"valid AO setting replaces invalid stored input");
+    fail_replace=true;condemned2::SetAmbientOcclusionQuality(3);
+    Check(!app::Save(&error)&&toml::parse_file(file.string())["ambient_occlusion"].value<int>()==2,
+          "failed atomic save preserves previous persisted AO quality");
+    fail_replace=false;
     original = Read(file);
     std::filesystem::create_directory(temporary);
     Check(!app::Save(&error) && !error.empty(), "write failure observable");

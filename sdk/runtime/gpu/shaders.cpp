@@ -1092,7 +1092,10 @@ std::string Translator::Translate() {
 std::string TranslateShader(ShaderStage stage, const uint32_t* code, size_t dwords, const ShaderOptions& opt,
                             ShaderInfo& info) {
     info = {};
-    return Translator(stage, code, dwords, opt, info).Translate();
+    auto source = Translator(stage, code, dwords, opt, info).Translate();
+    if (stage == ShaderStage::Pixel && g_shader_hooks &&
+        !g_shader_hooks->TransformPixelSource(code, dwords, source)) return {};
+    return source;
 }
 
 }  // namespace gpu

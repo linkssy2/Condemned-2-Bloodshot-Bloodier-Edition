@@ -18,15 +18,15 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xex with its folders beside it.",
     .images = {{"default.xex", "Condemned2"}},  // each recompiled xex and its exe, for title launches
-    .options = {{"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}},
-    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); },
+    .options = {{"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}},
+    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); },
     .save = [](void* table) { condemned2::SaveInputSettings(table); condemned2::SaveViewSettings(table); },
     // This TU keeps its camera and GFx stage at 16:9 even in SD video mode.
     // Preserve its proportions on every display, including legacy aspect=4:3 settings.
     .init = [] {
         if (uint32_t(app::Get().aspect_mode) <= uint32_t(app::AspectMode::Standard))
             app::Get().aspect_mode = app::AspectMode::Widescreen;
-        condemned2::InstallAfterimageShader(condemned2::GetGpsPromptSnapshot);
+        condemned2::InstallAfterimageShader(condemned2::GetGpsPromptSnapshot, condemned2::AmbientOcclusionQuality);
         condemned2::InstallSaveStorageObservers();
     },
     .loaded = nullptr,                    // image in memory, before its entry point runs

@@ -49,6 +49,7 @@ git clone --depth 1 --branch release-3.4.16 https://github.com/libsdl-org/SDL.gi
 git clone --depth 1 --branch v1.91.0 https://github.com/ocornut/imgui.git out/build/release/_deps/imgui-src
 git clone --depth 1 --branch v3.4.0 https://github.com/marzer/tomlplusplus.git .deps/tomlplusplus
 git clone --depth 1 --branch v3.0.1 --recurse-submodules https://github.com/HansKristian-Work/vkd3d-proton.git .deps/native-linux/vkd3d-proton-3.0.1
+python3 tools/prepare_vkd3d_linux.py --source .deps/native-linux/vkd3d-proton-3.0.1
 python3 -m venv .deps/native-linux/build-venv
 .deps/native-linux/build-venv/bin/pip install meson==1.8.5
 printf '[binaries]\nwidl = '\''/usr/bin/x86_64-w64-mingw32-widl'\''\n' > .deps/native-linux/widl.ini

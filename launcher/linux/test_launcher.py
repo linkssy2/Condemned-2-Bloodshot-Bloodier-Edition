@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import subprocess
 import sys
 import tempfile
 import time
@@ -13,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import launcher
+import bootstrap
 
 PROJECT = Path(__file__).resolve().parents[2]
 EVIDENCE = Path(os.environ.get("C2_LAUNCHER_TEST_EVIDENCE", PROJECT / "evidence/linux-native-114"))
@@ -143,8 +145,44 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(good, ["next"])
         self.assertEqual(len(bad), 1)
 
+    def test_install_worker_uses_owned_helper_and_preserves_handoff(self):
+        helper = self.root / "payload/release_install.py"
+        helper.write_text('import json,sys\nassert sys.argv[sys.argv.index("--version")+1]=="0.3"\n'
+                          'assert "--launcher-pid" in sys.argv and "--iso" not in sys.argv and "--tu" not in sys.argv\n'
+                          'assert "--diagnostics" not in sys.argv\nprint(json.dumps(dict(event="result",ok=True,handoff=True)))')
+        worker = launcher.Worker(self.root, "install_update", "private.iso", "private.tu", diagnostics=True, version="0.3")
+        worker.thread.start()
+        final, _ = self.finish(worker)
+        self.assertEqual(final["exit_code"], 0)
+        self.assertIsNone(final["error"])
+        self.assertTrue(worker.handoff_ready)
+        self.assertFalse(worker.cancel())
+        self.assertFalse(worker.cancel_file.exists())
+        for version in (None, "0.3 --root /", "../0.3", "0.03", "v0.3"):
+            with self.assertRaises(ValueError):
+                launcher.Worker(self.root, "install_update", version=version)
+
+    def test_install_worker_cancel_before_handoff(self):
+        (self.root / "payload/release_install.py").write_text(
+            'import json,pathlib,sys,time\np=pathlib.Path(sys.argv[sys.argv.index("--cancel-file")+1])\n'
+            'while not p.exists(): time.sleep(.005)\nprint(json.dumps(dict(event="result",ok=False,cancelled=True)))')
+        worker = launcher.Worker(self.root, "install_update", version="0.3")
+        worker.thread.start()
+        self.assertTrue(worker.cancel())
+        final, _ = self.finish(worker)
+        self.assertTrue(final["result"]["cancelled"])
+        self.assertFalse(worker.handoff_ready)
+
 
 class UpdateTests(unittest.TestCase):
+    def test_install_requires_matching_newer_version_and_explicit_asset_availability(self):
+        result = dict(ok=True, available=True, installable=True, latest="0.3",
+                      url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3")
+        self.assertEqual(launcher.installable_version(result), "0.3")
+        for field, value in (("installable", False), ("installable", "true"), ("latest", "0.2"),
+                             ("latest", "0.4"), ("latest", "0.03"), ("latest", None), ("available", False)):
+            self.assertIsNone(launcher.installable_version(dict(result, **{field: value})))
+
     def test_checker_bounds_timeout_and_release_link(self):
         with tempfile.TemporaryDirectory(prefix="release-check-") as temporary:
             root = Path(temporary)
@@ -164,6 +202,70 @@ class UpdateTests(unittest.TestCase):
             checker.unlink()
             self.assertFalse(launcher.check_release(root)["ok"])
             self.assertEqual(list(root.iterdir()), [root/"payload"])
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="update recovery ", dir=EVIDENCE)
+        self.root = Path(self.temporary.name)
+        self.stage = self.root / "launcher/update"
+        self.runner = self.stage / "runner"
+        (self.runner / "python/bin").mkdir(parents=True)
+        (self.runner / "python/lib").mkdir()
+        (self.runner / "lib").mkdir()
+        (self.stage / "transaction.json").write_text('{}')
+        (self.runner / "release_install.py").write_text('# isolated recovery fixture')
+        self.python = self.runner / "python/bin/python3"
+        self.python.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/arguments"\n'
+                               'printf "%s\\n" "$PYTHONHOME" "$LD_LIBRARY_PATH" "${PYTHONPATH-unset}" > "$(dirname "$0")/environment"\n')
+        self.python.chmod(0o755)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_bootstrap_uses_isolated_runner_before_mutable_imports(self):
+        with patch.object(bootstrap.os, "execve") as execute, patch.dict(os.environ, {"PYTHONPATH":"old", "LD_PRELOAD":"old"}):
+            self.assertTrue(bootstrap.recover_pending(self.root))
+        command, args, env = execute.call_args.args
+        self.assertEqual(command, str(self.python))
+        self.assertEqual(args[-2:], ["recover", "--restart"])
+        self.assertEqual(env["PYTHONHOME"], str(self.runner / "python"))
+        self.assertEqual(env["LD_LIBRARY_PATH"], str(self.runner / "lib") + ":" + str(self.runner / "python/lib"))
+        self.assertNotIn("PYTHONPATH", env)
+        self.assertNotIn("LD_PRELOAD", env)
+
+    def test_shell_recovers_without_loading_mutable_python(self):
+        entry = self.root / "BloodierEdition.sh"
+        entry.write_bytes((PROJECT / "launcher/linux/BloodierEdition.sh").read_bytes())
+        mutable = self.root / "payload/python/bin/python3"
+        mutable.parent.mkdir(parents=True)
+        mutable.write_text('#!/bin/sh\nexit 91\n')
+        mutable.chmod(0o755)
+        env = dict(os.environ, PYTHONPATH="old")
+        result = subprocess.run(["/bin/sh", str(entry), "--complete-update"], env=env, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        arguments = (self.python.parent / "arguments").read_text().splitlines()
+        self.assertEqual(arguments[-2:], ["recover", "--restart"])
+        self.assertEqual(arguments[arguments.index("--root")+1], str(self.root))
+        self.assertEqual((self.python.parent / "environment").read_text().splitlines(),
+                         [str(self.runner / "python"), str(self.runner / "lib")+":"+str(self.runner / "python/lib"), "unset"])
+        self.python.rename(self.python.with_name("saved-python"))
+        missing = subprocess.run(["/bin/sh", str(entry)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("recovery files are missing", missing.stderr)
+        self.assertTrue((self.stage / "transaction.json").is_file())
+
+    def test_redirected_helper_refused_and_completed_journal_does_not_loop(self):
+        helper = self.runner / "release_install.py"
+        helper.rename(helper.with_suffix(".saved"))
+        helper.symlink_to(helper.with_suffix(".saved"))
+        with self.assertRaisesRegex(RuntimeError, "redirected"):
+            bootstrap.recover_pending(self.root)
+        helper.unlink()
+        (self.stage / "transaction.json").rename(self.stage / "completed.json")
+        with patch.object(bootstrap.os, "execve") as execute:
+            self.assertFalse(bootstrap.recover_pending(self.root))
+            execute.assert_not_called()
 
 
 class GtkTests(unittest.TestCase):
@@ -212,7 +314,7 @@ class GtkTests(unittest.TestCase):
         self.assertTrue(ui.ready)
         self.assertFalse(ui.error_box.get_visible())
 
-    def test_updates_are_manual_async_and_independent_of_preparation(self):
+    def test_updates_are_manual_async_and_preserve_preparation_state(self):
         ui = self.ui
         self.assertIsNone(ui.update_check)
         with tempfile.TemporaryDirectory(prefix="gtk-release-") as temporary:
@@ -222,6 +324,9 @@ class GtkTests(unittest.TestCase):
             url = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.2"
             checker.write_text("import time; time.sleep(.15)\nprint(" + repr(json.dumps(dict(ok=True, available=True, url=url))) + ")\n")
             ui.preview_state("preparing")
+            ui.check_updates()
+            self.assertIsNone(ui.update_check)
+            ui.preview_state("ready")
             state = ui.ready, ui.busy, ui.error, ui.worker
             ui.check_updates()
             running = ui.update_check
@@ -262,8 +367,9 @@ class GtkTests(unittest.TestCase):
             for state in ("ready", "error"):
                 ui.preview_state(state)
                 ui.finish_update_check(dict(ok=True, available=True,
-                    url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.2"))
-                for name in ("check_updates", "release"):
+                    installable=True, latest="0.3",
+                    url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+                for name in ("check_updates", "release", "install_update"):
                     button = ui.buttons[name]
                     self.assertIs(button.get_parent().get_parent(), ui.details)
                     button.grab_focus()
@@ -287,6 +393,97 @@ class GtkTests(unittest.TestCase):
                     self.assertEqual(ui.brushes["release"].get_opacity(), 0)
         self.assertIs(ui.update_status.get_parent(), ui.details)
         self.assertTrue(ui.update_status.get_line_wrap())
+
+    def begin_install(self):
+        ui = self.ui
+        ui.preview_state("ready")
+        ui.finish_update_check(dict(ok=True, available=True, installable=True, latest="0.3",
+            url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+        self.assertTrue(ui.buttons["install_update"].get_visible())
+        ui.preview = False
+        try:
+            with patch.object(launcher, "Worker") as factory:
+                worker = factory.return_value
+                worker.action, worker.cancel_time, worker.handoff_ready = "install_update", None, False
+                ui.run("install_update")
+                self.assertEqual(factory.call_args.kwargs, dict(diagnostics=False, version="0.3"))
+                worker.thread.start.assert_called_once()
+                ui.run("prepare")
+                ui.run("install_update")
+                ui.check_updates()
+                self.assertEqual(factory.call_count, 1)
+                self.assertIsNone(ui.update_check)
+                self.assertFalse(ui.buttons["check_updates"].get_sensitive())
+                self.assertFalse(ui.buttons["install_update"].get_sensitive())
+                return worker
+        finally:
+            ui.preview = True
+
+    def test_install_success_closes_only_after_verified_handoff(self):
+        ui = self.ui
+        worker = self.begin_install()
+        worker.handoff_ready = True
+        ui.refresh_controls()
+        self.assertFalse(ui.buttons["cancel"].get_sensitive())
+        self.assertTrue(ui.close())
+        ui.event(dict(event="finished", exit_code=0, result=dict(ok=True, handoff=True)))
+        self.assertTrue(ui.destroyed)
+        worker.cancel.assert_not_called()
+
+    def test_install_failure_cancel_and_missing_handoff_keep_existing_play_available(self):
+        ui = self.ui
+        for outcome in (dict(exit_code=1, result=dict(ok=False, message="Download failed")),
+                        dict(exit_code=2, requested_cancel=True, result=dict(ok=False, cancelled=True)),
+                        dict(exit_code=0, result=dict(ok=True, handoff=False)),
+                        dict(exit_code=0, error="Invalid protocol", result=dict(ok=True, handoff=True))):
+            self.begin_install()
+            ui.event(dict(event="finished", **outcome))
+            self.assertFalse(ui.destroyed)
+            self.assertTrue(ui.ready)
+            self.assertFalse(ui.busy)
+            self.assertEqual(ui.buttons["primary"].get_label(), "Play")
+            self.assertTrue(ui.buttons["install_update"].get_sensitive())
+        ui.finish_update_check(dict(ok=True, available=True, installable=False,
+            url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+        self.assertFalse(ui.buttons["install_update"].get_visible())
+        self.assertTrue(ui.buttons["release"].get_visible())
+
+    def test_complete_update_startup_selects_normal_preparation(self):
+        with patch.object(launcher, "Launcher") as factory, patch.object(launcher, "recover_pending"):
+            self.assertEqual(launcher.main(["--root", str(PROJECT), "--complete-update"]), 0)
+            self.assertTrue(factory.call_args.kwargs["complete_update"])
+            factory.return_value.Gtk.main.assert_called_once()
+        with patch.object(self.ui, "run") as run:
+            self.ui.startup(True)
+            run.assert_called_once_with("prepare")
+
+    def test_startup_surfaces_update_error_then_cleans_completed_stage(self):
+        ui = self.ui
+        with tempfile.TemporaryDirectory(prefix="completed-update-") as temporary:
+            ui.root = Path(temporary)
+            stage = ui.root / "launcher/update"
+            stage.mkdir(parents=True)
+            (stage / "completed.json").write_text('{}')
+            (stage / "last-error.json").write_text(json.dumps(dict(message="Copy interrupted; previous files restored.")))
+            with patch.object(ui, "run") as run:
+                ui.startup()
+                run.assert_called_once_with("update_cleanup")
+            self.assertIn("previous files restored", ui.update_status.get_text())
+            self.assertEqual(ui.after_update_cleanup, "status")
+            self.assertTrue((stage / "completed.json").exists())
+
+    def test_startup_delegates_interrupted_download_cleanup_to_owned_helper(self):
+        ui = self.ui
+        with tempfile.TemporaryDirectory(prefix="staged-download-") as temporary:
+            ui.root = Path(temporary)
+            stage = ui.root / "launcher/update"
+            stage.mkdir(parents=True)
+            (stage / "download.partial").write_bytes(b"incomplete isolated fixture")
+            with patch.object(ui, "run") as run:
+                ui.startup(True)
+                run.assert_called_once_with("update_cleanup")
+            self.assertEqual(ui.after_update_cleanup, "prepare")
+            self.assertTrue((stage / "download.partial").exists())
 
     def test_animated_update_marker_stays_inside_scroller(self):
         ui = self.ui

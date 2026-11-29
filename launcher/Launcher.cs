@@ -23,7 +23,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 
 namespace Condemned2
 {
@@ -39,19 +39,19 @@ namespace Condemned2
         string iso, update, cancelFile, logFile, operation, error;
         bool ready, busy, cancelRequested, closing, initialized;
         bool checkingUpdates;
-        string releaseUrl;
+        string releaseUrl, updateVersion;
         long logBytes;
         bool previewMotion;
         Button selectedButton;
         FrameworkElement snapshotSurface;
-        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "FolderButton", "LogButton" };
+        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
 
         public Window Window { get { return window; } }
         T Get<T>(string name) where T : FrameworkElement { return (T)window.FindName(name); }
         internal bool Ready { get { return ready; } }
         internal bool Busy { get { return busy; } }
 
-        public Launcher(string package, bool isPreview = false)
+        public Launcher(string package, bool isPreview = false, bool completeUpdate = false)
         {
             root = System.IO.Path.GetFullPath(package);
             preview = isPreview;
@@ -93,6 +93,7 @@ namespace Condemned2
             Get<Button>("FolderButton").Click += delegate { OpenLocation(root); };
             Get<Button>("LogButton").Click += delegate { OpenLocation(logFile != null && File.Exists(logFile) ? logFile : root); };
             Get<Button>("CheckUpdatesButton").Click += async delegate { await CheckUpdates(); };
+            Get<Button>("InstallUpdateButton").Click += async delegate { if (updateVersion != null) await Run("install-update"); };
             Get<Button>("ReleaseButton").Click += delegate {
                 if (releaseUrl == null) return;
                 try { Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true }); }
@@ -116,7 +117,7 @@ namespace Condemned2
                 if (!busy) return;
                 e.Cancel = true;
                 if (closing) return;
-                if (MessageBox.Show(window, "Cancel preparation and close when it has stopped safely?", Product,
+                if (MessageBox.Show(window, operation == "install-update" ? "Cancel the update and close when it has stopped safely?" : "Cancel preparation and close when it has stopped safely?", Product,
                         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) {
                     closing = true; Cancel();
                 }
@@ -137,7 +138,11 @@ namespace Condemned2
             Get<ScrollViewer>("DetailsScroll").ScrollChanged += delegate { SelectMenu(selectedButton ?? Get<Button>("PrimaryButton"), false); };
             window.Loaded += async delegate {
                 if (initialized || preview) return;
-                initialized = true; Animate(); await Run("status"); Get<Button>("PrimaryButton").Focus();
+                initialized = true; Animate();
+                string updateError = await CleanupUpdate();
+                await Run(completeUpdate ? "prepare" : "status");
+                if (updateError != null) Get<TextBlock>("UpdateStatus").Text = updateError;
+                Get<Button>("PrimaryButton").Focus();
             };
             RefreshControls();
         }
@@ -284,7 +289,18 @@ namespace Condemned2
             info.Arguments = "-I -S -B " + Quote(script);
             return info;
         }
-        internal static Dictionary<string, object> ReadUpdateResult(ProcessStartInfo start)
+        internal static ProcessStartInfo InstallWorker(string package, string version, string cancellation)
+        {
+            if (version == null || !System.Text.RegularExpressions.Regex.IsMatch(version, @"\A[0-9]{1,6}\.[0-9]{1,6}(\.[0-9]{1,6})?\z"))
+                throw new IOException("Check for updates again before installing.");
+            var info = Worker(package, "status", null, null, cancellation);
+            string script = System.IO.Path.Combine(package, "support", "payload", "release_install.py");
+            if (!File.Exists(script)) throw new IOException("The update installer is missing. Extract the complete package again.");
+            info.Arguments = "-I -S -B " + Quote(script) + " --root " + Quote(package) + " prepare --version " + Quote(version) +
+                " --launcher-pid " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + " --cancel-file " + Quote(cancellation);
+            return info;
+        }
+        internal static Dictionary<string, object> ReadUpdateResult(ProcessStartInfo start, int timeout = 15000)
         {
             using (var process = new Process { StartInfo = start }) {
                 process.Start();
@@ -294,15 +310,81 @@ namespace Condemned2
                     if (result != null) malformed = true; else result = line;
                 }, delegate { malformed = true; }); });
                 Task errors = Task.Run(delegate { Lines(process.StandardError, delegate(string line) {}, delegate {}); });
-                if (!process.WaitForExit(15000)) { process.Kill(); process.WaitForExit(); malformed = true; }
+                if (!process.WaitForExit(timeout)) { process.Kill(); process.WaitForExit(); malformed = true; }
                 Task.WaitAll(output, errors);
                 if (malformed || process.ExitCode != 0 || result == null) throw new IOException("The update check did not finish. Try again.");
                 return new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 8 }.Deserialize<Dictionary<string, object>>(result);
             }
         }
+        internal static string UpdatePath(string package, string relative)
+        {
+            string path = System.IO.Path.GetFullPath(package);
+            foreach (string part in ("/" + relative).Split('/')) {
+                if (part.Length != 0) path = System.IO.Path.Combine(path, part);
+                try {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("The update recovery folder is redirected. Restore the complete package before continuing.");
+                } catch (FileNotFoundException) { } catch (DirectoryNotFoundException) { }
+            }
+            return path;
+        }
+        static Dictionary<string, object> UpdateJson(string path, int limit)
+        {
+            if (new FileInfo(path).Length > limit) throw new IOException("The update recovery record is too large.");
+            return new JavaScriptSerializer { MaxJsonLength = limit, RecursionLimit = 16 }.Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+        }
+        internal static bool RecoverUpdate(string package)
+        {
+            string journal = UpdatePath(package, "launcher/update/transaction.json");
+            if (!File.Exists(journal)) return false;
+            string token = Field(UpdateJson(journal, 8 * 1024 * 1024), "token");
+            if (String.IsNullOrEmpty(token)) throw new IOException("The update recovery record is invalid.");
+            string python = UpdatePath(package, "launcher/update/runner/python/python.exe");
+            string script = UpdatePath(package, "launcher/update/runner/release_install.py");
+            if (!File.Exists(python) || !File.Exists(script)) throw new IOException("Update recovery files are missing. Restore the complete package before continuing.");
+            string readyFile = UpdatePath(package, "launcher/update/worker-ready.json");
+            var start = new ProcessStartInfo(python, "-I -S -B " + Quote(script) + " --root " + Quote(package) +
+                " recover --launcher-pid " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + " --restart") {
+                WorkingDirectory = package, UseShellExecute = false, CreateNoWindow = true
+            };
+            using (var process = Process.Start(start)) {
+                var watch = Stopwatch.StartNew();
+                while (watch.Elapsed.TotalSeconds < 15 && !process.HasExited) {
+                    if (File.Exists(readyFile)) {
+                        var row = UpdateJson(readyFile, 4096); object pid;
+                        if (row != null && row.TryGetValue("pid", out pid) && pid is int && (int)pid == process.Id && Field(row, "token") == token && !process.HasExited)
+                            return true;
+                    }
+                    Thread.Sleep(50);
+                }
+            }
+            throw new IOException("The update recovery helper could not start. Restart the launcher or restore the complete package.");
+        }
+        async Task<string> CleanupUpdate()
+        {
+            string message = null;
+            checkingUpdates = true; RefreshControls();
+            try {
+                string errorFile = UpdatePath(root, "launcher/update/last-error.json");
+                if (File.Exists(errorFile)) {
+                    message = Field(UpdateJson(errorFile, 65536), "message", "The previous update did not finish.");
+                    if (message.Length > 500) message = message.Substring(0, 500);
+                }
+                if (Directory.Exists(UpdatePath(root, "launcher/update"))) {
+                    var start = Worker(root, "status", null, null, null);
+                    start.Arguments = "-I -S -B " + Quote(UpdatePath(root, "support/payload/release_install.py")) + " --root " + Quote(root) + " cleanup";
+                    var result = await Task.Run(delegate { return ReadUpdateResult(start, 120000); });
+                    if (!Flag(result, "ok")) message = Field(result, "message", "Update cleanup will be retried next time.");
+                }
+            } catch (Exception ex) {
+                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)) throw;
+                message = "Update cleanup needs attention. " + ex.Message;
+            } finally { checkingUpdates = false; RefreshControls(); }
+            return message;
+        }
         internal void ApplyUpdateResult(IDictionary<string, object> row)
         {
-            releaseUrl = null;
+            releaseUrl = null; updateVersion = null;
             string message = Field(row, "message", "Could not check for updates. Try again.");
             if (message.Length > 200) message = "Could not check for updates. Try again.";
             if (Flag(row, "ok") && Flag(row, "available")) {
@@ -310,22 +392,28 @@ namespace Condemned2
                 string prefix = ReleasePage + "/tag/";
                 if (url.StartsWith(prefix, StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(url.Substring(prefix.Length), @"\Av?[0-9]{1,6}\.[0-9]{1,6}(\.[0-9]{1,6})?\z")) releaseUrl = url;
                 else message = "Could not verify the release link. Try again.";
+                string version = Field(row, "latest");
+                if (releaseUrl != null && Flag(row, "installable") &&
+                    (releaseUrl == prefix + version || releaseUrl == prefix + "v" + version)) updateVersion = version;
             }
             Get<TextBlock>("UpdateStatus").Text = message;
             Get<Button>("ReleaseButton").Visibility = releaseUrl == null ? Visibility.Collapsed : Visibility.Visible;
+            Get<Button>("InstallUpdateButton").Visibility = updateVersion == null ? Visibility.Collapsed : Visibility.Visible;
+            RefreshControls();
         }
         internal async Task CheckUpdates()
         {
-            if (checkingUpdates || preview) return;
-            checkingUpdates = true; releaseUrl = null;
-            Get<Button>("CheckUpdatesButton").IsEnabled = false;
+            if (checkingUpdates || busy || preview) return;
+            checkingUpdates = true; releaseUrl = null; updateVersion = null;
+            RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.2 — checking GitHub releases…";
+            Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.2.1 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;
                 Get<TextBlock>("UpdateStatus").Text = "Could not check for updates. Check your connection and try again.";
-            } finally { checkingUpdates = false; Get<Button>("CheckUpdatesButton").IsEnabled = true; }
+            } finally { checkingUpdates = false; RefreshControls(); }
         }
         void Cancel()
         {
@@ -355,11 +443,12 @@ namespace Condemned2
         }
         internal async Task Run(string action)
         {
-            if (busy || preview) return;
+            if (busy || checkingUpdates || preview) return;
+            bool previousReady = ready;
             busy = true; ready = false; cancelRequested = false; closing = false; operation = action; error = null;
             Get<Border>("ErrorPanel").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("Heading").Text = action == "launch" ? "Returning to the scene." : action == "status" ? "Checking your case file." : "Preparing your game.";
-            Get<TextBlock>("Description").Text = action == "prepare" ? "Your disc image and update stay in assets. Preparation can be cancelled safely." : "Checking the files in this portable folder.";
+            Get<TextBlock>("Heading").Text = action == "install-update" ? "Updating your game." : action == "launch" ? "Returning to the scene." : action == "status" ? "Checking your case file." : "Preparing your game.";
+            Get<TextBlock>("Description").Text = action == "install-update" ? "Downloading and verifying the update. The launcher will restart to finish installation." : action == "prepare" ? "Your disc image and update stay in assets. Preparation can be cancelled safely." : "Checking the files in this portable folder.";
             Get<TextBlock>("StageLabel").Text = "CHECKING FILES";
             Get<TextBlock>("ProgressMessage").Text = "Checking your files…";
             Get<TextBlock>("ProgressLabel").Text = ""; Get<ProgressBar>("Progress").IsIndeterminate = true;
@@ -368,7 +457,8 @@ namespace Condemned2
             try {
                 StartLog();
                 cancelFile = System.IO.Path.Combine(PrivateDirectory(), "cancel-" + Guid.NewGuid().ToString("N"));
-                using (var process = new Process { StartInfo = Worker(root, action, iso, update, cancelFile, Get<CheckBox>("DiagnosticRun").IsChecked == true) }) {
+                var start = action == "install-update" ? InstallWorker(root, updateVersion, cancelFile) : Worker(root, action, iso, update, cancelFile, Get<CheckBox>("DiagnosticRun").IsChecked == true);
+                using (var process = new Process { StartInfo = start }) {
                     Log("Action: " + action + " / " + DateTime.UtcNow.ToString("O"));
                     process.Start();
                     Action malformed = delegate { if (protocolError == null) protocolError = "The preparation service returned an unreadable response. View the log, then try again."; };
@@ -399,6 +489,7 @@ namespace Condemned2
                 Log(ex.ToString()); Fail("Could not finish this step. " + ex.Message);
             } finally {
                 busy = false; operation = null;
+                if (action == "install-update" && !closing) ready = previousReady;
                 if (cancelFile != null) try { File.Delete(cancelFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 cancelFile = null; RefreshControls();
                 if (closing) window.Close();
@@ -439,12 +530,17 @@ namespace Condemned2
             bool cancelled = result != null && Flag(result, "cancelled");
             if (cancelled) {
                 ready = false; error = null; Get<Border>("ErrorPanel").Visibility = Visibility.Collapsed;
-                Get<TextBlock>("Heading").Text = "Preparation cancelled.";
+                Get<TextBlock>("Heading").Text = action == "install-update" ? "Update cancelled." : "Preparation cancelled.";
                 Get<TextBlock>("Description").Text = Field(result, "message", "Choose Prepare to try again, or Refresh to check your current installation.");
                 return;
             }
             if (protocolError != null || result == null || exitCode != 0 || !Flag(result, "ok")) {
                 Fail(protocolError ?? Field(result, "message", error ?? "This step stopped before it finished. View the log, then try again.")); return;
+            }
+            if (action == "install-update") {
+                if (!Flag(result, "handoff")) { Fail("The update could not start safely. Try installing again."); return; }
+                Get<TextBlock>("Heading").Text = "Restarting to install the update.";
+                closing = true; return;
             }
             ready = Flag(result, "ready"); error = null; Get<Border>("ErrorPanel").Visibility = Visibility.Collapsed;
             Get<TextBlock>("Heading").Text = ready ? "Ready to return." : "Prepare your case file.";
@@ -473,17 +569,23 @@ namespace Condemned2
                 case "verify": case "verifying": return "VERIFYING PREPARED FILES";
                 case "commit": case "activate": return "FINISHING PREPARATION";
                 case "launch": return "STARTING GAME";
+                case "download": case "downloading": return "DOWNLOADING UPDATE";
+                case "unpack": case "staging": return "UNPACKING UPDATE";
+                case "handoff": return "RESTARTING LAUNCHER";
+                case "backup": return "BACKING UP PACKAGE FILES";
+                case "install": return "INSTALLING UPDATE";
                 default: return "PREPARING GAME";
             }
         }
         void RefreshControls()
         {
-            foreach (string name in new[] { "PrimaryButton", "RefreshButton", "BrowseIsoButton", "BrowseUpdateButton" }) Get<Button>(name).IsEnabled = !busy;
+            foreach (string name in new[] { "PrimaryButton", "RefreshButton", "BrowseIsoButton", "BrowseUpdateButton", "CheckUpdatesButton", "InstallUpdateButton" }) Get<Button>(name).IsEnabled = !busy && !checkingUpdates;
+            Get<Button>("ReleaseButton").IsEnabled = !busy;
             Get<CheckBox>("DiagnosticRun").IsEnabled = !busy;
             Get<Button>("CancelButton").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             Get<Button>("CancelButton").IsEnabled = busy && !cancelRequested;
             Get<Border>("ProgressPanel").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-            Get<Button>("PrimaryButton").Content = busy ? (operation == "launch" ? "Starting game…" : "Preparing…") : ready ? "Play" : error == null ? "Prepare game" : "Try again";
+            Get<Button>("PrimaryButton").Content = busy ? (operation == "install-update" ? "Updating…" : operation == "launch" ? "Starting game…" : "Preparing…") : ready ? "Play" : error == null ? "Prepare game" : "Try again";
             AutomationProperties.SetName(Get<Button>("PrimaryButton"), ready ? "Play Condemned 2" : "Prepare game");
             Get<TextBlock>("StatusLabel").Text = busy ? "IN PROGRESS" : error != null ? "ATTENTION" : ready ? "READY" : "NOT PREPARED";
             Get<TextBlock>("ActionHint").Text = busy ? "Progress is reported by the current preparation stage." : ready ? "Launches your prepared copy." : "Prepared files stay in this portable folder.";
@@ -612,7 +714,10 @@ namespace Condemned2
                     bool held;
                     try { held = mutex.WaitOne(0); } catch (AbandonedMutexException) { held = true; }
                     if (!held) { MessageBox.Show("This launcher's folder is already open.", Product); return 0; }
-                    try { return app.Run(new Launcher(package).Window); } finally { mutex.ReleaseMutex(); }
+                    try {
+                        if (RecoverUpdate(package)) return 0;
+                        return app.Run(new Launcher(package, false, Array.IndexOf(args, "--complete-update") >= 0).Window);
+                    } finally { mutex.ReleaseMutex(); }
                 }
             } catch (Exception ex) {
                 if (Array.IndexOf(args, "--snapshot") >= 0) Console.Error.WriteLine(ex);

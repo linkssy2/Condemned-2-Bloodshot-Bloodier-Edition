@@ -68,7 +68,8 @@ class SourceExportTests(unittest.TestCase):
         self.assertNotIn("CONTINUATION.md", names)
 
     def test_missing_required_art_or_license_fails_closed(self):
-        for name in ("resources/condemned2.ico", "LICENSE", "sdk/runtime/cpu/freestanding/cstdint"):
+        for name in ("resources/condemned2.ico", "LICENSE", "sdk/runtime/cpu/freestanding/cstdint",
+                     "src/common/shaders/xegtao/LICENSE"):
             path = self.root / name
             original = path.read_bytes()
             path.unlink()
@@ -76,10 +77,34 @@ class SourceExportTests(unittest.TestCase):
                 self.collect()
             path.write_bytes(original)
 
+    def test_captured_world_geometry_and_dependent_probes_are_excluded(self):
+        for name in package.EXCLUDED_FILES:
+            self.put(name, b"// captured world geometry fixture or dependent probe\n")
+        self.put("src/game/dumpster_material_data.h", b"// production material fingerprints\n")
+        names = {entry["path"] for entry in self.collect()["files"]}
+        self.assertFalse(names & package.EXCLUDED_FILES)
+        self.assertIn("src/game/dumpster_material_data.h", names)
+
     def test_source_changes_and_sdk_fixes_are_exported(self):
         self.put("sdk/runtime/core/input.cpp", b"// locally fixed SDK input\n")
         entry = next(item for item in self.collect()["files"] if item["path"] == "sdk/runtime/core/input.cpp")
         self.assertEqual(entry["sha256"], hashlib.sha256(b"// locally fixed SDK input\n").hexdigest())
+
+    def test_shader_includes_build_rules_and_license_survive_export(self):
+        required = {
+            "src/common/shaders/xegtao/XeGTAO.hlsli": b"// vendored shader include\n",
+            "src/common/shaders/xegtao/condemned2.hlsl": b'#include "XeGTAO.hlsli"\n',
+            "cmake/AmbientOcclusion.cmake": b"# shader build rules\n",
+            "src/common/shaders/xegtao/LICENSE": b"MIT license fixture\n",
+        }
+        for name, data in required.items():
+            self.put(name, data)
+        manifest = self.collect()
+        output = Path(self.temp.name) / "shaders.zip"
+        package.write_zip(self.root, output, manifest)
+        with zipfile.ZipFile(output) as archive:
+            for name, data in required.items():
+                self.assertEqual(archive.read(name), data)
 
     def test_credentials_and_disguised_data_are_rejected_without_exposure(self):
         for data, message in (

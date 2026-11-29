@@ -135,6 +135,13 @@ void Load() {
     s.render_percent = t["render_percent"].value_or(s.render_percent);
     s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
     s.vsync = t["vsync"].value_or(s.vsync);
+    if (t["hdr"].is_boolean()) s.hdr = t["hdr"].value_or(s.hdr);
+    const auto luminance = [&](const char* key, uint32_t current, uint32_t low, uint32_t high) {
+        const auto node = t[key];
+        return std::clamp(node.is_integer() ? node.value<uint32_t>().value_or(current) : current, low, high);
+    };
+    s.hdr_peak_nits = luminance("hdr_peak_nits", s.hdr_peak_nits, 200, 4000);
+    s.hdr_paper_white_nits = luminance("hdr_paper_white_nits", s.hdr_paper_white_nits, 80, std::min(400u, s.hdr_peak_nits));
     s.aniso = t["anisotropic_filtering"].value_or(s.aniso);
     s.msaa = t["msaa"].value_or(s.msaa);
     s.async_shaders = t["async_shaders"].value_or(s.async_shaders);
@@ -167,6 +174,9 @@ toml::table Table() {
                   {"render_percent", int64_t(s.render_percent)},
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},
+                  {"hdr", s.hdr},
+                  {"hdr_peak_nits", int64_t(s.hdr_peak_nits)},
+                  {"hdr_paper_white_nits", int64_t(s.hdr_paper_white_nits)},
                   {"anisotropic_filtering", int64_t(s.aniso)},
                   {"msaa", int64_t(s.msaa)},
                   {"async_shaders", s.async_shaders},

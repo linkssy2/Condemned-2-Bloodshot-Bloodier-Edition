@@ -25,22 +25,24 @@ ROOT_FILES = {
     "CHANGELOG.md", "BUILDING.md", "CONTRIBUTING.md", "RELEASE_NOTES.md",
 }
 TEXT_EXTENSIONS = {
-    ".cpp", ".c", ".h", ".hpp", ".inl", ".inc", ".hlsl", ".py", ".ps1",
+    ".cpp", ".c", ".h", ".hpp", ".inl", ".inc", ".hlsl", ".hlsli", ".py", ".ps1",
     ".cmd", ".bat", ".sh", ".md", ".txt", ".cmake", ".toml", ".overrides",
     ".cs", ".xaml", ".manifest", ".rc", ".json",
 }
 SOURCE_TREES = (
-    "src", "config", "tools", "linux", "launcher/linux", "docs",
+    "src", "config", "tools", "linux", "launcher/linux", "docs", "cmake",
     "sdk/cmake", "sdk/runtime", "sdk/tools", "sdk/xdk", "sdk/third_party", "sdk/harness",
 )
 EXPLICIT_TEXT = {
     "launcher/Launcher.cs", "launcher/MainWindow.xaml", "launcher/app.manifest",
     "launcher/setup_backend.py", "launcher/disc_manifest.json", "launcher/release_updates.py",
+    "launcher/release_download.py", "launcher/release_install.py",
     "launcher/README.md", "launcher/assets/CREDITS.md",
     "resources/cursor_ids.h", "resources/cursors.rc", "resources/game_entry.rc",
     "resources/dead-crow-cursor.txt", "sdk/LICENSE", "sdk/README.md", "sdk/SDK_VERSION",
     "sdk/THIRD_PARTY.txt", "tools/title_update/LICENSE.Xenia",
     "tools/title_update/mspack/COPYING.LIB",
+    "src/common/shaders/xegtao/LICENSE",
     *("sdk/runtime/cpu/freestanding/" + name
       for name in ("cmath", "cstdint", "cstring", "limits", "type_traits")),
 }
@@ -69,6 +71,12 @@ EXCLUDED_DIRS = {
     ".git", ".aws", ".codex", ".agents", ".deps", ".venv", "__pycache__",
     "cache", "out", "build", "generated", "evidence", "hdd", "saves", "logs",
     "crashdumps", "node_modules", "work",
+}
+# Captured world geometry is game data, even when stored as a C++ test fixture.
+EXCLUDED_FILES = {
+    "tools/wall_surface_capture.h", "tools/dumpster_surface_capture.h",
+    "tools/test_wall_surface.cpp", "tools/test_dumpster_surface.inc",
+    "tools/verify_wall_surface.cmd",
 }
 GAME_EXTENSIONS = {
     ".iso", ".xex", ".xexp", ".bndl", ".arch02", ".archcfg", ".vid", ".sav",
@@ -105,7 +113,7 @@ def safe_file(root, name):
 
 def selected(name):
     parts = Path(name).parts
-    if any(part.lower() in EXCLUDED_DIRS for part in parts) or any(part.startswith(".env") for part in parts):
+    if name in EXCLUDED_FILES or any(part.lower() in EXCLUDED_DIRS for part in parts) or any(part.startswith(".env") for part in parts):
         return False
     if name in ROOT_FILES or name in EXPLICIT_TEXT or name in PRESENTATION or name in DOC_IMAGES:
         return True

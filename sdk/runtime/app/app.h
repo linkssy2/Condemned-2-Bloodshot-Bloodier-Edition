@@ -38,6 +38,9 @@ struct Settings {
     uint32_t render_percent = 100;   // of the output height
     uint32_t fps_cap = kFpsCapRefresh;  // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool vsync = true;
+    bool hdr = false;
+    uint32_t hdr_peak_nits = 1000;    // HDR display peak luminance, 200..4000 nits
+    uint32_t hdr_paper_white_nits = 200; // reference/UI white, 80..400 nits and no higher than peak
     uint32_t aniso = 0;              // forced on every texture in place of the game's, 0 off
     uint32_t msaa = 0;               // samples of the title's multisampled targets, 0 off
     bool async_shaders = true;       // a draw whose shaders are still being built is skipped; settings file only

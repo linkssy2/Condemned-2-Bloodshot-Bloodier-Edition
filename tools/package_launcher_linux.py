@@ -162,6 +162,8 @@ def stage(output, build=None):
             package.file(ROOT / "resources/fonts" / name, Path("fonts") / name)
     package.file(ROOT / "launcher/setup_backend.py", "payload/setup_backend.py")
     package.file(ROOT / "launcher/release_updates.py", "payload/release_updates.py")
+    package.file(ROOT / "launcher/release_download.py", "payload/release_download.py")
+    package.file(ROOT / "launcher/release_install.py", "payload/release_install.py")
     package.file(ROOT / "launcher/disc_manifest.json", "payload/disc_manifest.json")
     package.file(ROOT / "tools/extract_xdvdfs.py", "payload/tools/extract_xdvdfs.py")
     package.file(ROOT / "tools/title_update/extract.py", "payload/tools/title_update/extract.py")
@@ -211,6 +213,12 @@ def stage(output, build=None):
     (output / "payload/gtk/lib/gio/modules").mkdir(parents=True)
     (output / "payload/gtk/fonts.conf").write_text('<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir prefix="relative">../../fonts</dir><cachedir prefix="xdg">fontconfig</cachedir></fontconfig>\n')
     package.notices()
+    # Record generated support files too, so updates can detect local changes.
+    for relative in ("licenses/linux-launcher/README.txt", "licenses/linux-launcher/packages.json",
+                     "payload/gtk/fonts.conf", "payload/gtk/loaders.cache.template"):
+        data = (output / relative).read_bytes()
+        package.copied[relative] = dict(source="generated", generator="tools/package_launcher_linux.py",
+                                       sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
     for relative, item in package.copied.items():
         path = output / relative
         with path.open("rb") as stream:

@@ -18,12 +18,24 @@ import sys
 import threading
 import time
 import uuid
-from bootstrap import state_directory
+from bootstrap import recover_pending, state_directory
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.2"
+VERSION = "0.2.1"
 RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
+VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
+
+
+def installable_version(result):
+    latest = result.get("latest")
+    url = result.get("url")
+    if (result.get("ok") is not True or result.get("available") is not True or
+            result.get("installable") is not True or not isinstance(latest, str) or
+            not VERSION_NUMBER.fullmatch(latest) or not isinstance(url, str) or not RELEASE_URL.fullmatch(url)):
+        return None
+    key = lambda value: tuple(int(x) for x in value.split(".")) + (0,) * (3 - len(value.split(".")))
+    return latest if key(latest) > key(VERSION) and url.rsplit("/", 1)[-1].removeprefix("v") == latest else None
 
 
 def private_directory(root):
@@ -81,6 +93,8 @@ def check_release(root, timeout=12):
         if result["ok"] and result["available"]:
             if not isinstance(result.get("url"), str) or not RELEASE_URL.fullmatch(result["url"]):
                 raise ValueError("Invalid release link")
+            if result.get("installable") is True and not installable_version(result):
+                raise ValueError("Invalid installable version")
         return result
     except (OSError, ValueError, subprocess.SubprocessError):
         return dict(ok=False, available=False, message="Couldn't check for updates. Check your connection and try again.")
@@ -93,22 +107,29 @@ def check_release(root, timeout=12):
 
 
 class Worker:
-    def __init__(self, root, action, iso=None, update=None, cancel_grace=5, diagnostics=False):
-        if action not in ("status", "prepare", "launch", "check"):
+    def __init__(self, root, action, iso=None, update=None, cancel_grace=5, diagnostics=False, version=None):
+        if action not in ("status", "prepare", "launch", "check", "install_update", "update_cleanup"):
             raise ValueError("Unknown launcher action.")
+        if action == "install_update" and (not isinstance(version, str) or not VERSION_NUMBER.fullmatch(version)):
+            raise ValueError("Invalid update version.")
         self.root, self.action = Path(root), action
         self.events = queue.Queue(maxsize=128)
         folder = private_directory(self.root)
         token = uuid.uuid4().hex
         self.cancel_file = folder / ("cancel-" + token)
         self.log_path = folder / ("linux-launcher-" + token + ".log")
-        self.command = [sys.executable, "-B", str(self.root / "payload/setup_backend.py"), "--root", str(self.root), action,
+        self.backend = self.root / "payload" / ("release_install.py" if action in ("install_update", "update_cleanup") else "setup_backend.py")
+        self.command = [sys.executable, "-B", str(self.backend), "--root", str(self.root),
+                        "prepare" if action == "install_update" else "cleanup" if action == "update_cleanup" else action,
                         "--cancel-file", str(self.cancel_file)]
+        if action == "install_update":
+            self.command.extend(("--version", version, "--launcher-pid", str(os.getpid())))
         if action == "launch" and diagnostics:
             self.command.append("--diagnostics")
         for key, value in (("--iso", iso), ("--tu", update)):
-            if value:
+            if value and action not in ("install_update", "update_cleanup"):
                 self.command.extend((key, str(value)))
+        self.handoff_ready = False
         self.cancel_time = None
         self.cancel_grace = cancel_grace
         self.process = None
@@ -130,10 +151,13 @@ class Worker:
                 pass
 
     def cancel(self):
+        if self.handoff_ready:
+            return False
         if self.cancel_time is None:
             descriptor = os.open(self.cancel_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             os.close(descriptor)
             self.cancel_time = time.monotonic()
+        return True
 
     def run(self):
         result = None
@@ -141,8 +165,7 @@ class Worker:
         protocol_error = None
         exit_code = -1
         try:
-            backend = self.root / "payload/setup_backend.py"
-            if not backend.is_file():
+            if not self.backend.is_file():
                 raise ValueError("Some launcher files are missing. Extract the complete Linux package again.")
             with self.log_path.open("xb"):
                 pass
@@ -168,6 +191,8 @@ class Worker:
                         if reported_error and row.get("ok") is True:
                             raise ValueError("Success after error")
                         result = row
+                        if self.action == "install_update" and row.get("ok") is True and row.get("handoff") is True:
+                            self.handoff_ready = True
                     elif event not in ("status", "progress", "error", "log"):
                         raise ValueError("Unknown event")
                     if event == "error":
@@ -190,7 +215,7 @@ class Worker:
                 reader.start()
             terminated = killed = False
             while self.process.poll() is None or any(reader.is_alive() for reader in readers):
-                if self.cancel_time is not None:
+                if self.cancel_time is not None and not self.handoff_ready:
                     elapsed = time.monotonic() - self.cancel_time
                     sig = signal.SIGKILL if elapsed >= self.cancel_grace + 2 else signal.SIGTERM if elapsed >= self.cancel_grace else None
                     if sig and not (killed if sig == signal.SIGKILL else terminated):
@@ -233,7 +258,7 @@ def gtk_modules():
 
 
 class Launcher:
-    def __init__(self, root, preview=False):
+    def __init__(self, root, preview=False, complete_update=False):
         self.Gtk, self.Gdk, self.Pixbuf, self.GLib, self.Pango, PangoCairo = gtk_modules()
         Gtk, Gdk = self.Gtk, self.Gdk
         class FlexibleFixed(Gtk.Fixed):
@@ -250,6 +275,9 @@ class Launcher:
         self.update_check = None
         self.update_results = queue.Queue(maxsize=1)
         self.release_url = None
+        self.install_version = None
+        self.update_previous_ready = False
+        self.after_update_cleanup = None
         self.last_log = None
         self.width = self.height = 0
         self.selection = "primary"
@@ -297,9 +325,9 @@ class Launcher:
           button:focus { outline: 1px solid #ead7b9; outline-offset: -3px; }
           button:disabled { color: #74675e; }
           button.primary { font-size: 36px; font-weight: bold; padding-left: 58px; }
+          button.menu-action { font-size: 25px; min-height: 36px; padding: 4px 0; }
           button label { font-size: inherit; color: inherit; }
           button.small { font-size: 14px; }
-          .file-title { font-size: 25px; }
           .muted { color: #bfb0a0; font-size: 13px; }
           .detail { color: #a99a8a; font-size: 12px; }
           .status { color: #c65b42; font-size: 14px; }
@@ -338,15 +366,14 @@ class Launcher:
         self.surface.set_overlay_pass_through(self.decorations, True)
         self.surface.add_overlay(self.controls)
         self.buttons, self.brushes = {}, {}
-        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("update", "Choose update"),
+        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("update", "Choose title update"),
                            ("refresh", "Refresh files"), ("cancel", "Cancel"), ("folder", "Open folder"), ("log", "View log"),
-                           ("check_updates", "Check for updates"), ("release", "View release")):
+                           ("check_updates", "Check for updates"), ("release", "View release"), ("install_update", "Install update")):
             button = Gtk.Button.new_with_label(text)
-            if name == "primary":
-                button.get_child().set_xalign(0)
-                button.set_property("xalign", 0)
+            button.get_child().set_xalign(0)
+            button.set_property("xalign", 0)
             button.set_halign(Gtk.Align.FILL)
-            button.get_style_context().add_class("primary" if name == "primary" else "small" if name in ("folder", "log", "refresh", "check_updates", "release") else "menu")
+            button.get_style_context().add_class("primary" if name == "primary" else "small" if name in ("folder", "log") else "menu-action" if name != "cancel" else "cancel")
             button.connect("enter-notify-event", lambda widget, event, key=name: self.select(key))
             button.connect("focus-in-event", lambda widget, event, key=name: self.select(key, reveal=True))
             self.controls.put(button, 0, 0)
@@ -366,6 +393,7 @@ class Launcher:
         self.buttons["log"].connect("clicked", lambda *_: self.open_location(self.last_log or self.root))
         self.buttons["check_updates"].connect("clicked", lambda *_: self.check_updates())
         self.buttons["release"].connect("clicked", lambda *_: self.open_release())
+        self.buttons["install_update"].connect("clicked", lambda *_: self.run("install_update"))
         self.marker = Gtk.Image.new_from_pixbuf(self.art["menu-spiral.png"].scale_simple(64, 64, self.Pixbuf.InterpType.BILINEAR))
         self.decorations.put(self.marker, 41, 158)
 
@@ -400,31 +428,28 @@ class Launcher:
         self.progress_box.pack_start(self.progress_text, False, False, 0)
         self.details.pack_start(self.progress_box, False, False, 0)
         self.source_rows = {}
-        for name, title in (("iso", "Disc image"), ("update", "Title update")):
+        for name in ("iso", "update"):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            box.pack_start(label(title, "file-title"), False, False, 0)
+            # Keep chooser actions in the scrolling menu with their source status below.
+            self.controls.remove(self.buttons[name])
+            box.pack_start(self.buttons[name], False, False, 0)
             filename, detail = label("Looking in assets…", "muted"), label("", "detail")
             filename.set_ellipsize(self.Pango.EllipsizeMode.END)
             filename.set_line_wrap(False)
             box.pack_start(filename, False, False, 0)
             box.pack_start(detail, False, False, 0)
-            # Keep native chooser buttons in the same scrolling row for keyboard visibility.
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            self.controls.remove(self.buttons[name])
-            row.pack_start(box, True, True, 0)
-            row.pack_end(self.buttons[name], False, False, 0)
-            self.details.pack_start(row, False, False, 8)
+            self.details.pack_start(box, False, False, 8)
             self.source_rows[name] = filename, detail
-        self.refresh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.refresh_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.controls.remove(self.buttons["refresh"])
         self.refresh_row.pack_start(self.buttons["refresh"], False, False, 0)
-        self.refresh_row.pack_start(label("ISO and update are found automatically in assets.", "detail"), True, True, 0)
+        self.refresh_row.pack_start(label("ISO and update are found automatically in assets.", "detail"), False, False, 0)
         self.details.pack_start(self.refresh_row, False, False, 0)
-        update_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        for name in ("check_updates", "release"):
+        for name in ("check_updates", "release", "install_update"):
+            update_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.controls.remove(self.buttons[name])
             update_row.pack_start(self.buttons[name], False, False, 0)
-        self.details.pack_start(update_row, False, False, 0)
+            self.details.pack_start(update_row, False, False, 0)
         self.update_status = label("", "detail")
         self.details.pack_start(self.update_status, False, False, 0)
 
@@ -464,7 +489,7 @@ class Launcher:
         self.surface.connect("size-allocate", self.layout)
         self.error_box.show_all()
         self.progress_box.show_all()
-        for widget in (self.error_box, self.progress_box, self.buttons["cancel"], self.buttons["release"]):
+        for widget in (self.error_box, self.progress_box, self.buttons["cancel"], self.buttons["release"], self.buttons["install_update"]):
             widget.set_no_show_all(True)
         self.window.show_all()
         self.refresh_controls()
@@ -472,7 +497,7 @@ class Launcher:
         timer = self.GLib.timeout_add(16, self.tick)
         self.window.connect("destroy", lambda *_: self.GLib.source_remove(timer))
         if not preview:
-            self.GLib.idle_add(lambda: self.run("status") or False)
+            self.GLib.idle_add(lambda: self.startup(complete_update) or False)
 
     def place(self, widget, x, y, width, height):
         widget.set_size_request(max(1, int(width)), max(1, int(height)))
@@ -503,9 +528,9 @@ class Launcher:
         self.cover.set_opacity(.9)
         left = int((width-52)*.42-22)
         self.place(self.buttons["primary"], 52, 154, left, 74)
-        self.place(self.hint, 112, 228, left-60, 30)
+        self.place(self.hint, 110, 228, left-58, 30)
         self.place(self.buttons["cancel"], 52+left-100, 228, 100, 30)
-        self.place(self.scroller, 112, 267, left-60, height-267-134)
+        self.place(self.scroller, 110, 267, left-58, height-267-134)
         self.place(self.footer, 0, height-120, width, 120)
         self.footer_rule.set_from_pixbuf(self.art["menu-brush.png"].scale_simple(width, 3, interp))
         self.decorations.move(self.footer_rule, 0, height-120)
@@ -600,18 +625,49 @@ class Launcher:
         return True
 
     def check_updates(self):
-        if self.update_check:
+        if self.update_check or self.busy:
             return
         self.release_url = None
+        self.install_version = None
         self.buttons["release"].hide()
-        self.buttons["check_updates"].set_sensitive(False)
+        self.buttons["install_update"].hide()
         self.update_status.set_text("Checking for updates…")
         self.update_check = threading.Thread(target=lambda: self.update_results.put(check_release(self.root)), daemon=True)
+        self.refresh_controls()
         self.update_check.start()
+
+    def startup(self, complete_update=False):
+        action = "prepare" if complete_update else "status"
+        stage = self.root / "launcher/update"
+        try:
+            if any(path.is_symlink() for path in (self.root / "launcher", stage)):
+                raise ValueError("Update recovery files are redirected. Restore the complete package before continuing.")
+            error = stage / "last-error.json"
+            if error.exists() or error.is_symlink():
+                if error.is_symlink() or not error.is_file() or error.stat().st_size > 65536:
+                    raise ValueError("The previous update needs attention. Keep its recovery files and view the log.")
+                value = json.loads(error.read_text())
+                if not isinstance(value, dict) or not isinstance(value.get("message"), str):
+                    raise ValueError("The previous update returned an unreadable error.")
+                self.update_status.set_text("Previous update: " + value["message"][:4096])
+            completed = stage / "completed.json"
+            if completed.exists() or completed.is_symlink():
+                if completed.is_symlink() or not completed.is_file():
+                    raise ValueError("Update recovery files are redirected. Restore the complete package before continuing.")
+            if stage.exists():
+                if not stage.is_dir():
+                    raise ValueError("Update recovery files are not a folder. Restore the complete package before continuing.")
+                self.after_update_cleanup = action
+                self.run("update_cleanup")
+                return
+        except (OSError, ValueError) as error:
+            self.update_status.set_text(str(error))
+        self.run(action)
 
     def finish_update_check(self, result):
         self.update_check = None
-        self.buttons["check_updates"].set_sensitive(True)
+        self.install_version = installable_version(result)
+        self.buttons["install_update"].set_visible(self.install_version is not None)
         self.release_url = result.get("url") if result.get("ok") and result.get("available") else None
         if self.release_url and RELEASE_URL.fullmatch(self.release_url):
             self.update_status.set_text("A new version is available.")
@@ -620,6 +676,7 @@ class Launcher:
             self.release_url = None
             self.buttons["release"].hide()
             self.update_status.set_text("You're up to date." if result.get("ok") else "Couldn't check. Check your connection and retry.")
+        self.refresh_controls()
 
     def open_release(self):
         if not self.release_url or not RELEASE_URL.fullmatch(self.release_url):
@@ -669,11 +726,14 @@ class Launcher:
 
     def refresh_controls(self):
         for name in ("primary", "iso", "update", "refresh"):
-            self.buttons[name].set_sensitive(not self.busy)
+            self.buttons[name].set_sensitive(not self.busy and self.update_check is None)
+        self.buttons["check_updates"].set_sensitive(not self.busy and self.update_check is None)
+        self.buttons["install_update"].set_sensitive(not self.busy and self.update_check is None and self.install_version is not None)
         self.diagnostics.set_sensitive(not self.busy)
-        self.buttons["primary"].set_label("Preparing…" if self.busy else "Play" if self.ready else "Try again" if self.error else "Prepare game")
+        updating = self.worker and self.worker.action == "install_update"
+        self.buttons["primary"].set_label("Updating…" if self.busy and updating else "Preparing…" if self.busy else "Play" if self.ready else "Try again" if self.error else "Prepare game")
         self.buttons["cancel"].set_visible(self.busy)
-        self.buttons["cancel"].set_sensitive(self.busy and (not self.worker or self.worker.cancel_time is None))
+        self.buttons["cancel"].set_sensitive(self.busy and (not self.worker or (self.worker.cancel_time is None and not self.worker.handoff_ready)))
         self.progress_box.set_visible(self.busy)
         self.error_box.set_visible(bool(self.error))
         self.status.set_text("IN PROGRESS" if self.busy else "ATTENTION" if self.error else "READY" if self.ready else "NOT PREPARED")
@@ -689,24 +749,34 @@ class Launcher:
         self.refresh_controls()
 
     def run(self, action):
-        if self.busy or self.preview:
+        if self.busy or self.preview or self.update_check:
+            return
+        updating = action == "install_update"
+        if updating and self.install_version is None:
             return
         try:
-            self.worker = Worker(self.root, action, self.iso, self.update,
-                                 diagnostics=action == "launch" and self.diagnostics.get_active())
+            options = dict(diagnostics=action == "launch" and self.diagnostics.get_active())
+            if updating:
+                options["version"] = self.install_version
+                self.update_previous_ready = self.ready
+            self.worker = Worker(self.root, action, self.iso, self.update, **options)
             self.last_log = self.worker.log_path
             self.busy, self.ready, self.error = True, False, None
             self.progress.set_fraction(0)
             self.progress.set_text("indeterminate")
             self.stage.set_text("Checking files")
             self.progress_text.set_text("Checking the native Linux package…")
-            self.heading.set_text("Preparing your game." if action=="prepare" else "Checking your files.")
-            self.description.set_text("The native Linux runtime is verified before setup or launch.")
+            self.heading.set_text("Installing the update." if updating else "Preparing your game." if action=="prepare" else "Checking your files.")
+            self.description.set_text("The launcher will reopen to prepare the update. Your saves and source files stay in place." if updating else "The native Linux runtime is verified before setup or launch.")
             self.refresh_controls()
             self.worker.thread.start()
         except (OSError, ValueError) as error:
             self.busy = False
+            self.worker = None
             self.fail(str(error))
+            if updating:
+                self.ready = self.update_previous_ready
+                self.refresh_controls()
 
     def event(self, row):
         kind = row.get("event")
@@ -723,7 +793,7 @@ class Launcher:
             self.description.set_text(str(row.get("message", "")))
         elif kind == "progress":
             phase = str(row.get("phase", "preparing"))
-            names = {"checking":"Checking files", "validating":"Verifying files", "importing":"Copying your files", "extracting":"Extracting game data", "updating":"Applying title update", "shaders":"Preparing graphics", "compiling":"Preparing game code"}
+            names = {"checking":"Checking files", "validating":"Verifying files", "importing":"Copying your files", "extracting":"Extracting game data", "updating":"Applying title update", "shaders":"Preparing graphics", "compiling":"Preparing game code", "downloading":"Downloading update", "verifying":"Verifying update", "staging":"Preparing update", "handoff":"Restarting launcher"}
             fraction = stage_fraction(row.get("progress"))
             self.stage.set_text(names.get(phase, "Preparing game") + (" — %.0f%%" % (fraction*100) if fraction is not None else ""))
             self.progress.set_fraction(fraction if fraction is not None else 0)
@@ -733,8 +803,25 @@ class Launcher:
         elif kind == "error":
             self.fail(str(row.get("message", "Preparation failed.")))
         elif kind == "finished":
+            updating = self.worker is not None and self.worker.action == "install_update"
+            cleaning = self.worker is not None and self.worker.action == "update_cleanup"
             self.busy = False
             result = row.get("result")
+            if cleaning:
+                self.worker = None
+                action, self.after_update_cleanup = self.after_update_cleanup or "status", None
+                if row.get("error") or row.get("exit_code") != 0 or not isinstance(result, dict) or result.get("ok") is not True:
+                    self.update_status.set_text("Update files were kept for recovery. Cleanup will retry when the launcher reopens.")
+                self.refresh_controls()
+                if self.closing:
+                    self.window.destroy()
+                else:
+                    self.GLib.idle_add(lambda: self.run(action) or False)
+                return
+            if updating and not row.get("error") and row.get("exit_code") == 0 and isinstance(result, dict) and result.get("ok") is True and result.get("handoff") is True:
+                self.worker = None
+                self.window.destroy()  # Verified detached helper owns the transaction; never cancel it.
+                return
             if row.get("requested_cancel") and (not result or result.get("cancelled") is True):
                 self.ready, self.error = False, None
                 self.heading.set_text("Preparation cancelled.")
@@ -746,6 +833,13 @@ class Launcher:
                 self.heading.set_text("Ready to return." if self.ready else "Prepare your copy.")
                 self.description.set_text(str(result.get("message", "")))
             self.worker = None
+            if updating:
+                self.ready = self.update_previous_ready
+                if not self.error and not row.get("requested_cancel"):
+                    self.fail("The update did not complete its restart handoff. Retry the update.")
+                    self.ready = self.update_previous_ready
+                self.heading.set_text("Update cancelled." if row.get("requested_cancel") else "Update not installed.")
+                self.description.set_text("Your existing game and saves are unchanged. Retry the update when ready.")
             self.refresh_controls()
             if self.closing:
                 self.window.destroy()
@@ -754,7 +848,10 @@ class Launcher:
         if not self.worker:
             return
         try:
-            self.worker.cancel()
+            if not self.worker.cancel():
+                self.progress_text.set_text("Update ready. Restarting the launcher…")
+                self.refresh_controls()
+                return
             self.progress_text.set_text("Cancelling safely. Please keep the launcher open…")
             self.refresh_controls()
         except OSError as error:
@@ -764,10 +861,13 @@ class Launcher:
     def close(self, *_):
         if not self.busy:
             return False
+        if self.worker and self.worker.handoff_ready:
+            return True
         if not self.closing:
+            updating = self.worker and self.worker.action == "install_update"
             dialog = self.Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=self.Gtk.MessageType.QUESTION,
-                                           buttons=self.Gtk.ButtonsType.NONE, text="Cancel preparation and close safely?")
-            dialog.add_buttons("Keep preparing", self.Gtk.ResponseType.CANCEL, "Cancel and close", self.Gtk.ResponseType.ACCEPT)
+                                           buttons=self.Gtk.ButtonsType.NONE, text="Cancel the update and close safely?" if updating else "Cancel preparation and close safely?")
+            dialog.add_buttons("Keep updating" if updating else "Keep preparing", self.Gtk.ResponseType.CANCEL, "Cancel and close", self.Gtk.ResponseType.ACCEPT)
             dialog.set_default_response(self.Gtk.ResponseType.CANCEL)
             accepted = dialog.run() == self.Gtk.ResponseType.ACCEPT
             dialog.destroy()
@@ -835,9 +935,12 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--preview-state", choices=("fresh", "ready", "preparing", "error"), default="fresh")
+    parser.add_argument("--complete-update", action="store_true")
     args = parser.parse_args(argv)
     try:
-        ui = Launcher(args.root.resolve(), preview=args.snapshot is not None)
+        if args.snapshot is None:
+            recover_pending(args.root.resolve())
+        ui = Launcher(args.root.resolve(), preview=args.snapshot is not None, complete_update=args.complete_update)
         if args.snapshot:
             ui.preview_state(args.preview_state)
             ui.snapshot(args.snapshot)

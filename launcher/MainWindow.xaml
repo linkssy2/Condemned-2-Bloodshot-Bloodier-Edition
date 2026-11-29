@@ -4,6 +4,9 @@
         MinWidth="920" MinHeight="650" WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResizeWithGrip" Background="#080605"
         Foreground="#EEE9DF" FontFamily="Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style x:Key="Muted" TargetType="TextBlock"><Setter Property="Foreground" Value="#BBB1A5"/><Setter Property="FontSize" Value="13"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
@@ -30,6 +33,10 @@
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.35"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="SecondaryMenu" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontSize" Value="25"/><Setter Property="MinHeight" Value="44"/><Setter Property="Padding" Value="0,5,12,5"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
     </Style>
     <Style x:Key="PrimaryMenu" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="FontSize" Value="36"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Height" Value="74"/><Setter Property="MinHeight" Value="74"/><Setter Property="Padding" Value="58,8,22,8"/>
@@ -86,12 +93,12 @@
         <Grid Margin="0,0,22,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel>
             <Button x:Name="PrimaryButton" Content="Prepare game" Style="{StaticResource PrimaryMenu}" IsDefault="True" AutomationProperties.Name="Prepare game"/>
-            <Grid Margin="60,0,15,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Margin="58,0,15,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock x:Name="ActionHint" Text="Prepare your copy once to begin." Foreground="#B9A99A" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
               <Button x:Name="CancelButton" Grid.Column="1" Content="_Cancel" Visibility="Collapsed" Padding="10,2" MinHeight="28"/>
             </Grid>
           </StackPanel>
-          <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="60,0,12,0">
+          <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="58,0,12,0">
             <StackPanel>
               <Border x:Name="ErrorPanel" BorderBrush="#A63826" BorderThickness="2,0,0,0" Background="#B82A0D09" Padding="12,10" Margin="0,0,0,13" Visibility="Collapsed"><StackPanel><TextBlock Text="Unable to continue" FontSize="19" Foreground="#EBAF91"/><TextBlock x:Name="ErrorMessage" FontSize="13" Foreground="#E4D4C5" Margin="0,4,0,0" LineHeight="18"/></StackPanel></Border>
               <Border x:Name="ProgressPanel" BorderBrush="#9D3E2A" BorderThickness="2,0,0,0" Padding="12,0,0,0" Margin="0,0,0,15" Visibility="Collapsed">
@@ -100,18 +107,21 @@
                   <TextBlock x:Name="ProgressMessage" Text="Checking your files…" FontSize="13" Foreground="#C0AD9B" LineHeight="18"/>
                 </StackPanel>
               </Border>
-              <Grid Margin="0,4,0,13"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel Margin="0,0,8,0"><TextBlock Text="Disc image" FontSize="25"/><TextBlock x:Name="IsoName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="IsoDetail" Text="Xbox 360 ISO" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/></StackPanel>
-                <Button Grid.Column="1" x:Name="BrowseIsoButton" Content="_Choose ISO" VerticalAlignment="Center" FontSize="19" AutomationProperties.Name="Choose your Xbox 360 disc image"/>
-              </Grid>
+              <StackPanel Margin="0,4,0,13">
+                <Button x:Name="BrowseIsoButton" Content="_Choose ISO" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Choose your Xbox 360 disc image"/>
+                <TextBlock x:Name="IsoName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="IsoDetail" Text="Xbox 360 ISO" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/>
+              </StackPanel>
               <Image Source="{DynamicResource MenuRule}" Stretch="Fill" Height="3" Opacity="0.6"/>
-              <Grid Margin="0,13,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel Margin="0,0,8,0"><TextBlock Text="Title update" FontSize="25"/><TextBlock x:Name="UpdateName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="UpdateDetail" Text="Required game update" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/></StackPanel>
-                <Button Grid.Column="1" x:Name="BrowseUpdateButton" Content="Choose _update" VerticalAlignment="Center" FontSize="19" AutomationProperties.Name="Choose your title update package"/>
-              </Grid>
-              <DockPanel><Button x:Name="RefreshButton" Content="_Refresh files" FontSize="17" Padding="0,5,12,5"/><TextBlock Text="ISO and update are found automatically in assets." Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0"/></DockPanel>
+              <StackPanel Margin="0,13,0,10">
+                <Button x:Name="BrowseUpdateButton" Content="Choose title _update" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Choose your title update package"/>
+                <TextBlock x:Name="UpdateName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="UpdateDetail" Text="Required game update" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/>
+              </StackPanel>
+              <Button x:Name="RefreshButton" Content="_Refresh files" Style="{StaticResource SecondaryMenu}"/>
+              <TextBlock Text="ISO and update are found automatically in assets." Style="{StaticResource Muted}" Margin="2,0,0,0"/>
               <StackPanel Margin="0,6,0,0">
-                <WrapPanel><Button x:Name="CheckUpdatesButton" Content="Chec_k for updates" FontSize="17" Padding="0,5,12,5" AutomationProperties.Name="Check GitHub for Bloodier Edition updates"/><Button x:Name="ReleaseButton" Content="_View release" Visibility="Collapsed" FontSize="17" Padding="0,5,12,5"/></WrapPanel>
+                <Button x:Name="CheckUpdatesButton" Content="Chec_k for updates" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Check GitHub for Bloodier Edition updates"/>
+                <Button x:Name="ReleaseButton" Content="_View release" Visibility="Collapsed" Style="{StaticResource SecondaryMenu}"/>
+                <Button x:Name="InstallUpdateButton" Content="_Install update" Visibility="Collapsed" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Download and install the verified update"/>
                 <TextBlock x:Name="UpdateStatus" Margin="2,2,0,0" FontSize="12" Foreground="#ACA091" AutomationProperties.LiveSetting="Polite"/>
               </StackPanel>
             </StackPanel>
@@ -125,7 +135,7 @@
           <TextBlock x:Name="StatusLabel" Text="Checking" FontSize="14" Foreground="#BA4B37" VerticalAlignment="Center" Margin="0,0,18,0"/>
           <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="Heading" Text="Return to the scene." FontSize="16"/><TextBlock x:Name="Description" Text="Checking the files beside your launcher…" FontSize="12" Foreground="#ACA091"/></StackPanel>
         </Grid>
-        <TextBlock Grid.Row="2" Text="Version 0.2" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
+        <TextBlock Grid.Row="2" Text="Version 0.2.1" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
         <Grid Grid.Row="3" Margin="22,0"><StackPanel Orientation="Horizontal"><CheckBox x:Name="ReduceMotion" Content="Reduce motion" VerticalAlignment="Center" ToolTip="Pause decorative animation; preparation progress remains accurate"/><CheckBox x:Name="DiagnosticRun" Content="_Diagnostic run" Margin="18,0,0,0" VerticalAlignment="Center" IsChecked="False" ToolTip="Record troubleshooting logs and enable frame captures for this launch." AutomationProperties.Name="Diagnostic run"/></StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="FolderButton" Content="Open _folder" FontSize="13" Padding="11,1" MinHeight="25"/><Button x:Name="LogButton" Content="View _log" FontSize="13" Padding="11,1" MinHeight="25"/></StackPanel>
         </Grid>

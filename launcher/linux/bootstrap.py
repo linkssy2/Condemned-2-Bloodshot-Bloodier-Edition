@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Configure only this portable GTK process before importing PyGObject."""
-import json
 import os
 from pathlib import Path
-import runpy
 import sys
 
 
@@ -18,7 +16,35 @@ def state_directory(root):
     return folder
 
 
+def recover_pending(root):
+    """Use the staged interpreter before importing replaceable GTK/UI modules."""
+    root = Path(root)
+    stage = root / "launcher/update"
+    journal = stage / "transaction.json"
+    if not journal.exists() and not journal.is_symlink():
+        return False
+    runner = stage / "runner"
+    python, helper = runner / "python/bin/python3", runner / "release_install.py"
+    for target in (journal, python, helper, runner / "lib", runner / "python/lib"):
+        for path in (target, *target.parents):
+            if path.is_symlink():
+                raise RuntimeError("The update recovery folder is redirected. Restore the complete package before continuing.")
+            if path == root:
+                break
+    if not journal.is_file() or not helper.is_file() or not python.is_file() or not os.access(python, os.X_OK):
+        raise RuntimeError("Update recovery files are missing. Restore the complete package before continuing.")
+    env = dict(os.environ)
+    env.setdefault("C2_ORIGINAL_LD_LIBRARY_PATH", env.get("LD_LIBRARY_PATH", ""))
+    env.pop("PYTHONPATH", None)
+    env.pop("LD_PRELOAD", None)
+    env.update(PYTHONHOME=str(runner / "python"), PYTHONNOUSERSITE="1",
+               LD_LIBRARY_PATH=str(runner / "lib") + ":" + str(runner / "python/lib"))
+    os.execve(str(python), [str(python), "-B", str(helper), "--root", str(root), "recover", "--restart"], env)
+    return True
+
+
 def configure(root):
+    import json
     gtk = root / "payload/gtk"
     os.environ["GI_TYPELIB_PATH"] = str(gtk / "girepository-1.0")
     os.environ["GSETTINGS_SCHEMA_DIR"] = str(gtk / "share/glib-2.0/schemas")
@@ -50,7 +76,9 @@ def configure(root):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     try:
+        recover_pending(root)
         configure(root)
+        import runpy
         runpy.run_path(str(root / "linux/launcher.py"), run_name="__main__")
     except (OSError, RuntimeError, ValueError) as error:
         print(str(error), file=sys.stderr)

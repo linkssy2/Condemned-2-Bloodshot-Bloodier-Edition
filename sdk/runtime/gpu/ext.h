@@ -56,6 +56,11 @@ struct Target {
 // what the renderer lends an extension, on the thread that draws
 class Context {
 public:
+    struct Descriptors {
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+        uint32_t increment = 0;
+    };
     virtual ID3D12Device* Device() = 0;
     virtual ID3D12GraphicsCommandList* List() = 0;
     virtual void Transition(ID3D12Resource* r, D3D12_RESOURCE_STATES& cur, D3D12_RESOURCE_STATES want) = 0;
@@ -66,6 +71,14 @@ public:
     // Copy the matching surface/extent at source_key into t, including format conversion.
     // False leaves t unchanged; no target pointer is retained across a draw or resize.
     virtual bool SeedTarget(Target&, uint64_t /*source_key*/) { return false; }
+    // Existing native colour target only; never allocate a surface for an optional effect.
+    virtual Target* FindColorTarget(const State&) { return nullptr; }
+    // Frame-owned shader-visible descriptors. Allocate before recording a pass: this may submit.
+    virtual Descriptors AllocateDescriptors(uint32_t) { return {}; }
+    // Restore the native root signature after an extension's graphics pass.
+    virtual void RestoreGraphicsRoot() { Unbind(); }
+    virtual bool CreateRootSignature(const D3D12_ROOT_SIGNATURE_DESC&,
+                                    Microsoft::WRL::ComPtr<ID3D12RootSignature>&) { return false; }
     // src over the bound viewport into a target of format rtv: taps per axis, colour times mul, gamma encodes sRGB
     virtual void Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect[4], bool gamma, bool alpha,
                       uint32_t taps, float mul, DXGI_FORMAT rtv) = 0;
@@ -78,6 +91,9 @@ public:
     virtual float Scale() const = 0;                                  // render scale
     virtual void GuestSize(uint32_t& w, uint32_t& h) const = 0;       // the title's back buffer
     virtual uint64_t Presents() const = 0;
+    virtual bool HdrEnabled() const { return false; }
+    // The title has preserved scene headroom in this frame; menus/FMVs stay SDR.
+    virtual void SetFrameHdr(bool) {}
 };
 
 class Extension {
@@ -117,8 +133,11 @@ public:
     virtual void Constants(float (*/*vsc*/)[4], float* /*ext*/, const Target* /*rt*/, uint32_t /*src_blend*/) {}
     // a target with range other than 1 is resolved
     virtual void Resolve(Context&, Target&) {}
+    // Before the native copy/clear, while the matching scene depth is still intact.
+    virtual void Resolving(Context&, const State&, Target&, const ResolveArgs&) {}
     // Route a resolve's destination independently of the source target's alternate key.
     virtual void ResolveDestination(const Target&, const ResolveArgs&, uint64_t& /*key*/, DXGI_FORMAT& /*format*/) {}
+    virtual bool ResolveByteAlpha(const Target&, const ResolveArgs&) const { return false; }
     // The native-format retry may need to refill a whole destination after allocation replaced it.
     virtual void ResolveFailed(const Target&, ResolveArgs& /*fallback_copy*/) {}
     // the frame is on the window's back buffer, before the UI

@@ -7,6 +7,9 @@ cbuffer R : register(b0) {
     float4 src_rect; float4 opts;
 #if DISPLAY_GAMMA
     float4 gamma_ramp[256];
+#if HDR_OUTPUT
+    float4 hdr_params;
+#endif
 #endif
 };
 struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
@@ -40,13 +43,20 @@ float4 ps(O i) : SV_Target {
     c = opts.y != 0 ? 1 - c.xxxx : c;
     c.rgb *= opts.z != 0 ? opts.z : 1;
     c *= opts.w != 0 ? opts.w : 1;
+#if BYTE_ALPHA
+    c.a = round(saturate(c.a) * 255.0) / 255.0;
+#endif
 #if DISPLAY_GAMMA
+    float3 original = c.rgb;
     float3 p = saturate(c.rgb) * 255;
     uint3 lo = uint3(p), hi = min(lo + 1, 255);
     float3 t = p - lo;
     c.r = lerp(gamma_ramp[lo.r].r, gamma_ramp[hi.r].r, t.r);
     c.g = lerp(gamma_ramp[lo.g].g, gamma_ramp[hi.g].g, t.g);
     c.b = lerp(gamma_ramp[lo.b].b, gamma_ramp[hi.b].b, t.b);
+#if HDR_OUTPUT
+    if (hdr_params.x != 0) c.rgb = C2HdrPresent(original, c.rgb, hdr_params);
+#endif
 #endif
     return c;
 }

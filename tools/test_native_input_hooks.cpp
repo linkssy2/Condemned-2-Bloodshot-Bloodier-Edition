@@ -19,7 +19,7 @@ constexpr uint32_t kServer=0x60000;
 constexpr uint32_t kComponent=0x70000;
 constexpr uint32_t kMenu=0x80000;
 constexpr uint32_t kPages[] = {kOutput, kPlayer, kManager, kInventory, kWeapon, kComponent, kServer+0xA000,
-    kMenu,0x82932000,0x82934000,0x82936000,0x8294C000,0x82964000};
+    kMenu,0x82932000,0x82934000,0x82935000,0x82936000,0x8294C000,0x82964000};
 using MouseDelta = decltype(condemned2::ConsumeMouseDelta());
 MouseDelta pending;
 bool hud, invert, weapon_melee, captured, melee, save_only_mode;
@@ -503,6 +503,38 @@ int main() {
         condemned2::RefreshTutorialInput();Check(!tutorial_active,"invalid/inactive/loading tutorial context safely clears input remap");}
     auto* memory=kernel::g_base;kernel::g_base=nullptr;condemned2::RefreshTutorialInput();Check(!tutorial_active,"preboot input cannot read absent guest memory");kernel::g_base=memory;
     ++passed;std::puts("PASS: authoritative blocking tutorial refresh, local-player identity and range guards");
+    Reset();
+    Check(!condemned2::FullscreenVideoActive(),"ordinary gameplay is not a fullscreen movie");
+    kernel::W8(0x829361D8,1);
+    Check(condemned2::FullscreenVideoActive(),"attract movie owns presentation despite retained menu timeline");
+    kernel::W8(0x829361D8,0);kernel::W32(0x829363CC,kWeapon);
+    Check(condemned2::FullscreenVideoActive(),"native gameplay fullscreen handle identifies the intro movie");
+    kernel::W32(0x829363CC,0);
+    Check(!condemned2::FullscreenVideoActive(),"cleared gameplay movie handle restores normal presentation");
+    constexpr uint32_t frontend=0x82935E68;
+    for(uint32_t layer=0;layer<4;++layer) {
+        Reset();kernel::W32(0x82936328,1);
+        const auto type=frontend+56+24*layer,handle=frontend+172+24*layer;
+        kernel::W32(type,3);
+        Check(!condemned2::FullscreenVideoActive(),"unopened or failed frontend video cannot hide the cursor");
+        kernel::W32(handle,kWeapon);
+        Check(condemned2::FullscreenVideoActive(),"live fullscreen logo or Extras video is recognized in every layer");
+        kernel::W8(frontend+252,1);
+        Check(!condemned2::FullscreenVideoActive(),"disabled frontend presentation does not own cursor");
+        kernel::W8(frontend+252,0);kernel::W32(0x82936328,2);
+        Check(!condemned2::FullscreenVideoActive(),"retained frontend video slots cannot suppress gameplay menus");
+        kernel::W32(0x82936328,1);kernel::W32(type,1);
+        Check(!condemned2::FullscreenVideoActive(),"interactive GFx movie is not a video");
+        kernel::W32(type,2);
+        Check(!condemned2::FullscreenVideoActive(),"still-image frontend layer is not a video");
+    }
+    Reset();kernel::W8(kPlayer+371,1);
+    Check(!condemned2::FullscreenVideoActive(),"interactive camera suppression is not mistaken for an FMV");
+    uncommitted_page=0x82936000;
+    Check(!condemned2::FullscreenVideoActive(),"unmapped native presentation state is ignored");
+    memory=kernel::g_base;kernel::g_base=nullptr;
+    Check(!condemned2::FullscreenVideoActive(),"preboot cursor refresh cannot access missing guest memory");kernel::g_base=memory;
+    ++passed;std::puts("PASS: exact fullscreen FMV ownership across frontend and gameplay, shutdown and invalid memory");
     Check(VirtualFree(kernel::g_base, 0, MEM_RELEASE) != 0, "release isolated guest address space");
     std::printf("%u native input hook cases passed\n", passed);
 }

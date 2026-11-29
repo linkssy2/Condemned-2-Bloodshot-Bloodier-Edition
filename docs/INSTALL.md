@@ -1,6 +1,6 @@
 # Installation and saves
 
-[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.2.md)
+[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.2.1.md)
 
 ## Windows requirements
 
@@ -29,7 +29,7 @@ Shader preparation is part of the launcher. There is no separate shader-preparat
 
 After preparation, **Condemned2.exe** starts the game directly. Keep that executable beside the launcher and the rest of the package.
 
-**Check for updates** contacts this project's GitHub releases page and offers a link when a newer release is available. It does not download or replace your installation. Preparation and play do not require this optional check.
+**Check for updates** contacts this project's GitHub releases page. When a newer compatible package is available with a verified download checksum, **Install update** downloads and verifies it, then restarts the launcher to replace package files and prepare the updated game. **View release** opens its release notes. Nothing is installed until you choose **Install update**; preparation and play do not require this optional check.
 
 ## Portable folder layout
 
@@ -48,10 +48,14 @@ Move the **whole folder** together. Leave the installation-state folders in plac
 
 The native Linux package keeps **Condemned2**, **hdd**, and **settings.toml** directly in the package root, alongside **BloodierEdition.sh**. Its **assets** and **launcher** folders serve the same purposes as on Windows. Keep its bundled **lib**, **compiler**, **payload**, and other support folders together.
 
-## Upgrading to 0.2
+<a id="upgrading-to-02"></a>
+
+## Upgrading to 0.2.1
+
+Launchers distributed with **0.1 and 0.2 only link to downloads**. Use the manual steps below once to receive the new **Install update** feature. Later compatible releases can be installed from the updated launcher.
 
 1. Quit the game normally and close the launcher. Back up the complete save folder and settings file listed below.
-2. Download the **0.2 package for the same platform** as your installation. Open the archive's top-level folder and extract its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
+2. Download the **0.2.1 package for the same platform** as your installation. Open the archive's top-level folder and extract its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
 3. Leave **assets**, the installation state, saves, and settings in place. Your original ISO and title update remain in **assets**; select their existing locations if needed. They do not need to be downloaded or dumped again if they still pass verification.
 4. Open the updated launcher and choose **Prepare game**. It verifies the sources, prepares the new game data, shaders, and code, then activates the verified installation. This step needs temporary free space for the new prepared data while the previous generation remains available for recovery.
 5. After successful preparation, setup removes superseded **installer-owned** game-data generations. Saves, settings, original ISO/title update, and unknown user files are preserved. There is no need to keep a second full installation folder. Launch the game and check your checkpoint before removing your save/settings backup.
@@ -59,12 +63,21 @@ The native Linux package keeps **Condemned2**, **hdd**, and **settings.toml** di
 On Linux, this command strips the archive's versioned top folder while extracting into an existing installation. Replace the destination with your game folder, and run it only after closing the game and launcher:
 
 ```sh
-tar -xzf Condemned2-BloodierEdition-0.2-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
+tar -xzf Condemned2-BloodierEdition-0.2.1-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
 ```
 
 If replacement was interrupted or a package file is missing, close the game and launcher and extract the complete package contents over the same folder again. If preparation fails, resolve the reported error and use **Try again**; do not manually delete installation state or prepared data. Replacing package files is a manual operation and is not automatically rolled back. Cleanup deliberately leaves unknown files and folders untouched.
 
-The gamma correction can change the picture at your existing brightness setting. Check **Video Options** and readjust the slider if needed; the update does not reset it.
+Existing brightness settings are retained. If upgrading from 0.1, the gamma correction introduced in 0.2 can change the picture: check **Video Options** and readjust the slider if needed.
+
+### Later updates from the launcher
+
+1. Quit the game normally and back up your saves and settings.
+2. Choose **Check for updates**. Read the release notes through **View release** if needed.
+3. If a newer compatible package is offered, choose **Install update**. The launcher downloads and checks the package, then restarts to replace its files and prepare the new game.
+4. Wait for preparation to finish, then choose **Play** and check your checkpoint.
+
+Downloads can be cancelled before installation is handed off. A failed download leaves the existing installation available. If package replacement is interrupted, reopen the launcher for recovery; leave **launcher/update** and its recovery files in place until it finishes. Modified package files are reported instead of overwritten. Saves, settings, original sources, prepared game data and unrelated files stay in place. Temporary space is required for the download, recovery copies and preparation; old installer-owned game-data generations are removed only after successful preparation.
 
 ## Saves and settings
 
@@ -98,6 +111,24 @@ The launcher does not activate a partially prepared installation. Existing saves
 
 For display changes, the in-game settings offer a **15-second confirmation timer** that reverts an unconfirmed mode. The launcher's **Reduce motion** option disables decorative animation.
 
+## Ambient occlusion
+
+In **Options → Graphics → Quality → Ambient occlusion**, choose **Off**, **Low**, **Medium** or **High**, then **Apply**. The default is **Off**. Changes apply without restarting the game.
+
+This optional XeGTAO effect adds shading where surfaces meet and in corners. Higher settings use more GPU time. It uses the visible scene's depth, so it cannot account for every surface outside the screen and does not replace the game's original shadow system. Return to **Off** if you see artifacts or need more performance.
+
+## Experimental HDR
+
+HDR is a prototype and defaults to **Off**. On Windows, enable HDR for the intended display in Windows settings before starting the game; the game does not change that operating-system setting for you.
+
+1. Open **Options → Graphics → Display** on a compatible HDR display.
+2. Enable **HDR**. Adjust **Peak brightness** for your display and **Paper white** for the brightness of menus and ordinary white content. The initial values are 1,000 and 200 nits respectively.
+3. Choose **Apply**, then **Keep** within **15 seconds** if the output looks correct. Choose **Revert**, or let the timer expire, to restore the previous display settings.
+
+Unsupported output or a failed HDR setup falls back to SDR. Disabling HDR restores the normal SDR path, including the native Xbox 360 gamma correction. HDR preserves available scene-highlight headroom; it cannot recover highlights already clipped by the original game. This is not a complete scene-by-scene HDR calibration.
+
+Windows HDR output and HDR together with ambient occlusion have been checked in selected scenes. Native Linux requires a Vulkan display path offering the required FP16/scRGB output format and color space; HDR output on native Linux hardware remains unverified. Neither HDR nor AO has broad hardware or full-campaign acceptance yet.
+
 ## Experimental ultrawide
 
 In **Options → Graphics → Display → Aspect ratio**, choose:
@@ -124,7 +155,7 @@ Release packages contain no recorded logs, captures, crash dumps, or test output
 
 ## Experimental native Linux
 
-Download **Condemned2-BloodierEdition-0.2-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
+Download **Condemned2-BloodierEdition-0.2.1-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
 
 1. Extract the `.tar.gz` **on Linux** into a new, empty, writable folder on a native Linux filesystem such as ext4. Keep executable permissions and the complete folder structure. Do not install or run from WSL's Windows-mounted filesystem.
 2. Create an **assets** folder inside the extracted package if it is absent. Copy your original supported ISO and matching title update there, or select their existing locations in the launcher. Do not copy old prepared data or installation metadata.
@@ -141,4 +172,4 @@ The launcher bundles Python, GTK and the compilation tools; you do not need to i
 
 **Steam Deck:** perform these steps in Desktop Mode on the internal Linux filesystem or an ext4-formatted card. Add **BloodierEdition.sh** as a non-Steam shortcut, set the shortcut's working directory to the extracted folder, and leave forced Proton compatibility disabled. This native package does not require Wine or Proton. Steam Deck performance, controls, audio and suspend/resume remain unverified on hardware.
 
-This is a native Linux path, without Wine or Proton. The experimental 0.2 build includes the Windows gamma, prompt-spacing, and cursor changes. Native compilation and focused component tests passed; Linux GPU presentation and physical-controller acceptance for these changes remain outstanding. Earlier Linux builds have been exercised under WSLg, but broad Linux and Steam Deck hardware, performance, controls, audio, and suspend/resume testing remains outstanding. Follow the notes for the specific Linux package you download.
+This is a native Linux path, without Wine or Proton. The experimental 0.2.1 build includes the launcher updater, AO/HDR settings and FMV cursor changes alongside the retained 0.2 fixes. Native compilation and focused component tests passed; HDR output on native Linux hardware remains unverified. Earlier Linux builds have been exercised under WSLg, but broad Linux and Steam Deck hardware, performance, controls, audio, and suspend/resume testing remains outstanding. Follow the notes for the specific Linux package you download.

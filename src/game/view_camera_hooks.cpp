@@ -1,6 +1,8 @@
 #include "view_camera_hooks.h"
 #include "common/view_settings.h"
+#include "common/graphics_settings.h"
 #include "app/app.h"
+#include "gpu/state.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -17,10 +19,11 @@ PPC_EXTERN_FUNC(__imp__sub_8212B1D0);
 PPC_EXTERN_FUNC(__imp__sub_821234F8);
 PPC_EXTERN_FUNC(__imp__sub_8213F480);
 PPC_EXTERN_FUNC(__imp__sub_821456F8);
+PPC_EXTERN_FUNC(__imp__sub_82145600);
 
 namespace {
 struct ViewFrame {
-    bool in_frame=false, eligible=false, rendering=false, world_anchored=false;
+    bool in_frame=false, eligible=false, rendering=false, world_anchored=false, capture_projection=false;
     uint32_t player=0, camera=0, scene=0;
     uint32_t world=100, weapon=100;
     float applied_world=1, aspect_scale=1;
@@ -44,6 +47,25 @@ bool Range(uint32_t address,uint32_t size) {
 }
 float Float(uint32_t address){return std::bit_cast<float>(kernel::R32(address));}
 void PutFloat(uint32_t address,float value){kernel::W32(address,std::bit_cast<uint32_t>(value));}
+gpu::SceneProjection ReadSceneProjection(uint32_t scene) {
+    gpu::SceneProjection result;
+    if(!Range(scene,408) || kernel::R8(scene+320)) return result;
+    result.tan_x=Float(scene+352);result.tan_y=Float(scene+356);
+    result.offset_x=Float(scene+360);result.offset_y=Float(scene+364);result.near_z=Float(scene+368);
+    result.viewport={int32_t(kernel::R32(scene+392)),int32_t(kernel::R32(scene+396)),
+                     int32_t(kernel::R32(scene+400)),int32_t(kernel::R32(scene+404))};
+    const auto& r=result.viewport;
+    result.valid=std::isfinite(result.tan_x)&&std::isfinite(result.tan_y)&&
+        std::isfinite(result.offset_x)&&std::isfinite(result.offset_y)&&std::isfinite(result.near_z)&&
+        result.tan_x>0&&result.tan_y>0&&result.near_z>0&&
+        r.x1>=0&&r.y1>=0&&r.x2>r.x1&&r.y2>r.y1&&r.x2<=16384&&r.y2<=16384;
+    return result.valid?result:gpu::SceneProjection{};
+}
+bool SameProjection(const gpu::SceneProjection& a,const gpu::SceneProjection& b) {
+    return a.valid&&b.valid&&a.tan_x==b.tan_x&&a.tan_y==b.tan_y&&a.offset_x==b.offset_x&&
+        a.offset_y==b.offset_y&&a.near_z==b.near_z&&a.viewport.x1==b.viewport.x1&&
+        a.viewport.y1==b.viewport.y1&&a.viewport.x2==b.viewport.x2&&a.viewport.y2==b.viewport.y2;
+}
 void Remember(uint32_t object,const char* kind) {
     if(!object || !Range(object,17) || view.model_count==view.models.size() ||
        std::find(view.models.begin(),view.models.begin()+view.model_count,object)!=view.models.begin()+view.model_count) return;
@@ -98,6 +120,7 @@ void ScaleClip(PPCContext& ctx,const char* kind) {
 // address, camera projection or eligibility survives its native frame call.
 PPC_FUNC(sub_822D88A8) {
     Restore frame(view,ViewFrame{.in_frame=true});
+    Restore scene_projection(gpu::current_scene_projection,gpu::SceneProjection{});
     Restore tangent(tangent_scale,1.f),clip(clip_scale,1.f);
     Restore projection(projection_scope,false);
     __imp__sub_822D88A8(ctx,base);
@@ -181,10 +204,43 @@ PPC_FUNC(sub_821234F8) {
     const bool main=view.eligible && uint32_t(ctx.lr)==0x8233C274 && uint32_t(ctx.r[31])==view.camera;
     Restore rendering(view.rendering,main);
     Restore scene(view.scene,uint32_t(0));
+    Restore capture(view.capture_projection,main&&(condemned2::AmbientOcclusionQuality()>0 || app::Get().hdr));
+    Restore scene_projection(gpu::current_scene_projection,gpu::SceneProjection{});
+    static std::atomic<unsigned> reports{0};
+    if(Trace()&&view.eligible&&reports.fetch_add(1)<8)
+        LOGR("AO scope: caller=%08X camera=%08X r31=%08X main=%u capture=%u",uint32_t(ctx.lr),view.camera,uint32_t(ctx.r[31]),unsigned(main),unsigned(view.capture_projection));
     __imp__sub_821234F8(ctx,base);
 }
 void ObserveViewScene(PPCContext& ctx, uint8_t* base) {
-    if(view.rendering && Range(uint32_t(ctx.r[1]),192+584)) view.scene=uint32_t(ctx.r[1])+192;
+    if(!view.rendering || !Range(uint32_t(ctx.r[1]),192+584)) return;
+    view.scene=uint32_t(ctx.r[1])+192;
+    if(!view.capture_projection) return;
+    auto projection=ReadSceneProjection(view.scene);
+    static std::atomic<uint64_t> next_id{0};
+    if(projection.valid) projection.id=next_id.fetch_add(1,std::memory_order_relaxed)+1;
+    gpu::current_scene_projection=projection;
+    static std::atomic<unsigned> reports{0};
+    if(Trace()&&reports.fetch_add(1)<8)
+        LOGR("AO scene: address=%08X valid=%u orthographic=%u tangent=(%.9g,%.9g) offset=(%.9g,%.9g) near=%.9g viewport=(%d,%d,%d,%d)",
+             view.scene,unsigned(projection.valid),unsigned(kernel::R8(view.scene+320)),Float(view.scene+352),Float(view.scene+356),
+             Float(view.scene+360),Float(view.scene+364),Float(view.scene+368),int32_t(kernel::R32(view.scene+392)),
+             int32_t(kernel::R32(view.scene+396)),int32_t(kernel::R32(view.scene+400)),int32_t(kernel::R32(view.scene+404)));
+}
+PPC_FUNC(sub_82145600) {
+    auto projection=gpu::current_scene_projection;
+    // This TU pass draws opaque base color, then resolves its depth at
+    // 821456E0, before 82141CF8 starts later lighting. Other views and temporary
+    // first-person near-plane projections must not qualify as world depth.
+    const bool match=view.rendering&&view.capture_projection&&view.scene&&
+        uint32_t(ctx.lr)==0x82141CEC&&uint32_t(ctx.r[4])==view.scene&&
+        SameProjection(projection,ReadSceneProjection(view.scene));
+    static std::atomic<unsigned> reports{0};
+    if(Trace()&&view.rendering&&reports.fetch_add(1)<8)
+        LOGR("AO opaque: caller=%08X scene=%08X r4=%08X capture=%u valid=%u match=%u near=%.9g",uint32_t(ctx.lr),view.scene,
+             uint32_t(ctx.r[4]),unsigned(view.capture_projection),unsigned(projection.valid),unsigned(match),projection.near_z);
+    if(match) projection.opaque_pass=true; else projection={};
+    Restore scene_projection(gpu::current_scene_projection,projection);
+    __imp__sub_82145600(ctx,base);
 }
 PPC_FUNC(sub_8213F480) {
     const uint32_t caller=uint32_t(ctx.lr);

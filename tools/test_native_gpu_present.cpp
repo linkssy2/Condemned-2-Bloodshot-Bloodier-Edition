@@ -25,6 +25,16 @@ int main(int argc,char**argv) {
     gpu::NativeSwapChain swap;DXGI_SWAP_CHAIN_DESC1 desc{};desc.Width=320;desc.Height=180;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.SampleDesc.Count=1;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.BufferCount=3;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
     Check(swap.Create(queue.Get(),window,desc),"production native swapchain");
+    const bool hdr_supported=swap.SupportsHdr();
+    std::printf("Native surface FP16/scRGB support: %s\n",hdr_supported?"yes":"no");
+    Check(SUCCEEDED(swap.SetHdr(false)),"explicit SDR color space");
+    Check(FAILED(swap.SetHdr(true)),"HDR cannot tag SDR buffers");
+    if(!hdr_supported) {
+        Check(FAILED(swap.ResizeBuffers(3,320,180,DXGI_FORMAT_R16G16B16A16_FLOAT,0)),"unsupported HDR replacement rejected");
+        ComPtr<ID3D12Resource> retained;
+        Check(SUCCEEDED(swap.GetBuffer(0,IID_PPV_ARGS(&retained)))&&retained->GetDesc().Format==desc.Format,"failed HDR replacement preserves SDR buffer");
+        Check(SUCCEEDED(swap.SetHdr(false)),"SDR remains selectable after failed HDR replacement");
+    }
     ComPtr<ID3D12DescriptorHeap> rtvs,srv;D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;hd.NumDescriptors=3;
     Check(SUCCEEDED(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtvs))),"RTV heap");
     hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=1;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;

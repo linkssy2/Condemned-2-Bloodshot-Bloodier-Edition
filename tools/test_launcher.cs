@@ -59,6 +59,7 @@ namespace Condemned2
         [STAThread]
         public static int Main(string[] args) {
             if (Array.IndexOf(args,"-B")>=0) return FakeWorker(args);
+            if (args.Length==2 && args[0]=="--recover-update") return Launcher.RecoverUpdate(Path.GetFullPath(args[1])) ? 0 : 2;
             try {
                 fixture=Path.GetFullPath(args[0]); Directory.CreateDirectory(fixture);
                 new Application(); SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -83,6 +84,11 @@ namespace Condemned2
                 ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","Version 0.2 is available.","url",Launcher.ReleasePage+"/tag/v0.2"));
                 Check(ui.Ready && !ui.Busy,"update notification preserves prepared state");
                 Check(Find<Button>(ui,"ReleaseButton").Visibility==Visibility.Visible,"verified newer release can be opened");
+                Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Collapsed,"release without verified archive cannot be installed");
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
+                Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Visible,"verified platform archive exposes Install update");
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.4","url",Launcher.ReleasePage+"/tag/v0.3"));
+                Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Collapsed,"mismatched install version is rejected");
                 foreach(string url in new[]{"https://example.com/releases/v0.2",Launcher.ReleasePage+"/tag/v0.2/evil",Launcher.ReleasePage+"/tag/v0.2?redirect=1"}) {
                     ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","New release", "url",url));
                     Check(Find<Button>(ui,"ReleaseButton").Visibility==Visibility.Collapsed,"untrusted release URL cannot be opened");
@@ -90,6 +96,15 @@ namespace Condemned2
                 ui.ApplyUpdateResult(Row("ok",false,"available",false,"message","Check your connection and try again."));
                 Check(ui.Ready && Find<Border>(ui,"ErrorPanel").Visibility==Visibility.Collapsed,"offline update check does not block Play");
                 Check(Find<Button>(ui,"CheckUpdatesButton").Focusable,"update check is keyboard accessible");
+                var updateFlow=new Launcher(fixture,true);
+                updateFlow.Finish("install-update",0,Row("ok",true),null);
+                Check(Find<Border>(updateFlow,"ErrorPanel").Visibility==Visibility.Visible,"installer success without helper acknowledgement is rejected");
+                Check(!(bool)typeof(Launcher).GetField("closing",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(updateFlow),"failed handoff keeps launcher open");
+                updateFlow.Finish("install-update",0,Row("ok",true,"handoff",true),null);
+                Check((bool)typeof(Launcher).GetField("closing",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(updateFlow),"verified handoff closes launcher after its worker exits");
+                updateFlow=new Launcher(fixture,true);
+                updateFlow.Finish("install-update",2,Row("ok",false,"cancelled",true),null);
+                Check(Find<TextBlock>(updateFlow,"Heading").Text=="Update cancelled.","cancelled update is distinct from game preparation");
                 ui = new Launcher(fixture,true);
                 bool privateFont=false;
                 foreach(var face in ui.Window.FontFamily.GetTypefaces()) { GlyphTypeface glyph; if(face.TryGetGlyphTypeface(out glyph) && glyph.FontUri.LocalPath.IndexOf("Miramonte",StringComparison.OrdinalIgnoreCase)>=0) privateFont=true; }
@@ -136,7 +151,7 @@ namespace Condemned2
                 Check(Find<Button>(small,"PrimaryButton").ActualHeight>=59,"primary target remains usable at minimum size");
                 foreach(int width in new[]{920,1120}) {
                     var updates=new Launcher(fixture,true); updates.PreviewState("ready");
-                    updates.ApplyUpdateResult(Row("ok",true,"available",true,"message","Version 0.2 is available.","url",Launcher.ReleasePage+"/tag/v0.2"));
+                    updates.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","message","Version 0.3 is available. Choose Install update.","url",Launcher.ReleasePage+"/tag/v0.3"));
                     int height=width==920?650:760;
                     updates.RenderCurrentSnapshot(Path.Combine(fixture,"updates-"+width+".png"),width,height);
                     var surface=Find<Grid>(updates,"Surface");
@@ -146,7 +161,7 @@ namespace Condemned2
                     Check(detailScroll.IsAncestorOf(checkUpdates),"update action belongs to the scrolling menu");
                     Check(checkUpdates.TranslatePoint(new Point(),surface).Y>=refresh.TranslatePoint(new Point(0,refresh.ActualHeight),surface).Y,"update action is below Refresh files");
                     Check(Math.Abs(checkUpdates.TranslatePoint(new Point(),surface).X-refresh.TranslatePoint(new Point(),surface).X)<1,"update action aligns with Refresh files");
-                    foreach(string name in new[]{"CheckUpdatesButton","ReleaseButton"}) {
+                    foreach(string name in new[]{"CheckUpdatesButton","ReleaseButton","InstallUpdateButton"}) {
                         var action=Find<Button>(updates,name); action.BringIntoView(); surface.UpdateLayout();
                         updates.PreviewSelection(name);
                         var position=(TranslateTransform)updates.Window.FindName("SelectionPosition");
@@ -212,6 +227,13 @@ namespace Condemned2
                 Directory.CreateDirectory(Path.Combine(fixture,"support"));
                 Directory.Move(Path.Combine(fixture,"payload"),Path.Combine(fixture,"support","payload"));
                 var organized=Launcher.Worker(fixture,"status",null,null,null);
+                File.WriteAllText(Path.Combine(fixture,"support","payload","release_install.py"),"fixture only");
+                var install=Launcher.InstallWorker(fixture,"0.3",Path.Combine(fixture,"launcher","cancel-fixture"));
+                Check(install.Arguments.Contains("prepare --version") && install.Arguments.Contains("--launcher-pid") && install.Arguments.Contains("--cancel-file"),"updater carries explicit version, parent and cancellation file");
+                Check(!install.UseShellExecute && install.CreateNoWindow && install.RedirectStandardOutput && install.RedirectStandardError,"updater uses quiet bounded protocol worker");
+                bool badVersion=false; try { Launcher.InstallWorker(fixture,"0.3 --bad",null); } catch(IOException) { badVersion=true; }
+                Check(badVersion,"malformed update version cannot become command arguments");
+                Check(!Launcher.RecoverUpdate(fixture),"ordinary package skips recovery");
                 Check(organized.FileName==Path.Combine(fixture,"support","payload","python","python.exe"),"organized package uses support worker");
                 Check(organized.Arguments.Contains("support") && organized.WorkingDirectory==fixture,"organized worker keeps portable root for assets");
                 bool rejected=false; try { Launcher.Worker(fixture,"anything",null,null,null); } catch(ArgumentException) { rejected=true; }
@@ -250,6 +272,13 @@ namespace Condemned2
                 Mode("ready"); Pump(renamed.Run("status"));
                 Check(renamed.Ready && Directory.GetFiles(Path.Combine(fixture,"launcher"),"launcher-*.log").Length==8,"worker logs use renamed state folder");
                 Check(!Directory.Exists(Path.Combine(fixture,".launcher")),"renamed state never recreates dot folder");
+                renamed.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
+                Mode("failure"); Pump(renamed.Run("install-update"));
+                Check(renamed.Ready && Find<Button>(renamed,"PrimaryButton").Content.ToString()=="Play","failed update keeps prepared game playable");
+                Mode("cancel"); var updateCancellation=renamed.Run("install-update");
+                Check(!Find<Button>(renamed,"CheckUpdatesButton").IsEnabled && !Find<Button>(renamed,"InstallUpdateButton").IsEnabled,"update owns check and install controls");
+                Find<Button>(renamed,"CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(updateCancellation);
+                Check(renamed.Ready && !renamed.Busy,"cancelled update preserves existing Play state");
                 Console.WriteLine("PASS "+checks+" launcher checks"); return 0;
             } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }

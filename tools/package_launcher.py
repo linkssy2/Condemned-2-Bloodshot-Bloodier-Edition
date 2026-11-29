@@ -93,6 +93,8 @@ def assemble(output, build, python, launcher_binary=None):
     for source, target in (
         ("launcher/setup_backend.py", "payload/setup_backend.py"),
         ("launcher/release_updates.py", "payload/release_updates.py"),
+        ("launcher/release_download.py", "payload/release_download.py"),
+        ("launcher/release_install.py", "payload/release_install.py"),
         ("launcher/disc_manifest.json", "payload/disc_manifest.json"),
         ("tools/extract_xdvdfs.py", "payload/tools/extract_xdvdfs.py"),
         ("tools/title_update/extract.py", "payload/tools/title_update/extract.py"),
@@ -101,6 +103,7 @@ def assemble(output, build, python, launcher_binary=None):
         ("tools/title_update/mspack/COPYING.LIB", "licenses/libmspack.txt"),
         ("sdk/LICENSE", "licenses/runtime.txt"),
         ("LICENSE", "licenses/BloodierEdition-MIT.txt"),
+        ("src/common/shaders/xegtao/LICENSE", "licenses/XeGTAO-MIT.txt"),
         ("out/build/release/_deps/sdl3-src/LICENSE.txt", "licenses/SDL.txt"),
         ("out/build/release/_deps/imgui-src/LICENSE.txt", "licenses/ImGui.txt"),
         (".deps/tomlplusplus/LICENSE", "licenses/tomlplusplus.txt"),

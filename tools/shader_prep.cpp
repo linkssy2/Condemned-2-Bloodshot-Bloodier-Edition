@@ -13,6 +13,7 @@
 #include "gpu/compiler.h"
 #include "gpu/xenos_format.h"
 #include "common/afterimage_shader.h"
+#include "common/ambient_occlusion.h"
 #include "common/gps_prompt_shader.h"
 #include "core/log.h"
 #include "xex/xex.h"
@@ -166,13 +167,15 @@ int main(int argc,char** argv) {
             else {c2shader::Require(gpu::CompileHlsl(hlsl,profile,dxil),"Shader compilation failed; see diagnostic log");++compiled;}
             if((i+1)%8==0||i+1==jobs.size())Progress("compiling",i+1,jobs.size(),"Compiling original guest shaders to DXIL");
         }
-        CheckCancel();size_t entries=0;if(!gpu::FlushShaderCache(entries,error))throw std::runtime_error(error);
+        CheckCancel();
+        c2shader::Require(condemned2::PrepareAmbientOcclusionShaders(),"Ambient occlusion shader preparation failed");
+        size_t entries=0;if(!gpu::FlushShaderCache(entries,error))throw std::runtime_error(error);
         const auto bytes=std::filesystem::file_size(output/"cache"/"shaders.bin");
         std::ofstream manifest(output/"shader-preparation.json",std::ios::binary|std::ios::trunc);
         manifest<<"{\"schema\":1,\"scope\":\"guest-dxil\",\"libraries\":"<<libraries<<",\"containers\":"<<containers
                 <<",\"unique_shaders\":"<<shaders.size()<<",\"variants\":"<<jobs.size()<<",\"compiled\":"<<compiled
                 <<",\"reused\":"<<cached<<",\"cache_entries\":"<<entries<<",\"cache_bytes\":"<<bytes
-                <<",\"driver_pso_prepared\":false}\n";
+                <<",\"host_variants\":10,\"driver_pso_prepared\":false}\n";
         manifest.close();c2shader::Require(bool(manifest),"Could not save shader preparation result");
         Progress("complete",jobs.size(),jobs.size(),"Guest shader preparation complete; driver pipelines are created during play");return 0;
     } catch(const std::exception& e) {

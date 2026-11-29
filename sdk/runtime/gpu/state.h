@@ -45,6 +45,18 @@ struct Rect {
     int32_t x1, y1, x2, y2;
 };
 
+// Optional title-owned perspective metadata. Values are snapshotted with each
+// command; the render thread never follows a guest camera/scene pointer. Native
+// depth is 1-near/viewZ, so the renderer's reversed depth is near/viewZ.
+struct SceneProjection {
+    uint64_t id = 0;
+    float tan_x = 0, tan_y = 0, offset_x = 0, offset_y = 0, near_z = 0;
+    Rect viewport{};
+    bool valid = false;
+    bool opaque_pass = false;
+};
+inline thread_local SceneProjection current_scene_projection{};
+
 struct State {
     uint32_t regs[kRegCount] = {};  // host order, from kRegFirst
     uint64_t kept_regs[2] = {~0ull, ~0ull};  // a bit per 8 regs the title's D3D keeps; the others stay 0
@@ -63,6 +75,7 @@ struct State {
     uint32_t tiled_height = 0;
     Rect predicated{};  // the tiles a predicated draw is for, empty for all of them
     float clip_planes[6][4] = {};  // SetClipPlane's, in clip space
+    SceneProjection scene_projection{};
 
     uint32_t Reg(uint32_t r) const { return regs[r - kRegFirst]; }
     float RegF(uint32_t r) const {

@@ -24,6 +24,24 @@ class Response(io.BytesIO):
 
 
 class UpdateTests(unittest.TestCase):
+    def test_install_requires_matching_platform_asset_and_digest(self):
+        for platform, suffix in updates.SUFFIX.items():
+            name = "Condemned2-BloodierEdition-0.3-" + suffix
+            asset = dict(name=name, state="uploaded", size=100, digest="sha256:" + "a" * 64,
+                         browser_download_url=updates.RELEASES_URL + "/download/v0.3/" + name)
+            row = release("v0.3", assets=[asset])
+            selected = updates.select_release([row], platform)
+            self.assertTrue(selected["installable"])
+            self.assertEqual(selected["asset_size"], 100)
+            for change in (dict(digest=None), dict(size=True), dict(size=0), dict(size=2 * 1024 ** 3 + 1),
+                           dict(state="open"), dict(browser_download_url="https://example.com/" + name),
+                           dict(name="wrong.zip")):
+                invalid = updates.select_release([dict(row, assets=[dict(asset, **change)])], platform)
+                self.assertTrue(invalid["available"])
+                self.assertFalse(invalid["installable"])
+            self.assertFalse(updates.select_release([dict(row, assets=[asset, asset])], platform)["installable"])
+            self.assertFalse(updates.select_release([row], "unsupported")["installable"])
+
     def test_numeric_versions_and_optional_patch(self):
         self.assertEqual(updates.version_key("v0.1"), updates.version_key("0.1.0"))
         self.assertGreater(updates.version_key("0.10"), updates.version_key("0.9.99"))
@@ -44,7 +62,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("no published release", row["message"])
 
     def test_current_and_older_release(self):
-        for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0"):
+        for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0", "v0.2.1", "0.2.1"):
             self.assertFalse(updates.select_release([release(tag)])["available"])
 
     def test_request_and_success(self):
@@ -74,7 +92,7 @@ class UpdateTests(unittest.TestCase):
             result = updates.check_updates(fail)
             self.assertFalse(result["ok"])
             self.assertFalse(result["available"])
-            self.assertEqual(result["version"], "0.2")
+            self.assertEqual(result["version"], updates.VERSION)
 
 
 if __name__ == "__main__":

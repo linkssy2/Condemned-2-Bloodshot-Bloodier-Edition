@@ -6,6 +6,8 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(C2_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+include("${C2_ROOT}/tools/embed_gtao.cmake")
+c2_embed_gtao("${C2_ROOT}")
 set(C2_SDK "${C2_ROOT}/sdk")
 
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -80,6 +82,11 @@ add_test(NAME test_content_metadata COMMAND test_content_metadata)
 
 set(C2_VKD3D "${C2_ROOT}/.deps/native-linux/vkd3d-proton-3.0.1")
 set(C2_VKD3D_LIB "${C2_ROOT}/.deps/native-linux/vkd3d-3.0.1-install/lib/x86_64-linux-gnu")
+add_executable(test_native_hdr_swapchain "${C2_ROOT}/tools/test_native_hdr_swapchain.cpp")
+target_include_directories(test_native_hdr_swapchain PRIVATE "${C2_SDK}/runtime"
+    "${C2_SDL_SOURCE}/include" "${C2_VKD3D}/include" "${C2_VKD3D}/build-native/include"
+    "${C2_VKD3D}/khronos/Vulkan-Headers/include")
+add_test(NAME test_native_hdr_swapchain COMMAND test_native_hdr_swapchain)
 set(C2_DXC "${C2_ROOT}/.deps/native-linux/dxc-1.8.2505.1")
 set(C2_FFMPEG "${C2_ROOT}/.deps/native-linux/ffmpeg")
 set(C2_IMGUI "${C2_ROOT}/out/build/release/_deps/imgui-src")
@@ -159,7 +166,9 @@ add_executable(Condemned2ShaderPrep "${C2_ROOT}/tools/shader_prep.cpp"
     "${C2_SDK}/runtime/gpu/compiler.cpp" "${C2_SDK}/runtime/gpu/shaders.cpp"
     "${C2_SDK}/runtime/gpu/xenos_format.cpp" "${C2_SDK}/runtime/xex/xex.cpp"
     "${C2_SDK}/runtime/xex/lzx.cpp" "${C2_ROOT}/src/common/afterimage_shader.cpp"
+    "${C2_ROOT}/src/common/hdr_scene.cpp"
     "${C2_ROOT}/src/common/gps_prompt_shader.cpp" "${C2_ROOT}/src/common/key_names.cpp"
+    "${C2_ROOT}/src/common/ambient_occlusion.cpp" "${C2_ROOT}/src/common/ambient_occlusion_shader.cpp"
     "${C2_SDK}/runtime/app/host_keys_linux.cpp")
 target_include_directories(Condemned2ShaderPrep PRIVATE "${C2_SDK}/runtime" "${C2_ROOT}/src"
     "${C2_VKD3D}/include" "${C2_VKD3D}/build-native/include")

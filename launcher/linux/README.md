@@ -1,6 +1,8 @@
 # Native Linux launcher
 
-Version 0.2 is experimental. The native runtime includes the Windows 0.2 display-gamma, inline-prompt spacing, and controller menu-cursor fixes. Native builds and focused component checks passed; Linux GPU presentation, physical-controller, full-game, and Steam Deck testing remain outstanding.
+Version 0.2.1 is experimental. It includes the launcher updater, optional XeGTAO ambient occlusion, experimental HDR settings and fullscreen-video cursor handling, alongside the retained 0.2 display-gamma, inline-prompt spacing, and controller menu-cursor fixes. Native builds and focused component checks passed; native Linux HDR output, broad GPU presentation, physical-controller, full-game, and Steam Deck testing remain outstanding.
+
+In-game **Graphics > Quality > Ambient occlusion** offers Off, Low, Medium and High. **Graphics > Display** offers HDR, peak brightness and paper white with a 15-second Keep/Revert preview. AO and HDR default to **Off**. Native HDR needs a display path exposing the required FP16/scRGB Vulkan format and color space; unsupported output falls back to SDR. This capability path has not established HDR output on native Linux hardware.
 
 This GTK 3 frontend uses the same verified setup backend as the Windows launcher. It never invokes Wine or Proton. Prepare and Play require the real native Linux runtime and preparation tools; missing files are reported by the backend before installation begins.
 
@@ -29,7 +31,9 @@ Saves and checkpoint history are in **hdd/** at the package root; PC settings an
 
 Preparation needs temporary space for the new data. After verification and activation, setup removes superseded installer-owned game-data folders; the original ISO/title update and unknown user files stay in place. No second full installation or save transfer is required. If extraction was interrupted, close both applications and extract the package again. Resolve preparation errors and use **Try again**; manual package replacement is not automatically rolled back. Keep your save/settings backup until your checkpoint loads.
 
-Check updates is optional and runs only when selected. It checks the project's GitHub releases in the background, then offers a link to a newer release. It never downloads or installs an update automatically; installation progress and prepared files are unaffected by an offline check. Project licensing and presentation-art credits are included under `licenses/`.
+Check for updates is optional and runs only when selected. When a newer release includes a verified Linux package, **Install update** downloads and checks it, then closes and reopens the launcher to prepare the updated game in the same folder. **View release** opens the release page. Nothing is installed until you choose Install update; close the game first and keep a backup of **hdd/** and **settings.toml**. Your source **assets/**, saves, settings and unrelated files stay in place.
+
+You can cancel the download before the restart handoff. Failed downloads leave the existing game available; an interrupted file replacement is recovered before the launcher opens again. Keep the recovery files in **launcher/update/** until recovery finishes. Preparation still needs temporary disk space and removes superseded installer-owned game data only after verification. A 0.1 or 0.2 launcher that only offers **View release** needs a manual same-folder upgrade to 0.2.1 once to gain **Install update** for later compatible releases. Project licensing and presentation-art credits are included under `licenses/`.
 
 Diagnostic run is off whenever the launcher starts. Enable it before Play to record troubleshooting logs and allow frame captures for that launch; output goes under `launcher/diagnostics/`. It does not affect preparation or update checks, and the preference is not saved.
 

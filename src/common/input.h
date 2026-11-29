@@ -104,6 +104,7 @@ void BeginSettingsKeyCapture();
 uint32_t TakeSettingsKey(); // Fresh VK; Escape/Delete are returned so the UI can cancel/clear.
 void EndSettingsKeyCapture();
 void InputWindow(void* window);
+void RefreshVideoCursor();
 void KeyboardPad(int port, input::Pad& pad);
 bool KeyboardMessage(void* window, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result);
 // Save-only simulation pauses retain held locomotion, never action presses.
