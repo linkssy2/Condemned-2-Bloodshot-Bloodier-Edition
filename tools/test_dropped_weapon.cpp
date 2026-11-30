@@ -90,6 +90,8 @@ void Poses() {
     Unchanged(ctx,[&]{ForgetDroppedWeaponBody(ctx,nullptr);return 0;});Check(forgets==1&&!registered&&!poses[0].state,"pickup/destruction clears physical registration and cached pose");
     Register(ctx);Check(registrations==2&&registered,"save-load reconstruction uses same native body hook");
     ctx=Setup();allow=false;Register(ctx);Check(!poses[0].state&&!SyncDroppedWeaponPose(ctx,nullptr),"registry rejection leaves native behavior intact");
+    registered=true;Check(!SyncDroppedWeaponPose(ctx,nullptr)&&poses[0].state==state,"weapon enabled after creation starts with current pose baseline");F(raw+272,1);Check(SyncDroppedWeaponPose(ctx,nullptr),"weapon enabled after creation tracks later native movement");
+    for(auto& p:poses)p.state=state+256;Check(!SyncDroppedWeaponPose(ctx,nullptr)&&poses[0].state==state,"re-enable reclaims stale pose slots after repeated toggle cycles");
     ctx=Setup();throws=true;bool caught=false;try{Register(ctx);}catch(const std::runtime_error&){caught=true;}Check(caught&&!poses[0].state,"registration exception leaves no pose scope");
     ctx=Setup();Register(ctx);throws=true;caught=false;try{Unchanged(ctx,[&]{return KeepDroppedWeaponSupported(ctx,nullptr);});}catch(const std::runtime_error&){caught=true;}Check(caught,"native support error propagates without guest corruption");
     ctx=Setup();for(auto& p:poses)p.state=state+256;Register(ctx);Check(poses[0].state==state,"old-world stale pose cache reclaimed before capacity is exhausted");

@@ -18,6 +18,43 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SDK_BASE = "acb3d86cac9205bfad6f9b8493ba48db8cd5a6d1"
 SDK_ORIGIN = "https://github.com/TGP482/Xbox360XEXRecomp.git"
+REX_ROOT = "third_party/rexliveless"
+REX_BASE = "444ef71ba3ee906526e7b96a5f442ceb1a7836fc"
+REX_ORIGIN = "https://github.com/masterspike52/RexLiveless.git"
+# Enumerate this integration: never walk a vendor checkout's accounts, optional
+# sounds, downloaded themes/photos, build products or unreviewed new assets.
+REX_TEXT = {
+    f"{REX_ROOT}/{name}" for name in (
+        "CMakeLists.txt", "README.md", "tools/prepare_assets.py",
+        "assets/fonts/OFL.txt", "assets/keys/LICENSE.txt", "assets/gamerpics/README.md",
+        "include/rexglue_guide/guide.h", "include/rex/utility.h", "include/rex/ui/ui_system.h",
+        "third_party/nlohmann/json.hpp", "third_party/nlohmann/LICENSE.MIT",
+        "third_party/stb/stb_image.h", "third_party/stb/stb_image_write.h", "third_party/stb/LICENSE.txt",
+    )
+} | {
+    f"{REX_ROOT}/src/{name}" for name in (
+        "account_info.h", "assets.cpp", "assets.h", "audio.cpp", "audio.h", "backend.h",
+        "enumerator.cpp", "enumerator.h", "file_picker.cpp", "file_picker.h",
+        "guest_exports.inc", "guest.cpp", "guest.h", "guide.cpp", "guide_account.cpp",
+        "guide_common.h", "guide_config.cpp", "guide_dialog.h", "guide_draw.cpp",
+        "guide_draw_list.cpp", "guide_friends.cpp", "guide_game_gamerpics.cpp", "guide_games.cpp",
+        "guide_input.cpp", "guide_menu_rows.cpp", "guide_menus.cpp", "guide_messages.cpp",
+        "guide_pages.cpp", "guide_popups.cpp", "guide_preferences.cpp", "guide_themes.cpp",
+        "http.cpp", "http.h", "image.cpp", "image.h", "input.cpp", "input.h",
+        "key_icons.cpp", "key_icons.h", "keyboard.cpp", "keyboard.h", "live.h",
+        "live_sessions.cpp", "live_sessions.h", "live_stats.cpp", "live_stats.h",
+        "live_storage.cpp", "live_storage.h", "log.h", "mock_backend.cpp", "net.cpp", "net.h",
+        "photo.cpp", "photo.h", "server_backend.cpp", "theme_background.cpp", "theme_background.h",
+        "themes.cpp", "themes.h", "ui.cpp", "ui.h", "xam_keyboard.cpp", "xam_live.cpp", "xlivebase_app.h",
+    )
+}
+REX_TESTS = {
+    "tests/rexliveless_backend_order_test.cpp", "tests/rexliveless_guest_fixture.h",
+    "tests/rexliveless_runtime_test.cpp", "tests/rexliveless_matchmaking_test.cpp",
+    "tools/rexliveless_tests.cmake", "tools/rexliveless_log_test.cpp",
+    "tools/rexliveless_input_test.cpp", "tools/rexliveless_backend_test.cpp",
+    "tools/rexliveless_matchmaking_fixture.py",
+}
 ROOT_FILES = {
     ".gitattributes", ".gitignore", "CMakeLists.txt", "CMakePresets.json",
     "build.bat", "release.bat", "Play Condemned 2.cmd", "VC-RUNTIME.txt",
@@ -34,18 +71,20 @@ SOURCE_TREES = (
     "sdk/cmake", "sdk/runtime", "sdk/tools", "sdk/xdk", "sdk/third_party", "sdk/harness",
 )
 EXPLICIT_TEXT = {
+    "docs/INTEGRATION_CREDITS.md", "docs/REXLIVELESS_PROVENANCE.md",
     "launcher/Launcher.cs", "launcher/MainWindow.xaml", "launcher/app.manifest",
     "launcher/setup_backend.py", "launcher/disc_manifest.json", "launcher/release_updates.py",
     "launcher/release_download.py", "launcher/release_install.py",
     "launcher/README.md", "launcher/assets/CREDITS.md",
     "resources/cursor_ids.h", "resources/cursors.rc", "resources/game_entry.rc",
     "resources/dead-crow-cursor.txt", "sdk/LICENSE", "sdk/README.md", "sdk/SDK_VERSION",
+    "resources/prompts/README.md",
     "sdk/THIRD_PARTY.txt", "tools/title_update/LICENSE.Xenia",
     "tools/title_update/mspack/COPYING.LIB",
     "src/common/shaders/xegtao/LICENSE",
     *("sdk/runtime/cpu/freestanding/" + name
       for name in ("cmath", "cstdint", "cstring", "limits", "type_traits")),
-}
+} | REX_TEXT | REX_TESTS
 PRESENTATION = {
     "launcher/assets/cover-bloodier-title.png": "Edited retail cover; final baked Bloodier Edition title",
     "launcher/assets/menu-background.png": "Extracted native menu background",
@@ -55,12 +94,51 @@ PRESENTATION = {
     "resources/fonts/MiramontePro.ttf": "Original game UI font",
     "resources/fonts/MiramonteProBold.ttf": "Original game UI font",
     "resources/dead-crow-cursor.png": "Authored generated crow cursor; resources/dead-crow-cursor.txt",
+    "resources/prompts/playstation.png": "Authored generated PlayStation prompt sheet; resources/prompts/README.md",
+    "resources/prompts/switch.png": "Authored generated Nintendo prompt sheet; resources/prompts/README.md",
 }
+PRESENTATION.update({
+    f"{REX_ROOT}/assets/icons/{name}.png":
+        "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md"
+    for name in (
+        "account_n", "friends_n", "preferences_n", "privacy_n", "system_n", "turnoff_n",
+        "apps_n", "pin_n", "music_n", "key_rb_n", "key_ls_n", "key_cursor_lb_n", "key_cursor_rb_n",
+        "key_start_n", "key_lt_n", "apple", "linux", "android", "switch", "playstation",
+    )
+})
+PRESENTATION.update({
+    f"{REX_ROOT}/assets/gamerpics/{index}.png":
+        "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md"
+    for index in range(9)
+})
+PRESENTATION.update({
+    f"{REX_ROOT}/assets/fonts/selawik_{weight}.ttf": "Selawik font; assets/fonts/OFL.txt"
+    for weight in ("regular", "semibold", "light")
+})
+PRESENTATION.update({
+    f"{REX_ROOT}/assets/keys/{name}.png": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt"
+    for name in (
+        "xbox_button_color_a", "xbox_button_color_b", "xbox_button_color_x", "xbox_button_color_y",
+        "xbox_lb", "xbox_rb", "xbox_lt", "xbox_rt", "xbox_stick_l_press", "xbox_button_start", "xbox_button_menu",
+        "playstation_button_color_cross", "playstation_button_color_circle", "playstation_button_color_square",
+        "playstation_button_color_triangle", "playstation_trigger_l1", "playstation_trigger_r1",
+        "playstation_trigger_l2", "playstation_trigger_r2", "playstation_button_l3",
+        "playstation3_button_start", "playstation4_button_options", "playstation5_button_options",
+        "switch_button_a", "switch_button_b", "switch_button_x", "switch_button_y", "switch_button_l",
+        "switch_button_r", "switch_button_zl", "switch_button_zr", "switch_stick_l_press", "switch_button_plus",
+        "steamdeck_button_a", "steamdeck_button_b", "steamdeck_button_x", "steamdeck_button_y",
+        "steamdeck_button_l1", "steamdeck_button_r1", "steamdeck_button_l2", "steamdeck_button_r2",
+        "steamdeck_stick_l_press", "steamdeck_button_options", "keyboard_arrow_left", "keyboard_arrow_right",
+        "keyboard_tab_icon", "keyboard_shift_icon", "keyboard_capslock_icon", "keyboard_backspace_icon",
+        "keyboard_space_icon", "keyboard_enter", "mouse_left", "keyboard_escape",
+    )
+})
 DOC_IMAGES = {
     "docs/images/forensic-examination.png",
     "docs/images/launcher.png", "docs/images/pc-controls.png",
 }
 DERIVED_SOURCE = {
+    "src/common/controller_prompt_pixels.h": "Normalized authored controller presentation artwork; resources/prompts/README.md",
     "src/common/gps_prompt_font.h": "Rasterized Miramonte presentation glyphs, not gameplay data",
     "src/common/native_option_shapes.h": "Measured native option outline geometry",
     "src/game/tool_arrow_pixels.h": "Measured native arrow silhouette; native pixels loaded from user data",
@@ -194,10 +272,11 @@ def collect_source(root):
     names = source_names(root)
     if missing := required - set(names):
         raise ValueError("Required source inputs absent: " + ", ".join(sorted(missing)))
-    if (root / "sdk/.git").exists():
-        commit = subprocess.check_output(["git", "-C", str(root / "sdk"), "rev-parse", "HEAD"], text=True).strip()
-        if commit != SDK_BASE:
-            raise ValueError("SDK base changed; review and update source provenance before export")
+    for tree, base in (("sdk", SDK_BASE), (REX_ROOT, REX_BASE)):
+        if (root / tree / ".git").exists():
+            commit = subprocess.check_output(["git", "-C", str(root / tree), "rev-parse", "HEAD"], text=True).strip()
+            if commit != base:
+                raise ValueError(f"{tree} base changed; review and update source provenance before export")
     known = known_game_hashes(root)
     entries = []
     for name in names:
@@ -217,8 +296,13 @@ def collect_source(root):
         "schema": 1, "kind": "source", "policy": "No playable game data; documented presentation assets retained",
         "sdk": {"origin": SDK_ORIGIN, "base_commit": SDK_BASE,
                 "local_changes": "Current patched SDK source is included; per-file hashes below are authoritative"},
+        "rexliveless": {"origin": REX_ORIGIN, "base_commit": REX_BASE,
+                       "local_changes": "Native runtime/UI adapter changes included; per-file hashes are authoritative",
+                       "license_status": "User confirmed permission covering RexLiveless code and assets on 2026-11-29; not an upstream MIT license",
+                       "credits": "docs/INTEGRATION_CREDITS.md"},
         "limitations": ["An allowlist, known retail hashes and filename/signature checks are not a license grant",
-                        "No game executable, generated PPC or runtime game DLL is included; building needs user-supplied game data"],
+                        "No game executable, generated PPC or runtime game DLL is included; building needs user-supplied game data",
+                        "Prepared as a private review candidate; no publication performed"],
         "files": entries,
     }
 

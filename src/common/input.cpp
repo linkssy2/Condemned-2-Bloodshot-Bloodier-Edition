@@ -46,8 +46,10 @@ bool controller_interact = false, controller_interact_gate = true;
 bool captured = false, released_cursor = false, capture_posted = false;
 bool cursor_flag_owned = false;
 bool cursor_in_client = false, cursor_overridden = false;
+bool cursor_recheck = false;
 bool fullscreen_video = false;
 bool settings_open = false, capture_key = false;
+bool guide_open = false;
 bool settings_menu_mouse = false;
 uint32_t captured_key = 0;
 std::array<bool, 256> host_down{}, capture_ignore{}, close_ignore{};
@@ -87,6 +89,7 @@ bool absolute_valid = false;
 int32_t absolute_x = 0, absolute_y = 0;
 InputPreferences preferences = DefaultInputPreferences();
 std::atomic<PromptDevice> prompt_device{PromptDevice::KeyboardMouse};
+input::PadFamily prompt_family = input::PadFamily::Xbox;
 bool pointer_position_valid = false;
 int pointer_x = 0, pointer_y = 0;
 
@@ -176,6 +179,7 @@ uint32_t Blocked(bool mouse = false) {
     if (input::KeyboardPort() < 0) reason |= 8;
     if (settings_open) reason |= 16;
     if (NativeLoadPreparing()) reason |= 32;
+    if (guide_open) reason |= 64;
     return reason;
 }
 bool ForensicQuestionsActive() { return forensic_owner && forensic_mode!=ForensicInputMode::Examine; }
@@ -358,7 +362,7 @@ void TraceCapture(const char* site) {
     static uint32_t previous = ~0u, count = 0;
     if (state != previous && count++ < 96) {
         previous = state;
-        LOGR("input: mouse state %s raw=%u gameplay=%u captured=%u released=%u blocked=%u (1=focus 2=hidden 4=host-ui 8=port 16=settings 32=loading)",
+        LOGR("input: mouse state %s raw=%u gameplay=%u captured=%u released=%u blocked=%u (1=focus 2=hidden 4=host-ui 8=port 16=settings 32=loading 64=guide)",
              site, raw_ready, gameplay, captured, released_cursor, blocked);
     }
 }
@@ -366,8 +370,8 @@ void UpdateCursor() {
     const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
     const bool active_client = cursor_in_client &&
         active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active);
-    const bool menu_cursor = !captured && (!gameplay || settings_open) && active_client;
-    const bool hide = captured || (active_client && fullscreen_video && !settings_open) ||
+    const bool menu_cursor = !captured && (!gameplay || settings_open || guide_open) && active_client;
+    const bool hide = captured || (active_client && fullscreen_video && !settings_open && !guide_open) ||
         (menu_cursor && prompt_device.load(std::memory_order_relaxed) == PromptDevice::Controller);
     const auto custom = menu_cursor && !hide ? MenuCursor() : nullptr;
     if (hide || custom) {
@@ -390,6 +394,24 @@ void UpdateCursor() {
         if (cursor_flag_owned && ImGui::GetCurrentContext())
             ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
         cursor_flag_owned = cursor_overridden = false;
+    }
+    if (TraceEnabled()) {
+        const bool imgui_cursor_blocked = ImGui::GetCurrentContext() &&
+            (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange);
+        const uint32_t state = uint32_t(fullscreen_video) | (uint32_t(settings_open) << 1) |
+            (uint32_t(guide_open) << 2) | (uint32_t(active_client) << 3) |
+            (uint32_t(cursor_in_client) << 4) | (uint32_t(gameplay) << 5) |
+            (uint32_t(captured) << 6) | (uint32_t(menu_cursor) << 7) |
+            (uint32_t(hide) << 8) | (uint32_t(custom != nullptr) << 9) |
+            (uint32_t(cursor_overridden) << 10) | (uint32_t(imgui_cursor_blocked) << 11);
+        static uint32_t previous = ~0u, count = 0;
+        if (state != previous && count < 96) {
+            previous = state;
+            ++count;
+            LOGR("input: cursor policy video=%u settings=%u guide=%u active_client=%u in_client=%u gameplay=%u captured=%u menu=%u hide=%u custom=%u override=%u imgui_block=%u",
+                fullscreen_video, settings_open, guide_open, active_client, cursor_in_client,
+                gameplay, captured, menu_cursor, hide, custom != nullptr, cursor_overridden, imgui_cursor_blocked);
+        }
     }
 }
 void LocateCursor() {
@@ -421,6 +443,7 @@ void ReleaseMouse() {
 // Guest hooks post requests; cursor ownership changes only on the window thread.
 void ReconcileCapture() {
     capture_posted = false;
+    if (std::exchange(cursor_recheck, false)) LocateCursor();
     if (!WantCapture()) { ReleaseMouse(); return; }
 #ifdef _WIN32
     app::HostRect client;
@@ -459,8 +482,16 @@ void RequestCapture() {
     if (app::HostThread() == window_thread) ReconcileCapture();
     else if (!capture_posted) capture_posted = app::PostHostMessage(window, kCaptureMessage, 0, 0);
 }
-void SetPromptDevice(PromptDevice device) {
-    if (prompt_device.exchange(device, std::memory_order_relaxed) != device)
+void SetPromptDevice(PromptDevice device, input::PadFamily family = input::PadFamily::Xbox) {
+    bool changed;
+    {
+        // Writers own UiLock; the GPU snapshot also needs the device and its
+        // family together, without taking that UI lock from the render thread.
+        std::lock_guard lock(gps_prompt_mutex);
+        if (device == PromptDevice::Controller) prompt_family = family;
+        changed = prompt_device.exchange(device, std::memory_order_relaxed) != device;
+    }
+    if (changed)
         RequestCapture(); // Cursor ownership stays on the window thread, including controller polling.
 }
 void SetKey(uint32_t key, bool down, bool repeat = false) {
@@ -699,11 +730,11 @@ uint32_t KeyboardBindingKey(const InputPreferences& value, InputAction action) {
 }
 PromptState GetPromptState() {
     std::lock_guard lock(app::UiLock());
-    return {ActivePromptDevice(), gameplay, melee, preferences};
+    return {ActivePromptDevice(), gameplay, melee, preferences, prompt_family};
 }
 GpsPromptSnapshot GetGpsPromptSnapshot() {
     std::lock_guard lock(gps_prompt_mutex);
-    return {gps_prompt_keys,ActivePromptDevice()};
+    return {gps_prompt_keys,ActivePromptDevice(),prompt_family};
 }
 
 InputPreferences DefaultInputPreferences() {
@@ -825,6 +856,18 @@ void SetSettingsMenuOpen(bool open) {
     }
     ClearInput(); RequestCapture();
 }
+void SetGuideInputOpen(bool open) {
+    std::lock_guard lock(app::UiLock());
+    if (guide_open == open) return;
+    guide_open = open;
+    cursor_recheck = true; // Recheck after ImGui's mouse-capture handoff, on the window thread.
+    ReleaseInteractHold();
+    ClearInput(); ResetMenuMouse();
+    close_ignore = host_down;
+    if (!open)
+        for (size_t i = 0; i < previous_pads.size(); ++i) pad_release_gate[i] = PadHeld(previous_pads[i]);
+    RequestCapture();
+}
 void SetSettingsMenuMousePassthrough(bool enabled) {
     std::lock_guard lock(app::UiLock());
     enabled = enabled && settings_open;
@@ -938,10 +981,14 @@ void ObserveGunMelee(uint32_t player, uint32_t weapon, bool ready) {
         gun_melee_phase=GunMeleePhase::Strike;TraceGunMelee("ready");
     } else if (gun_melee_phase==GunMeleePhase::Strike && !ready) ReleaseGunMeleeHold("readiness lost");
 }
-void CompleteGunMelee(uint32_t player, uint32_t weapon) {
+bool CompleteGunMelee(uint32_t player, uint32_t weapon) {
     std::lock_guard lock(app::UiLock());
     if (gun_melee_phase==GunMeleePhase::Strike && gun_melee_triggered &&
-        player==gun_melee_player && weapon==gun_melee_weapon) ReleaseGunMeleeHold("dispatch consumed");
+        player==gun_melee_player && weapon==gun_melee_weapon && GunMeleeAllowed() &&
+        app::HostTicks()<gun_melee_deadline) {
+        ReleaseGunMeleeHold("dispatch consumed");return true;
+    }
+    return false;
 }
 MouseDelta ConsumeMouseDelta() {
     std::lock_guard lock(app::UiLock());
@@ -1119,6 +1166,7 @@ bool KeyboardMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, int
         const bool was_down = host_down[mouse_key];
         const bool tool_release = was_down && !close_ignore[mouse_key] && !keys[mouse_key].suppress;
         ObserveHostKey(mouse_key, mouse_down);
+        if (guide_open) { ClearMouse(); return false; }
         ObserveToolRelease(mouse_key,mouse_down,tool_release);
         if (close_ignore[mouse_key]) return false;
         if(tutorial&&InteractKey(mouse_key)) {
@@ -1148,6 +1196,8 @@ bool KeyboardMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, int
     const bool was_down = key < host_down.size() && host_down[key];
     const bool tool_release = was_down && key<keys.size() && !close_ignore[key] && !keys[key].suppress;
     if (down || up) ObserveHostKey(uint32_t(key), down, repeat);
+    if (key == VK_F10 && (down || up)) return false;
+    if (guide_open && (down || up)) { ClearInput(); return false; }
     if (down && key > 0 && key < keys.size() && !repeat && !was_down &&
         !close_ignore[key] && MenuMouseAllowed(true)) menu_activity = true;
     if (up) ObserveToolRelease(uint32_t(key),false,tool_release);
@@ -1204,7 +1254,7 @@ void KeyboardPad(int port, input::Pad& pad) {
         const app::HostWindow active = static_cast<app::HostWindow>(app::Window());
         if (port == 0 && active && app::FocusedWindow() == active && !app::Minimized(active) && app::Visible(active) &&
             PadActuated(pad, previous_pads[port])) {
-            SetPromptDevice(PromptDevice::Controller);
+            SetPromptDevice(PromptDevice::Controller, pad.family);
             tool_offset = {}; tool_mouse_owned = false;
             tool_release_component = tool_release_selection = 0;
         }
@@ -1223,8 +1273,8 @@ void KeyboardPad(int port, input::Pad& pad) {
             }
         }
         if (port == 0) settings_pad = pad;
-        if (settings_open || pad_release_gate[port]) {
-            if (!settings_open && !PadHeld(pad)) pad_release_gate[port] = false;
+        if (settings_open || guide_open || pad_release_gate[port]) {
+            if (!settings_open && !guide_open && !PadHeld(pad)) pad_release_gate[port] = false;
             else {
                 bool connected = pad.connected || port == keyboard;
                 pad = {}; pad.connected = connected;

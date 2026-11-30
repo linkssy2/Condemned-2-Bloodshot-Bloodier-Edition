@@ -23,7 +23,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 namespace Condemned2
 {
@@ -408,7 +408,7 @@ namespace Condemned2
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.2.1 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.3 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;

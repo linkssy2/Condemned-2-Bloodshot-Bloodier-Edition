@@ -1,5 +1,6 @@
 #include "corpse_grab_hooks.h"
 #include "common/input.h"
+#include "common/graphics_settings.h"
 #include "cpu/dispatch.h"
 #include <algorithm>
 #include <array>
@@ -100,6 +101,7 @@ std::atomic<bool> stop{false};
 bool held_before=false, latched=false;
 double hold_started=0;
 uint32_t last_world=0;
+std::atomic<uint64_t> settings_revision{0};
 
 bool Eligible(Character c) {
     return Range(c.fx,180)&&kernel::R32(c.fx)==kCharacterTable&&kernel::R32(c.fx+4)&&
@@ -360,6 +362,7 @@ bool BoundsPoint(Native& n,uint32_t object,Vec& point) {
 }
 bool Same(Vec a,Vec b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
 bool TrackProxy(Native& n,const Grab& g) {
+    if(!condemned2::RagdollChangesEnabled())return false;
     if(g.physics!=kServerPhysics)return true;
     {std::lock_guard lock(state_mutex);for(const auto& p:proxies)
         if(p.character.fx==g.character.fx&&p.character.object==g.character.object&&p.object==g.object&&p.world==g.world&&p.proxy==Hitbox(g.character))return true;}
@@ -393,6 +396,7 @@ void UpdateProxy(PPCContext& ctx,uint32_t fx) {
     {std::lock_guard lock(state_mutex);for(const auto& p:proxies)if(p.character.fx==fx){old=p;break;}}
     if(!old.character.fx)return;
     Native n(ctx);if(!n)return;
+    if(!condemned2::RagdollChangesEnabled()){RestoreProxy(n,fx);return;}
     if(!FullRagdoll(old.character)||World()!=old.client_world||ServerWorld()!=old.world||
        ServerObject(old.character)!=old.object||Hitbox(old.character)!=old.proxy){RestoreProxy(n,fx);return;}
     Pose owner;Vec center;
@@ -444,6 +448,7 @@ void PhysicsStep(PPCContext& ctx,uint8_t*) {
     std::lock_guard physics_lock(physics_mutex);
     Grab g;{std::lock_guard lock(state_mutex);g=grab;}
     if(!g.body||uint32_t(ctx.r[3])!=g.body||stop)return;
+    if(!condemned2::RagdollChangesEnabled()||settings_revision!=condemned2::RagdollChangesRevision()){stop=true;return;}
     const float dt=float(ctx.f[1]);
     if(!condemned2::InteractContextActive(false)||!PlayerReady(g.player)||!GrabValid(g)||
        !(dt>0&&dt<=1.f/30.f)||Now()-g.target_time>0.25){stop=true;return;}
@@ -473,6 +478,7 @@ void WakeGrab(Native& n) {
     std::lock_guard physics_lock(physics_mutex);
     Grab g;{std::lock_guard lock(state_mutex);g=grab;}
     if(!g.body||stop)return;
+    if(!condemned2::RagdollChangesEnabled()||settings_revision!=condemned2::RagdollChangesRevision()){stop=true;return;}
     if(!condemned2::InteractContextActive(false)||!PlayerReady(g.player)||
        !GrabValid(g)){
         stop=true;return;
@@ -581,6 +587,23 @@ void Tick(PPCContext& ctx,double now) {
     Native n(ctx);if(!n){stop=true;return;}
     const uint32_t world=World(),player=Player();
     if(world!=last_world){Release(n,"world changed");std::lock_guard lock(state_mutex);characters={};proxies={};last_world=world;held_before=false;latched=true;}
+    const uint64_t revision=condemned2::RagdollChangesRevision();
+    if(settings_revision!=revision) {
+        Release(n,"ragdoll setting changed");
+        TickWalk(n,player,false);
+        std::lock_guard physics_lock(physics_mutex);
+        std::array<ProxyFollow,256> old;{std::lock_guard lock(state_mutex);old=proxies;}
+        for(const auto& p:old)if(p.character.fx)RestoreProxy(n,p.character.fx);
+        {std::lock_guard lock(weapon_contact_mutex);for(auto& r:weapon_contacts){r.ready=false;r.support={};r.support_next=0;}}
+        settings_revision=revision;held_before=false;latched=true;
+    }
+    if(!condemned2::RagdollChangesEnabled()) {
+        Release(n,"ragdoll changes disabled");
+        TickWalk(n,player,false);
+        TickWeaponContacts(n);
+        held_before=false;latched=true;
+        return;
+    }
     Vec origin,direction;
     const bool active=condemned2::InteractContextActive()&&world&&Camera(n,player,origin,direction);
     TickWalk(n,player,active);
@@ -638,15 +661,19 @@ bool RegisterCorpseWeaponBody(PPCContext& ctx,uint32_t owner,CorpseWeaponKind ki
         auto slot=std::find_if(weapon_contacts.begin(),weapon_contacts.end(),[&](const auto& r){return r.owner==owner&&r.kind==kind;});
         if(slot==weapon_contacts.end())slot=std::find_if(weapon_contacts.begin(),weapon_contacts.end(),[](const auto& r){return !r.owner;});
         if(slot==weapon_contacts.end())return false;
-        if(SameWeapon(*slot,record)&&slot->ready)return true;
+        if(SameWeapon(*slot,record)&&slot->ready)return condemned2::RagdollChangesEnabled();
+        if(!condemned2::RagdollChangesEnabled())record.ready=true;
         *slot=record;
     }
+    if(!condemned2::RagdollChangesEnabled())return false;
     return RefreshWeaponContact(n,record);
 }
 bool IsRegisteredCorpseWeapon(uint32_t owner,CorpseWeaponKind kind) {
+    if(!condemned2::RagdollChangesEnabled())return false;
     WeaponContactRecord record;return WeaponRecord(owner,kind,record)&&record.ready;
 }
 bool CorpseWeaponSolverHandlesBody(uint32_t owner,CorpseWeaponKind kind,uint32_t corpse_body) {
+    if(!condemned2::RagdollChangesEnabled())return false;
     WeaponContactRecord record;WeaponCorpseSupport corpse;
     if(!WeaponRecord(owner,kind,record)||!record.ready||!WeaponCorpse(corpse_body,record.world,corpse))return false;
     const uint32_t weapon_info=kernel::R32(record.raw+44),corpse_info=kernel::R32(corpse.raw+44);
@@ -658,7 +685,7 @@ void ForgetCorpseWeaponBody(uint32_t owner,CorpseWeaponKind kind) {
 }
 void ObserveCorpseWeaponContact(uint32_t owner,CorpseWeaponKind kind,uint32_t body_a,
     uint32_t body_b,const float normal[3],bool ignored) {
-    if(ignored||!normal)return;
+    if(!condemned2::RagdollChangesEnabled()||ignored||!normal)return;
     const Vec direction{normal[0],normal[1],normal[2]};
     if(!Finite(direction)||std::abs(Dot(direction,direction)-1)>0.01f)return;
     WeaponContactRecord record;if(!WeaponRecord(owner,kind,record)||!(record.ready||record.refreshing))return;
@@ -673,6 +700,7 @@ void ObserveCorpseWeaponContact(uint32_t owner,CorpseWeaponKind kind,uint32_t bo
     if(Trace()&&reports.fetch_add(1)<64)LOGR("weapon corpse: native contact owner=%08X kind=%u weapon=%08X corpse=%08X limb=%08X",owner,unsigned(kind),record.body,support.object,support.body);
 }
 bool HasCorpseWeaponSupport(PPCContext& ctx,uint32_t owner,CorpseWeaponKind kind) {
+    if(!condemned2::RagdollChangesEnabled())return false;
     std::lock_guard physics_lock(physics_mutex);
     WeaponContactRecord record;if(!WeaponRecord(owner,kind,record)||!record.ready)return false;
     if(kind==CorpseWeaponKind::Thrown&&!WeaponPickup(owner))return false;
@@ -713,6 +741,7 @@ bool TraceThrownCorpse(PPCContext& ctx,uint32_t ignored_object,const float from[
     const float to[3],float max_fraction,CorpseSegmentHit& hit,CorpseSegmentTrace* trace) {
     if(trace)*trace={};
     const auto reject=[&](const char* reason){if(trace)trace->reason=reason;return false;};
+    if(!condemned2::RagdollChangesEnabled())return reject("ragdoll changes disabled");
     if(!from||!to||!std::isfinite(max_fraction)||max_fraction<=0||max_fraction>1)return reject("invalid segment bound");
     const Vec start{from[0],from[1],from[2]},end{to[0],to[1],to[2]},delta=end-start;
     const float length2=Dot(delta,delta);

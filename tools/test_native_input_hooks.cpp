@@ -24,6 +24,10 @@ using MouseDelta = decltype(condemned2::ConsumeMouseDelta());
 MouseDelta pending;
 bool hud, invert, weapon_melee, captured, melee, save_only_mode;
 bool tutorial_active;
+bool gun_mode_blocked=false;
+bool dedicated_request=false;
+uint32_t native_mode_result=0;
+uint32_t native_mode_caller=0x823B0610;
 uint32_t uncommitted_page=0;
 unsigned camera_calls, hud_calls, weapon_calls, consume_calls, melee_calls, passed;
 uint32_t queried_weapon;
@@ -53,7 +57,8 @@ void Reset() {
     kernel::W32(0x8294C9F8,kServer);
     pending = {4.0f, 3.0f};
     hud = invert = weapon_melee = captured = melee = save_only_mode = false;
-    tutorial_active=false;uncommitted_page=0;
+    tutorial_active=false;gun_mode_blocked=false;uncommitted_page=0;dedicated_request=false;
+    native_mode_caller=0x823B0610;
     camera_calls = hud_calls = weapon_calls = consume_calls = melee_calls = queried_weapon = 0;
     observed_player=observed_weapon=completed_player=completed_weapon=gun_observations=gun_completions=0;observed_ready=false;
     ResetNativePauseState();
@@ -67,8 +72,9 @@ void SetMeleeInput(bool active) { melee = active; ++melee_calls; }
 void ObserveGunMelee(uint32_t player,uint32_t weapon,bool ready) {
     ++gun_observations;observed_player=player;observed_weapon=weapon;observed_ready=ready;
 }
-void CompleteGunMelee(uint32_t player,uint32_t weapon) {
+bool CompleteGunMelee(uint32_t player,uint32_t weapon) {
     ++gun_completions;completed_player=player;completed_weapon=weapon;
+    const bool result=dedicated_request;dedicated_request=false;return result;
 }
 MouseDelta ConsumeMouseDelta() { ++consume_calls; auto result = pending; pending = {}; return result; }
 float MouseRadiansPerCount() { return 0.25f; }
@@ -78,6 +84,7 @@ namespace mem {
 bool IsCommitted(uint32_t address){const auto page=address&~4095u;if(page==uncommitted_page)return false;for(auto p:kPages)if(p==page)return true;return false;}
 }
 
+PPC_FUNC(__imp__sub_826B74B8) { ctx.r[3]=gun_mode_blocked;ctx.r[11]=0xDEADBEEF; }
 PPC_FUNC(__imp__sub_82306DD8) {
     Check(base == kernel::g_base, "original camera receives guest memory base");
     ++camera_calls;
@@ -108,8 +115,15 @@ PPC_FUNC(__imp__sub_82302DB0) {
 
 #include "../src/game/input_hooks.cpp"
 
+void __imp__sub_823B0468(PPCContext& ctx,uint8_t* base) {
+    ctx.lr=native_mode_caller;
+    sub_826B74B8(ctx,base);
+    native_mode_result=uint32_t(ctx.r[3]);
+    Check(ctx.r[11]==0xDEADBEEF,"mode override preserves native side effects");
+}
+
 namespace {
-void ResetNativePauseState() { simulation_paused.store(false);save_pause.store(SavePause::None);gun_melee_firearm.store(0); }
+void ResetNativePauseState() { simulation_paused.store(false);save_pause.store(SavePause::None);gun_melee_firearm.store(0);player_menu_owner.store(0);player_menu_until.store(0); }
 #ifndef C2_TEST_DIRECTION_CLEANUP
 #define C2_TEST_DIRECTION_CLEANUP 1
 #endif
@@ -274,16 +288,43 @@ int main() {
 
     DirectionCases();
 
+    for(bool dedicated:{false,true})for(bool blocked:{false,true})for(bool exact_site:{false,true}) {
+        Reset();ClassifyGun();dedicated_request=dedicated;gun_mode_blocked=blocked;
+        native_mode_caller=exact_site?0x823B0610:0x823B0508;
+        GunCompletion();PPCContext ctx{};ctx.r[3]=kWeapon;
+        sub_823B0468(ctx,kernel::g_base);
+        Check(native_mode_result==uint32_t(blocked&&!(dedicated&&exact_site)),
+              "only dedicated gun melee bypasses the exact standing restriction; LMB and other mode queries remain native");
+        Check(!active_gun_bash&&!pending_gun_bash,"dispatch authorization ends when native weapon returns");
+        ctx.r[3]=kWeapon;sub_823B0468(ctx,kernel::g_base);
+        Check(native_mode_result==uint32_t(blocked),"subsequent ordinary fire cannot reuse the dedicated authorization");
+    }
+    for(bool server:{false,true}) {
+        Reset();ClassifyGun();dedicated_request=true;gun_mode_blocked=true;GunCompletion();
+        if(server)kernel::W32(0x829644F8,0);
+        PPCContext ctx{};ctx.r[3]=server?kWeapon:kWeapon+4;sub_823B0468(ctx,kernel::g_base);
+        Check(native_mode_result==1&&!pending_gun_bash&&!active_gun_bash,"server context and other weapons cannot consume a local standing override");
+    }
+    ++passed;std::puts("PASS: standing gun melee is scoped to one dedicated local dispatch and exact mode gate");
+
     Reset();kernel::W32(kComponent+1584,12);GunObservation();GunCompletion();
     Check(!observed_ready&&!gun_completions,"native modifier alone cannot authorize an unclassified firearm");
     for(uint32_t modifier:{0u,11u,12u,13u,UINT32_MAX}) {
         Reset();ClassifyGun();kernel::W32(kComponent+1584,modifier);GunObservation();
-        Check(gun_observations==2&&observed_player==kPlayer&&observed_weapon==kWeapon&&observed_ready==(modifier==12),
-              "native readiness reports only medium attack for the classified current local firearm");
+        Check(gun_observations==2&&observed_player==kPlayer&&observed_weapon==kWeapon&&observed_ready==(modifier==11||modifier==12),
+              "native readiness accepts running and permitted hook attacks for the current local firearm");
         Check(kernel::R32(kComponent+1584)==modifier,"readiness observer never forces native attack state");
         GunCompletion();Check(gun_completions==1&&completed_player==kPlayer&&completed_weapon==kWeapon,
               "exact native weapon dispatch acknowledges its player and weapon");
     }
+    Reset();ClassifyGun();kernel::W32(kComponent+1584,12);gun_mode_blocked=true;GunObservation();
+    Check(observed_ready,"native hook authorizes dedicated standing gun melee in multiplayer");
+    kernel::W32(kComponent+1584,11);GunObservation();
+    Check(observed_ready,"multiplayer running gun melee remains available under native hook restriction");
+    kernel::W32(kComponent+1584,0);GunObservation();
+    Check(!observed_ready,"stopping the native running attack withdraws fire authorization");
+    kernel::W32(kComponent+1584,12);
+    gun_mode_blocked=false;GunObservation();Check(observed_ready,"allowed native mode retains gun melee");
     for(unsigned guard=0;guard<21;++guard) {
         Reset();ClassifyGun();kernel::W32(kComponent+1584,12);
         if(guard==0)kernel::W32(0x82936328,1);
@@ -535,6 +576,15 @@ int main() {
     memory=kernel::g_base;kernel::g_base=nullptr;
     Check(!condemned2::FullscreenVideoActive(),"preboot cursor refresh cannot access missing guest memory");kernel::g_base=memory;
     ++passed;std::puts("PASS: exact fullscreen FMV ownership across frontend and gameplay, shutdown and invalid memory");
+    Reset();condemned2::ObservePlayerMenu(kMenu,true);condemned2::RefreshGameplayInput();
+    Check(!captured && !simulation_paused.load(),"visible multiplayer menu owns mouse while simulation continues");
+    condemned2::ObservePlayerMenu(kMenu+4,false);condemned2::RefreshGameplayInput();
+    Check(!captured,"unrelated movie cannot clear active player menu");
+    condemned2::ObservePlayerMenu(kMenu,false);condemned2::RefreshGameplayInput();
+    Check(captured,"closing owning player menu restores gameplay immediately");
+    condemned2::ObservePlayerMenu(kMenu,true);player_menu_until.store(app::HostTicks()-1);condemned2::RefreshGameplayInput();
+    Check(captured,"disappearing player movie cannot retain input ownership indefinitely");
+    ++passed;std::puts("PASS: multiplayer menu input ownership, close and expiry");
     Check(VirtualFree(kernel::g_base, 0, MEM_RELEASE) != 0, "release isolated guest address space");
     std::printf("%u native input hook cases passed\n", passed);
 }

@@ -29,6 +29,7 @@ struct Target {
     std::vector<std::string> after_focus;
     bool create = false;
     bool lobby = false;
+    bool lobby_selection = false;
     int pc_option = -1;
     bool pause_row = false;
     int pause_frame = 0, pause_index = -1;
@@ -59,14 +60,17 @@ struct State {
 thread_local State state;
 unsigned reports = 0;
 bool Trace() { static const bool enabled = diag::Requested("C2_INPUT_TRACE"); return enabled; }
+bool Flag(Movie& movie, const std::string& path);
 enum class Context { Other, Main, Single, Extras, Options, Pause, Unlockables, Difficulty, FightClub, Achievements,
                      Multiplayer, XboxLive, SystemLink, Ranked, Join, PlayerTeam, PlayerModel, PlayerLoadout, FailedSelect,
-                     PlayerLobby, PlayerPostLobby, PlayerPauseLobby, Create, FirstGamma };
+                     PlayerLobby, PlayerPostLobby, PlayerPauseLobby, Create, FirstGamma, MainFilters };
 Context ActiveContext(Movie& movie, bool player) {
     if (player) {
         double index;
         if (!movie.Number("_root.player.MenuIndex",index)) return Context::Other;
-        if (index == 1) return Context::Options;
+        // ExitOptionsMenu removes c_Options but can retain MenuIndex=1.
+        if (index == 1) return movie.LiveClip("_root.player.c_Options") &&
+            movie.Visible("_root.player.c_Options") ? Context::Options : Context::Other;
         double frame;
         if (!movie.Number("_root.player.c_PlayerMenus.Menus_m._currentframe",frame)) return Context::Other;
         // EndMenu deletes g_PauseMenu and returns Menus_m to frame1 while the
@@ -76,9 +80,14 @@ Context ActiveContext(Movie& movie, bool player) {
         if (index == 7 && frame == 6) return Context::PlayerModel;
         if (index == 8 && frame == 7) return Context::PlayerLoadout;
         if (index == 9 && frame == 9) return Context::FailedSelect;
-        if (index == 10 && frame == 10) return Context::PlayerLobby;
-        if (index == 11 && frame == 10) return Context::PlayerPostLobby;
-        if (index == 12 && frame == 10) return Context::PlayerPauseLobby;
+        // Multiplayer EndMenu hides this child instead of resetting frame10.
+        if (frame == 10 && (index == 10 || index == 11 || index == 12) &&
+            movie.LiveClip("_root.player.c_PlayerMenus.Menus_m.lobbyMenu_m") &&
+            movie.Visible("_root.player.c_PlayerMenus.Menus_m.lobbyMenu_m")) {
+            if(index==10)return Context::PlayerLobby;
+            if(index==11)return Context::PlayerPostLobby;
+            return Context::PlayerPauseLobby;
+        }
         return Context::Other;
     }
     Value current; double frame;
@@ -89,7 +98,9 @@ Context ActiveContext(Movie& movie, bool player) {
     if (!movie.Number("_root.Menu_main_m._currentframe",frame)) return Context::Other;
     // Exact supplied main.gfx state enums and display-frame labels. Both must
     // match before dereferencing a native menu owner; old owners can be deleted.
-    if (current.number == 2 && frame == 129) return Context::Main;
+    // CMainMenu.HandleKeyDown delegates exclusively to this object until ShowFilters clears it.
+    if (current.number == 2 && frame == 129)
+        return Flag(movie,"_global.CMainMenu.m_FilterScreen") ? Context::MainFilters : Context::Main;
     if (current.number == 25 && frame == 145) return Context::Single;
     if (current.number == 12 && frame == 140) return Context::Extras;
     if (current.number == 6 && frame == 136) return Context::Options;
@@ -267,6 +278,20 @@ bool Focus(Movie& movie, const Target& target) {
     if (target.pc_option >= 0) return FocusNativePcOption(movie,target.pc_option);
     if (target.create) return FocusCreate(movie,target);
     if (target.lobby) return FocusLobby(movie,target);
+    if (target.lobby_selection) {
+        double state, player;
+        if (!movie.Number(target.owner + ".m_LobbyState",state) || (state != 0 && state != 1)) return false;
+        const bool from_players = state == 1;
+        if (state == 1 && (!movie.Number(target.owner + ".m_nFocusIndex",player) ||
+            !movie.Invoke(target.owner + ".EnableSelectionList",{}) ||
+            !movie.Number(target.owner + ".m_LobbyState",state) || state != 0)) return false;
+        Target ordinary = target;
+        ordinary.lobby_selection = false;
+        if (Focus(movie,ordinary)) return true;
+        if (from_players && movie.Invoke(target.owner + ".EnablePlayerList",{Value::Number(player)}))
+            movie.Invoke(target.owner + ".UpdateCursor",{});
+        return false;
+    }
     if (target.owner.empty() || target.index < 0) return true;
     if (target.focus_field.empty()) {
         Value current;
@@ -656,9 +681,11 @@ bool Modal(Movie& movie, bool player, Context context) {
             modal |= Shown(movie, prompts + "." + dialog + "." + field);
     if (context == Context::Single) modal |= Flag(movie, "_root.g_SingleMenu.m_bIsOverwriteDialogUp");
     if (context == Context::Pause) modal |= Flag(movie, "_root.player.g_PauseMenu.m_bIsConfirmBoxEnabled");
-    if (context == Context::Main) for (const char* flag : {"m_bIsQueryDialogUp","m_bIsNoInternetDialogUp","m_bQueryingMPAllowed","m_bIsJoining"})
+    if (context == Context::Main || context == Context::MainFilters)
+        for (const char* flag : {"m_bIsMessageBoxVisible","m_bIsQueryDialogUp","m_bIsNoInternetDialogUp","m_bQueryingMPAllowed","m_bIsJoining"})
         modal |= Flag(movie,std::string("_root.g_MainMenu.") + flag);
     if (context == Context::FightClub) modal |= Flag(movie,"_root.g_FightClubMenu.m_bMessageBoxActive");
+    if (context == Context::Multiplayer) modal |= Flag(movie,"_root.g_MultiMenu.m_bIsMessageBoxVisible");
     if (context == Context::PlayerLobby || context == Context::PlayerPostLobby || context == Context::PlayerPauseLobby) {
         const std::string owner = context == Context::PlayerPostLobby ? "_root.player.g_PostGameLobbyMenu" : "_root.player.g_LobbyMenu";
         modal |= Flag(movie,owner + ".m_bIsConfirmBoxEnabled") || Flag(movie,owner + ".m_bNotEnoughPlayersMessageBoxActive");
@@ -702,6 +729,7 @@ Target Find(Movie& movie, Point point, bool player) {
         if (auto target = JoinFilters(movie,point)) return target;
         return JoinServerRows(movie,point);
     }
+    if (context == Context::MainFilters) return FilterRows(movie,point,"_global.CMainMenu.m_FilterScreen",522);
     if (context == Context::Unlockables) {
         if (Flag(movie,"_global.CUnlockablesMenu.m_bIsFullscreen")) return {"unlockables-fullscreen",{},{},-1,27};
         if (auto target=ExtrasControls(movie,point,context)) return target;
@@ -766,16 +794,32 @@ bool CanActivateMainMenu(gfx::Movie& movie) {
         !mem::IsCommitted(0x829363E4) || kernel::R8(0x829363E4) ||
         !mem::IsCommitted(0x829361D8) || kernel::R8(0x829361D8) ||
         ActiveContext(movie,false) != Context::Main || !Flag(movie,"_root.allowUserInput") ||
-        !Shown(movie,"_root.Menu_main_m.StartMenuText") || Modal(movie,false,Context::Main) ||
-        Flag(movie,"_root.g_MainMenu.m_bIsMessageBoxVisible") ||
-        Flag(movie,"_global.CMainMenu.m_FilterScreen")) return false;
+        !Shown(movie,"_root.Menu_main_m.StartMenuText") || Modal(movie,false,Context::Main)) return false;
     return true;
+}
+
+bool CanActivateMultiplayerMenu(gfx::Movie& movie) {
+    using namespace mouse_menu;
+    if (!movie || !mem::IsCommitted(0x82936328) || kernel::R32(0x82936328) != 1 ||
+        !mem::IsCommitted(0x829363E4) || kernel::R8(0x829363E4) ||
+        !mem::IsCommitted(0x829361D8) || kernel::R8(0x829361D8) ||
+        ActiveContext(movie,false) != Context::Multiplayer || !Flag(movie,"_root.allowUserInput") ||
+        !Shown(movie,"_root.Menu_main_m.multiMenuS1_MC.theMenu_MC") || Modal(movie,false,Context::Multiplayer)) return false;
+    return true;
+}
+
+void RefreshPlayerMenuInput(gfx::Movie& movie) {
+    if (!movie) return;
+    const auto context=mouse_menu::ActiveContext(movie,true);
+    const bool visible=movie.Visible("_root.player.c_PlayerMenus");
+    const bool active=context != mouse_menu::Context::Other && visible;
+    ObservePlayerMenu(movie.Object(),active);
+    RefreshGameplayInput();
 }
 
 void ProcessMenuMouse(gfx::Movie& movie) {
     using namespace mouse_menu;
     if (!movie) return;
-    RefreshGameplayInput();
     // Imported assets draw as separate movies. Only the owning shell/player
     // movie consumes events; unrelated HUD components must not steal the queue.
     double frame;
@@ -784,6 +828,7 @@ void ProcessMenuMouse(gfx::Movie& movie) {
         (movie.Visible("_root.player") && ActiveContext(movie,true) != Context::Other);
     const bool main = !player && (movie.Number("_root.Menu_main_m._currentframe", frame) ||
         (ActiveContext(movie,false) == Context::FirstGamma && FirstGammaReady(movie)));
+    RefreshPlayerMenuInput(movie);
     if (!main && !player) {
         if (state.movie==movie.Object() && !state.pressed.list_bar.empty()) state.pressed={};
         return;

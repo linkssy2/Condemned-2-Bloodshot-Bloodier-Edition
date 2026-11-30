@@ -8,6 +8,7 @@
 
 #include "analysis.h"
 #include "codegen.h"
+#include "codegen_io.h"
 
 namespace fs = std::filesystem;
 
@@ -272,8 +273,14 @@ int main(int argc, char** argv) {
     Analysis an(img, cfg);
     an.Run();
     if (!CheckOverrides(an)) return 1;
-    fs::create_directories(out_dir);
-    std::ofstream list(out_dir / "overrides.txt");
-    for (uint32_t va : cfg.overridden) list << std::hex << va << "\n";
-    return CodeGen(an, out_dir).Run() ? 0 : 1;
+    try {
+        fs::create_directories(out_dir);
+        std::string overrides;
+        for (uint32_t va : cfg.overridden) overrides += Fmt("%x\n", va);
+        codegen_io::WriteIfChanged(out_dir / "overrides.txt", overrides);
+        return CodeGen(an, out_dir).Run() ? 0 : 1;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Cannot write generated source: %s\n", error.what());
+        return 1;
+    }
 }

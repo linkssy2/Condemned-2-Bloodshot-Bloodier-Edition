@@ -168,6 +168,8 @@ struct GameInfo {
     // Optional frame-bound UI data: capture on guest Swap, select on its render-thread Present.
     uint64_t (*capture_ui_frame)();
     void (*begin_ui_frame)(uint64_t id);
+    // Optional host services cleanup before process exit, while guest memory/UI still exist.
+    void (*shutdown)() = nullptr;
 };
 extern const GameInfo kGame;
 

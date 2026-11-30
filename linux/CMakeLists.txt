@@ -116,6 +116,15 @@ add_library(c2_runtime OBJECT ${C2_RUNTIME_SOURCES} ${C2_TITLE_SOURCES}
     "${CMAKE_BINARY_DIR}/image_hash.cpp" "${C2_GEN}/host_bodies.cpp"
     "${C2_IMGUI}/imgui.cpp" "${C2_IMGUI}/imgui_draw.cpp"
     "${C2_IMGUI}/imgui_tables.cpp" "${C2_IMGUI}/imgui_widgets.cpp")
+include("${C2_ROOT}/third_party/rexliveless/CMakeLists.txt")
+rexglue_guide_attach(c2_runtime)
+include("${C2_ROOT}/tools/rexliveless_tests.cmake")
+c2_rexliveless_tests("${C2_ROOT}" "${C2_SDK}" "${C2_IMGUI}")
+add_executable(test_codegen_io EXCLUDE_FROM_ALL "${C2_ROOT}/tools/test_codegen_io.cpp")
+target_include_directories(test_codegen_io PRIVATE "${C2_SDK}/tools/recomp")
+target_compile_options(test_codegen_io PRIVATE -UNDEBUG)
+target_compile_definitions(test_codegen_io PRIVATE _CRT_SECURE_NO_WARNINGS)
+add_test(NAME codegen_io COMMAND test_codegen_io)
 add_dependencies(c2_runtime recompile_linux)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND ${Python3_EXECUTABLE} "${C2_ROOT}/tools/prepare_imgui_linux.py"
@@ -168,6 +177,7 @@ add_executable(Condemned2ShaderPrep "${C2_ROOT}/tools/shader_prep.cpp"
     "${C2_SDK}/runtime/xex/lzx.cpp" "${C2_ROOT}/src/common/afterimage_shader.cpp"
     "${C2_ROOT}/src/common/hdr_scene.cpp"
     "${C2_ROOT}/src/common/gps_prompt_shader.cpp" "${C2_ROOT}/src/common/key_names.cpp"
+    "${C2_ROOT}/src/common/controller_prompt_art.cpp"
     "${C2_ROOT}/src/common/ambient_occlusion.cpp" "${C2_ROOT}/src/common/ambient_occlusion_shader.cpp"
     "${C2_SDK}/runtime/app/host_keys_linux.cpp")
 target_include_directories(Condemned2ShaderPrep PRIVATE "${C2_SDK}/runtime" "${C2_ROOT}/src"

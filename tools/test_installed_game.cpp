@@ -23,6 +23,12 @@ int main(int argc, char** argv) {
     assert(Parse(valid, game, hash));
     assert(game == "assets/.installed/" + id && hash == digest);
     assert(Parse(" \n" + valid + "\r\n", game, hash));
+    const auto committed = valid.substr(0, valid.size() - 1) + ",\"commit_id\":\"" + id + "\"}";
+    assert(Parse(committed, game, hash));
+    for (const auto& bad : {"\"\"", "123", "null", "\"../escape\"", "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\""})
+        assert(!Parse(valid.substr(0, valid.size() - 1) + ",\"commit_id\":" + bad + "}", game, hash));
+    assert(!Parse(committed.substr(0, committed.size() - 1) + ",\"commit_id\":\"" + id + "\"}", game, hash));
+    assert(!Parse(valid.substr(0, valid.size() - 1) + ",\"unknown\":\"" + id + "\"}", game, hash));
     assert(!Parse(valid + "garbage", game, hash));
     assert(!Parse(valid.substr(0, valid.size() - 1) + ",\"schema\":1}", game, hash));
     assert(!Parse(valid.substr(0, valid.size() - 1) + ",}", game, hash));
@@ -83,6 +89,9 @@ int main(int argc, char** argv) {
     fs::path resolved;
     assert(Resolve(root, resolved));
     assert(resolved == fs::canonical(root / "assets" / ".installed" / id));
+    active = active.substr(0, active.size() - 1) + ",\"commit_id\":\"" + id + "\"}";
+    std::ofstream(root / "launcher" / "active.json", std::ios::trunc) << active;
+    assert(Resolve(root, resolved));
 #ifdef _WIN32
     assert(PackageRoot(root / "game", package) && Resolve(package, resolved));
     assert(resolved == fs::canonical(root / "assets" / ".installed" / id));

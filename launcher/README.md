@@ -2,7 +2,7 @@
 
 Open **Condemned 2 Bloodier Edition.exe**.
 
-This is **version 0.2.1**, an early build. Bugs and unfinished behavior are expected.
+This is **version 0.3**, an early build. Bugs and unfinished behavior are expected.
 
 In-game **Graphics > Quality** includes optional XeGTAO ambient occlusion (Off, Low, Medium or High). **Graphics > Display** includes an experimental HDR toggle, peak brightness and paper white. Both effects default to **Off**. Enable Windows HDR first for HDR output; use the 15-second Keep/Revert preview when applying display changes. Fullscreen videos hide the cursor and restore the normal cursor behavior afterward.
 
@@ -31,11 +31,11 @@ Use **Reduce motion** to stop decorative animation. Windows animation preference
 
 Quit the game before selecting **Install update**. Downloads can be cancelled before the launcher hands off installation. The updater keeps recovery copies until package replacement finishes, then removes them. If installation is interrupted, reopen the launcher to recover. Saves, settings, original source files, and prepared game data remain in place. Modified package files are reported instead of overwritten. Keep enough temporary space for the download, recovery copies, and game preparation.
 
-Launchers distributed with 0.1 and 0.2 only link to downloads. Manually upgrade to 0.2.1 once to receive **Install update** for later compatible releases. Manual installation remains available:
+Launchers distributed with 0.1 and 0.2 only link to downloads. Manually upgrade to 0.2.1 or newer once to receive **Install update** for later compatible releases. Manual installation remains available:
 
-Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Extract the Windows 0.2.1 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation. Leave **assets**, installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
+Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Extract the Windows 0.3 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation. Leave **assets**, installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
 
-Preparation needs temporary space for new game data. Once the new installation is verified and activated, setup removes superseded installer-owned game-data folders. Your saves, settings, original ISO/title update, and unknown user files remain untouched; a second full installation is not required. If package replacement is interrupted, close the game and launcher and extract the complete package again. Preparation failures can be retried with **Try again** after correcting the error. Manual package replacement is not automatically rolled back. Check your checkpoint before removing your save/settings backup.
+Runtime updates verify and reuse installed game data in place, then rebuild shaders and game code. Unchanged game data is not extracted again. Keep temporary space for downloads, recovery copies, shaders and code. Missing or damaged installed files, or selecting different source files, require normal source verification and extraction. After successful preparation, setup removes superseded installer-owned game-data folders. Your saves, settings, original ISO/title update, and unknown user files remain untouched. If package replacement is interrupted, close the game and launcher and extract the complete package again. Preparation failures can be retried with **Try again** after correcting the error. Manual package replacement is not automatically rolled back. Check your checkpoint before removing your save/settings backup.
 
 **Diagnostic run** is off whenever the launcher opens. Select it before **Play** to record troubleshooting output and enable F3 frame captures for that game session. Results stay in a separate run folder under **launcher/diagnostics** (or **.launcher/diagnostics** in an older installation). Normal play does not create diagnostic logs or captures. Setup and error-recovery logs remain available through **View log**. Release packages contain no existing logs, captures, debug symbols, or personal data.
 

@@ -491,8 +491,13 @@ int main(){
     Check(catalog.ready&&catalog.entries.empty()&&!RequestNativeSaveLoad(catalog.generation,0),"empty native checkpoint string produces an empty non-loadable catalog");
     show_saves(false);challenge=true;FocusNativePcOption(movie,0);FocusNativePcOption(movie,3);ProcessNativeOptions(movie);catalog=GetNativeSavesState();
     Check(catalog.entries.size()==1&&!catalog.entries[0].loadable&&!RequestNativeSaveLoad(catalog.generation,0),"challenge mode lists real checkpoint but preserves native reload restriction");
-    show_saves(false);properties["_root.player.objMonolithPlayer.IsMultiplayerGame"]=Value::Bool(true);FocusNativePcOption(movie,0);FocusNativePcOption(movie,3);ProcessNativeOptions(movie);catalog=GetNativeSavesState();
-    Check(!catalog.entries[0].loadable&&!RequestNativeSaveLoad(catalog.generation,0),"multiplayer cannot request a story checkpoint load");
+    Reset(false);properties["_root.player.objMonolithPlayer.IsMultiplayerGame"]=Value::Bool(true);InstallRows(movie);
+    Check(!FocusNativePcOption(movie,3)&&NativePcOptionsFocus(movie)==0,"multiplayer Saves rejects mouse focus");
+    Check(properties[option+"._c2PcMenu.field36._alpha"].number==30&&properties[option+"._c2PcMenu.field40._alpha"].number==30,"both authored Saves labels are visibly disabled");
+    Check(HandleNativeOptionsKey(movie,38)&&NativePcOptionsFocus(movie)==2,"multiplayer Up wraps from Audio to Controls");
+    Check(HandleNativeOptionsKey(movie,40)&&NativePcOptionsFocus(movie)==0,"multiplayer Down skips Saves");
+    ProcessNativeOptions(movie);catalog=GetNativeSavesState();
+    Check(!catalog.ready&&catalog.entries.empty(),"multiplayer never queries or publishes the Saves catalog");
     show_saves();missing="_root.objMonolithSave";Erase(missing);FocusNativePcOption(movie,0);FocusNativePcOption(movie,3);ProcessNativeOptions(movie);
     Check(GetNativeSavesState().ready&&!GetNativeSavesState().error.empty()&&GetNativeSavesState().entries.empty(),"missing native save owner reports unavailable without nested queries");
     show_saves();catalog=GetNativeSavesState();auto load_request=RequestNativeSaveLoad(catalog.generation,0);

@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import sys
 import unittest
@@ -69,13 +70,54 @@ class SourceExportTests(unittest.TestCase):
 
     def test_missing_required_art_or_license_fails_closed(self):
         for name in ("resources/condemned2.ico", "LICENSE", "sdk/runtime/cpu/freestanding/cstdint",
-                     "src/common/shaders/xegtao/LICENSE"):
+                     "src/common/shaders/xegtao/LICENSE", "third_party/rexliveless/src/guest_exports.inc",
+                     "third_party/rexliveless/assets/fonts/OFL.txt", "tests/rexliveless_guest_fixture.h"):
             path = self.root / name
             original = path.read_bytes()
             path.unlink()
             with self.assertRaisesRegex(ValueError, "Required source inputs absent"):
                 self.collect()
             path.write_bytes(original)
+
+    def test_rexliveless_build_inputs_and_notices_survive_export(self):
+        manifest = self.collect()
+        entries = {entry["path"]: entry for entry in manifest["files"]}
+        self.assertTrue((package.REX_TEXT | package.REX_TESTS) <= entries.keys())
+        self.assertEqual(manifest["rexliveless"]["base_commit"], package.REX_BASE)
+        self.assertIn("User confirmed permission", manifest["rexliveless"]["license_status"])
+        self.assertIn("not an upstream MIT license", manifest["rexliveless"]["license_status"])
+        self.assertIn("CC0", entries[package.REX_ROOT + "/assets/keys/mouse_left.png"]["provenance"])
+        self.assertEqual(entries[package.REX_ROOT + "/assets/fonts/selawik_regular.ttf"]["category"], "presentation")
+
+    def test_rexliveless_private_data_and_unreviewed_assets_are_excluded(self):
+        excluded = {
+            package.REX_ROOT + "/" + name for name in (
+                ".git/config", "assets/sounds/select.wav", "assets/sounds/select.wav.inc",
+                "assets/gamerpics/Jlnrtht.jpeg", "assets/gamerpics/uploaded.png", "assets/themes/private.json",
+                "accounts.json", "settings.json", "src/local_credentials.json", "logs/guide.log",
+                "generated/assets.cpp", "build/fixture.json", "src/unreviewed.cpp",
+            )
+        } | {"tests/fixtures/accounts.json", "tests/fixtures/private.wav", "tests/generated/guest.cpp"}
+        for name in excluded:
+            self.put(name, b"private fixture data")
+        with patch.object(package.subprocess, "check_output", return_value=package.REX_BASE + "\n"):
+            self.assertFalse(excluded & {entry["path"] for entry in self.collect()["files"]})
+
+    def test_rexliveless_allowlist_covers_current_build_references(self):
+        # Check the real build declarations, so adding a source or embedded asset
+        # cannot silently make the next exported checkout incomplete.
+        guide = package.ROOT / package.REX_ROOT
+        cmake = (guide / "CMakeLists.txt").read_text(encoding="utf-8")
+        for source in re.findall(r"\$\{dir\}/(src/[\w.]+)", cmake):
+            self.assertIn(package.REX_ROOT + "/" + source, package.REX_TEXT)
+        for name in ("assets.cpp", "key_icons.cpp"):
+            source = (guide / "src" / name).read_text(encoding="utf-8")
+            for asset in re.findall(r'#include "([^"]+)\.inc"', source):
+                if not asset.startswith("sounds/"):  # Optional private sound inputs never ship.
+                    self.assertIn(package.REX_ROOT + "/assets/" + asset, package.PRESENTATION)
+        tests = (package.ROOT / "tools/rexliveless_tests.cmake").read_text(encoding="utf-8")
+        for source in re.findall(r"\$\{root\}/((?:tests|tools)/[\w.]+)", tests):
+            self.assertIn(source, package.REX_TESTS)
 
     def test_captured_world_geometry_and_dependent_probes_are_excluded(self):
         for name in package.EXCLUDED_FILES:

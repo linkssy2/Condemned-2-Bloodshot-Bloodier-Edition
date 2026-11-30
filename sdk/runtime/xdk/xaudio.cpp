@@ -529,8 +529,8 @@ bool XmaReady(Voice& v, uint32_t f) {
             }
             continue;
         }
-        // the stream ends with this buffer: the frames held back for a full packet come out
-        if (v.xma_flushed || v.packets.size() > 1 || p.loops) return false;
+        // A whole-buffer loop must play its delayed tail and reset before replaying its first packet.
+        if (v.xma_flushed || (v.packets.size() > 1 && !p.loops)) return false;
         v.xma->Flush(v.pcm);
         v.xma_flushed = true;
     }

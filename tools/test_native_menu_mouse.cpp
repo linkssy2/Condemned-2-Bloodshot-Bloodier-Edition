@@ -2,7 +2,11 @@
 // No game process, OS input, display changes, or game files are touched.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -37,6 +41,7 @@ const std::array<std::string,5> effect_masks{{arrow_effects[0]+".__c2ArrowMask",
 std::map<uint32_t,unsigned> sprite_refs;
 std::map<uint32_t,unsigned> display_depths;
 std::string fail_invoke_path;
+bool failed_entry_leaves_main=false;
 bool fail_mask_link=false;
 uint32_t fail_mask_target=0;
 uint32_t SpriteFor(const std::string& path) {
@@ -65,6 +70,7 @@ unsigned checks = 0, abi_checks = 0, consumes = 0, gameplay_refreshes = 0;
 unsigned desktop_requests = 0, native_key_originals = 0;
 unsigned attract_resets = 0;
 bool desktop_request_ok = true, attach_ok = true, bad_frontend = false;
+bool rex_online=false;
 bool pc_settings_open=false,pc_close_allowed=true,merged_options_ready=false;
 bool pc_last_close_hover=false;
 bool pc_body_enabled=false;
@@ -105,6 +111,9 @@ bool IsCommitted(uint32_t address) {
 }
 }
 namespace condemned2 {
+bool RexLivelessOnline() { return rex_online; }
+bool observed_player_menu=false;
+void ObservePlayerMenu(uint32_t, bool active) { observed_player_menu=active; }
 void RefreshGameplayInput() { ++gameplay_refreshes; }
 bool RequestDesktopQuit() { ++desktop_requests; return desktop_request_ok; }
 MenuMouseBatch ConsumeMenuMouseEvents() {
@@ -179,6 +188,7 @@ void Box(const std::string& path,Rect rect,const std::string& parent="_root",uin
     Clip(path,parent,movie); bounds[{movie,path}]=rect;
 }
 void Reset(bool main=true,bool player=false) {
+    rex_online=false;
     properties.clear(); bounds.clear(); depths.clear(); invocations.clear(); assignments.clear(); pulses.clear();forbidden_queries.clear();
     active_context={{object,2},{other_object,2}};
     bad_stack=pulse_pending=fail_update=false; option_mode_allowed=true; consumes=gameplay_refreshes=attract_resets=0;
@@ -190,7 +200,7 @@ void Reset(bool main=true,bool player=false) {
     pc_body_enabled=false;pc_body_calls=0;
     production_options_readiness=false;
     tool_pointer={};tool_host_allowed=true;tool_observed_active=false;tool_observed_movie=tool_observed_component=tool_observations=0;
-    sprite_refs.clear();display_depths.clear();fail_invoke_path.clear();fail_mask_link=false;fail_mask_target=0;
+    sprite_refs.clear();display_depths.clear();fail_invoke_path.clear();failed_entry_leaves_main=false;fail_mask_link=false;fail_mask_target=0;
     for(uint32_t sprite=0x41000;sprite<=0x43600;sprite+=0x200) {
         std::memset(kernel::HostPtr(sprite),0,512);
         kernel::W32(sprite,clip_table);kernel::W32(sprite+8,sprite_ref_table);
@@ -219,6 +229,7 @@ void Reset(bool main=true,bool player=false) {
         Clip("_root.player");properties[object]["_root.player.MenuIndex"]=Value::Number(0);
         Clip("_root.player.c_PlayerMenus");
         Clip("_root.player.c_PlayerMenus.Menus_m","_root.player.c_PlayerMenus");
+        Clip("_root.player.c_PlayerMenus.Menus_m.lobbyMenu_m","_root.player.c_PlayerMenus.Menus_m");
         properties[object]["_root.player.c_PlayerMenus.Menus_m._currentframe"]=Value::Number(2);
     }
 }
@@ -470,9 +481,22 @@ uint64_t CallGuest(PPCContext& context,uint32_t function,const uint32_t* args,si
         Abi(count==5,"Invoke exact result, arguments, and count ABI");
         std::vector<Value> values; for(unsigned i=0;i<args[4];++i) values.push_back(Decode(args[3]+i*16));
         invocations.push_back({id,path,values});
-        if(path==fail_invoke_path) {fail_invoke_path.clear();return 0;}
+        if(path==fail_invoke_path) {
+            fail_invoke_path.clear();
+            if(failed_entry_leaves_main&&path=="_root.StartMultiplayerMenu"){
+                active_context[id]=5;properties[id]["_root.Menu_main_m._currentframe"]=Value::Number(131);
+                forbidden_queries.push_back("_root.g_MainMenu");
+            }
+            return 0;
+        }
         if(path=="_root.GetCurrentMenu") {
             Abi(values.empty(),"native active menu query takes no arguments");if(active_context[id]<0)return 0;Encode(args[2],Value::Number(active_context[id]));
+        } else if(path=="_root.StartMultiplayerMenu") {
+            Abi(values.size()==1&&values[0].type==2&&values[0].number,
+                "offline menu entry preserves the native animated multiplayer database and menu-stack lifecycle");
+        } else if(path=="_root.objAudioManager.playInputSelectSnd"||path=="_root.objAudioManager.stopMainMenuBGAudio"||
+                  path=="_root.objAudioManager.startMainMenuBGAudio") {
+            Abi(values.empty(),"native menu audio selection and recovery retain exact zero-argument contract");
         } else if(path.ends_with(".getNextHighestDepth")) {
             Abi(values.empty(),"native row allocation queries next free depth without arguments");Encode(args[2],Value::Number(next_depth));
         } else if(path==wheel_art+".duplicateMovieClip") {
@@ -658,11 +682,19 @@ uint64_t CallGuest(PPCContext& context,uint32_t function,const uint32_t* args,si
 }
 }
 int main() {
+#ifdef _WIN32
     kernel::g_base=static_cast<uint8_t*>(VirtualAlloc(nullptr,size_t{1}<<32,MEM_RESERVE,PAGE_NOACCESS));
     Check(kernel::g_base!=nullptr,"reserve isolated guest address space");
     Check(VirtualAlloc(kernel::g_base+object,0x50000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit bounded movie/stack fixture");
     Check(VirtualAlloc(kernel::g_base+0x82936000,0x1000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit exact attract flag page");
     Check(VirtualAlloc(kernel::g_base+0x82934000,0x1000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit exact local-player lookup page");
+#else
+    kernel::g_base=static_cast<uint8_t*>(mmap(nullptr,size_t{1}<<32,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));
+    Check(kernel::g_base!=MAP_FAILED,"reserve isolated guest address space");
+    Check(mprotect(kernel::g_base+object,0x50000,PROT_READ|PROT_WRITE)==0,"commit bounded movie/stack fixture");
+    Check(mprotect(kernel::g_base+0x82936000,0x1000,PROT_READ|PROT_WRITE)==0,"commit exact attract flag page");
+    Check(mprotect(kernel::g_base+0x82934000,0x1000,PROT_READ|PROT_WRITE)==0,"commit exact local-player lookup page");
+#endif
     using namespace condemned2::mouse_menu;
     for(float aspect:{7.f/3.f,3440.f/1440.f,32.f/9.f})for(const auto size:{std::pair{1920,1080},std::pair{3440,1440},std::pair{5120,1440}}) {
         app::test_presentation_aspect=aspect;
@@ -849,9 +881,32 @@ int main() {
     forbidden_queries={"_root.g_MainMenu","_root.GetCurrentMenu"};Click(150,220);
     Check(pulses==std::vector<uint16_t>{input::kA} && properties[object]["_root.player.g_PauseMenu.m_nFocusIndex"].number==1,
           "visible player pause owns input even when a retained main timeline field exists");
-    Reset(true,true);OptionsFixture(true);forbidden_queries={"_root.g_MainMenu","_root.c_options","_root.GetCurrentMenu"};Click(550,320);
+    for(int pause_frame:{2,10}) {
+    Reset(true,true);OptionsFixture(true);
+    Clip("_root.player.c_PlayerMenus");
+    properties[object]["_root.player.c_PlayerMenus.Menus_m._currentframe"]=Value::Number(pause_frame);
+    PPCContext options_context{};options_context.r[1]=top;
+    Movie options_movie(options_context,object);
+    condemned2::RefreshPlayerMenuInput(options_movie);
+    Check(condemned2::observed_player_menu,"single and multiplayer Options keep input ownership without consuming a mouse batch");
+    forbidden_queries={"_root.g_MainMenu","_root.c_options","_root.GetCurrentMenu"};Click(550,320);
     Check(properties[object]["_root.player.c_Options.generalFocus"].number==1 && Calls("_root.player.MenuKeyDown")==1 && !Calls("_root.HandleKeyDown"),
           "retained main timeline cannot steal player Options slider dispatch");
+    properties[object]["_root.player.c_PlayerMenus._visible"]=Value::Bool(false);
+    condemned2::RefreshPlayerMenuInput(options_movie);
+    Check(!condemned2::observed_player_menu,"hidden Options releases player menu ownership");
+    properties[object]["_root.player.c_PlayerMenus._visible"]=Value::Bool(true);
+    properties[object]["_root.player.c_Options._visible"]=Value::Bool(false);
+    condemned2::RefreshPlayerMenuInput(options_movie);
+    Check(!condemned2::observed_player_menu,"hidden Options cannot retain input through a visible player-menu container");
+    properties[object]["_root.player.c_Options._visible"]=Value::Bool(true);
+    dead_clips={"_root.player.c_Options"};
+    condemned2::RefreshPlayerMenuInput(options_movie);
+    Check(!condemned2::observed_player_menu,"removed Options with retained MenuIndex=1 releases movement without querying removed properties");
+    properties[object].erase("_root.player.c_Options");
+    condemned2::RefreshPlayerMenuInput(options_movie);
+    Check(!condemned2::observed_player_menu,"undefined Options after native exit releases movement despite retained menu index and timeline");
+    }
     Reset(true,true);properties[object]["_root.player.c_PlayerMenus.Menus_m._currentframe"]=Value::Number(1);Main();
     forbidden_queries={"_root.player.g_PauseMenu","_root.player.c_Options"};Click(150,220);
     Check(pulses==std::vector<uint16_t>{input::kA} && properties[object]["_root.g_MainMenu.m_nFocusIndex"].number==1,
@@ -1363,7 +1418,7 @@ int main() {
         Reset();active_context[object]=c.state;properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(c.frame+1);
         forbidden_queries={c.owner};Click();Check(pulses.empty(),"mismatched multiplayer timeline cannot query a destroyed owner");
     }
-    for(const char* flag:{"m_bNoEthernetMessageBoxVisible","m_bQueryingMPAllowed"}) {
+    for(const char* flag:{"m_bNoEthernetMessageBoxVisible","m_bQueryingMPAllowed","m_bIsMessageBoxVisible"}) {
         Reset();active_context[object]=5;properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(131);
         properties[object][std::string("_root.g_MultiMenu.")+flag]=Value::Bool(true);
         forbidden_queries={"_root.g_MultiMenu.m_mcMenu"};Click();Check(pulses.empty(),"multiplayer availability modal blocks underlying rows");
@@ -1403,6 +1458,45 @@ int main() {
           "native filter overlay uses actual runtime label ordering and bounded Right action");
     properties[object][filter+".m_FrameLabels.length"]=Value::Number(1);invocations.clear();Click(150,220);
     Check(!Calls("_root.HandleKeyDown"),"removed native filter option cannot receive a value change");
+    const std::string main_filter="_global.CMainMenu.m_FilterScreen",main_filter_clip="_root.Menu_main_m.filters_m";
+    auto main_filters=[&] {
+        // The object's GFx ConvertBoolean result, matching CMainMenu's undefined guard.
+        properties[object][main_filter]=Value::Bool(true);
+        Menu(main_filter,main_filter_clip,{{"gameMode","gameMode_txt"},{"mapName","mapName_txt"},{"ranked","ranked_txt"}});
+        Clip("_root.Menu_main_m");Clip(main_filter_clip,"_root.Menu_main_m");
+        properties[object][main_filter+".m_mcMenu._target"]=Value::String(main_filter_clip);
+        properties[object][main_filter+".m_mcMenu._currentframe"]=Value::Number(1);
+        for(const auto& field:condemned2::native_menu_geometry::kTextFields) {
+            if(field.parent!=522 || std::string_view(field.asset)!="main" || !*field.name)continue;
+            const auto path=main_filter_clip+"."+field.name;Clip(path,main_filter_clip);bounds.erase({object,path});
+            properties[object][path+"._x"]=Value::Number(field.tx);properties[object][path+"._y"]=Value::Number(field.ty);
+            properties[object][main_filter+".m_mcMenu."+field.name+"._target"]=Value::String(path);
+        }
+    };
+    Reset();Main();main_filters();
+    Event(MenuMouseKind::Move,150,220);Click(150,220);
+    Check(properties[object]["_root.g_MainMenu.m_nFocusIndex"].number==0 && pulses.empty() && !Calls("_root.HandleKeyDown"),
+          "Instant Action filters block underlying main menu hover and activation");
+    for(const auto& [y,index]:std::array<std::pair<int,int>,3>{{{263,0},{306,1},{350,2}}}) {
+        invocations.clear();Click(650,y);
+        Check(properties[object][main_filter+".m_nFocusIndex"].number==index &&
+              std::any_of(invocations.begin(),invocations.end(),[](const auto& call){return call.path=="_root.HandleKeyDown"&&call.args[0].number==39;}) && pulses.empty(),
+              "Instant Action authored Game Mode Map and Type labels select native filters then advance once");
+    }
+    invocations.clear();Event(MenuMouseKind::Wheel,400,325,-120);Run();
+    Check(std::any_of(invocations.begin(),invocations.end(),[](const auto& call){return call.path=="_root.HandleKeyDown"&&call.args[0].number==37;}) &&
+          properties[object]["_root.g_MainMenu.m_nFocusIndex"].number==0,"Instant Action filter value wheel dispatches native Left without touching parent focus");
+    properties[object][main_filter+".m_FrameLabels.length"]=Value::Number(2);invocations.clear();Click(650,350);
+    Check(!Calls("_root.HandleKeyDown"),"removed Instant Action Type option cannot receive mouse changes");
+    properties[object]["_root.g_MainMenu.m_bIsQueryDialogUp"]=Value::Bool(true);invocations.clear();Click(650,263);
+    Check(!Calls("_root.HandleKeyDown"),"native query dialog takes priority over Instant Action filters");
+    Reset();Main();Box("_root.c_Prompts.m_RootObject.down_prompt",{900,600,1000,650});
+    Event(MenuMouseKind::LeftDown,950,620);Run();main_filters();Event(MenuMouseKind::LeftUp,950,620);Run();
+    Check(pulses.empty(),"opening Instant Action filters cancels a retained parent prompt press");
+    Event(MenuMouseKind::LeftDown,950,620);Run();properties[object].erase(main_filter);Event(MenuMouseKind::LeftUp,950,620);Run();
+    Check(pulses.empty(),"closing Instant Action filters cancels a retained filter prompt press");
+    Click(150,220);Check(properties[object]["_root.g_MainMenu.m_nFocusIndex"].number==1 && pulses==std::vector<uint16_t>{input::kA},
+                        "closing Instant Action filters restores ordinary main menu mouse input");
     struct PlayerCase { int index,frame;const char* owner;const char* flag;const char* label0;const char* label1;const char* leaf0;const char* leaf1; };
     const PlayerCase pcases[]={{6,5,"_root.player.g_MultiTeamSelect","bSelectedTeam","team0","team1","team_zero","team_one"},
         {7,6,"_root.player.g_MultiModelSelect","bSelectedModel","model0","model1","model0_txt","model1_txt"},
@@ -1419,15 +1513,28 @@ int main() {
         properties[object]["_root.player.c_PlayerMenus.Menus_m._currentframe"]=Value::Number(c.frame+1);forbidden_queries={owner};Click();
         Check(pulses.empty(),"mismatched player selection timeline never dereferences its owner");
     }
-    for(int type=0;type<3;++type) {
+    for(int type=0;type<3;++type) for(int initial_state:{0,1}) {
         Reset(false,true);properties[object]["_root.player.MenuIndex"]=Value::Number(10+type);
         properties[object]["_root.player.c_PlayerMenus.Menus_m._currentframe"]=Value::Number(10);
         const std::string owner=type==1?"_root.player.g_PostGameLobbyMenu":"_root.player.g_LobbyMenu";
         Menu(owner,owner+".m_mcMenu",{{"model","player_model_txt"},{"options","menuLabel_Options_Txt"}});
-        properties[object][owner+".m_LobbyType"]=Value::Number(type);properties[object][owner+".m_LobbyState"]=Value::Number(0);
+        properties[object][owner+".m_LobbyType"]=Value::Number(type);properties[object][owner+".m_LobbyState"]=Value::Number(initial_state);
+        PPCContext ownership_context{};ownership_context.r[1]=top;Movie ownership_movie(ownership_context,object);
+        condemned2::RefreshPlayerMenuInput(ownership_movie);
+        Check(condemned2::observed_player_menu,"visible multiplayer lobby owns menu input");
+        properties[object]["_root.player.c_PlayerMenus.Menus_m.lobbyMenu_m._visible"]=Value::Bool(false);
+        condemned2::RefreshPlayerMenuInput(ownership_movie);
+        Check(!condemned2::observed_player_menu,"multiplayer EndMenu releases movement with retained index, frame10 and visible parent");
+        forbidden_queries={owner};Click(150,220);
+        Check(pulses.empty(),"hidden multiplayer lobby cannot consume clicks or query its inactive owner");
+        properties[object]["_root.player.c_PlayerMenus.Menus_m.lobbyMenu_m._visible"]=Value::Bool(true);
+        condemned2::RefreshPlayerMenuInput(ownership_movie);
+        Check(condemned2::observed_player_menu,"reopening retained multiplayer lobby restores mouse ownership");
         forbidden_queries={"_root.player.g_PauseMenu"};Click(150,220);
         Check(pulses==std::vector<uint16_t>{input::kA} && properties[object][owner+".m_nFocusIndex"].number==1 && !Calls(".RespondToInput"),
               "each lobby type selects runtime row without duplicating virtual RespondToInput");
+        Check(properties[object][owner+".m_LobbyState"].number==0 && Calls(owner+".EnableSelectionList")==size_t(initial_state==1),
+              "mouse moves from the player list to lobby buttons through the native selection-list handoff");
         pulse_pending=false;pulses.clear();properties[object][owner+".m_bOptionsOptionDisabled"]=Value::Bool(true);Click(150,220);
         Check(pulses.empty(),"disabled lobby Options row cannot activate");
         properties[object][owner+".m_LobbyState"]=Value::Number(3);forbidden_queries.push_back(owner+".m_mcMenu");Click(150,120);
@@ -1454,6 +1561,10 @@ int main() {
             Box(row+".arrow_r",{600.,200.+100*i,650.,250.+100*i},row);
         }
     };
+    create_fixture();dead_clips={create+".optionsStack.m_MC.0",create+".optionsStack.m_MC.1"};Click(620,320);
+    Check(pulses.empty() && !Calls("_root.HandleKeyDown"),"removed Create option rows are resolved as dead without public property traversal or activation");
+    create_fixture();dead_clips={create+".m_mcMenu"};Click();
+    Check(pulses.empty() && !Calls(".SwitchGameMode"),"removed Create menu rejects mouse targets during Back transition");
     create_fixture();Click();
     Check(properties[object][create+".m_nFocusIndex"].number==1 && Calls(".SwitchGameMode")==1 && !Calls(".ChangeOptionFocus") && pulses==std::vector<uint16_t>{input::kY},
           "Create mode click selects through native mode rebuild then Y for settings, never hosts through A");
@@ -1585,10 +1696,10 @@ int main() {
         auto after=before;after.r[3]=consumed?1:0xA630;
         Check(std::memcmp(&context,&after,sizeof(context))==0,"main-menu availability dispatch preserves all registers except its documented result");
         Check(native_key_originals==old_originals+!consumed && desktop_requests==old_requests,
-              "unavailable mode consumes activation without entering native mode or requesting desktop exit");
+              "availability routing consumes only the intended native action without requesting desktop exit");
         if(!consumed) Check(std::memcmp(&original_key_context,&before,sizeof(before))==0,"unmodified native main-menu key reaches original handler exactly once");
     };
-    auto availability_fixture=[&](int focus=1) {
+    auto availability_fixture=[&](int focus=2) {
         quit_fixture();properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(focus);
         const char* clips[]={"Main_SinglePlayer_MC","Main_MultiPlayer_MC","Main_InstantAction_MC","Main_FightClub_MC","Main_Options_MC","Main_Extras_MC"};
         for(const auto* clip:clips) {
@@ -1624,6 +1735,7 @@ int main() {
         filter_draw(false,true);filter_draw(false,true);
         Check(properties[object][filter_prompt+".txt.text"].text==text,"Filters caption remains native for later menu contexts");
     }
+    filter_fixture();rex_online=true;filter_draw(true,true);
     for(int focus:{0,1,3,4,5,6}){filter_fixture(focus);filter_draw(true,true);}
     filter_fixture();properties[object][quit_labels+".2"]=Value::String("other");filter_draw(true,true);
     filter_fixture();properties[object][filter_prompt+".txt.text"]=Value::String("Other action");filter_draw(true,true);
@@ -1635,84 +1747,113 @@ int main() {
         {condemned2::MainMenuAvailabilityDraw scope(movie);dead_clips={filter_prompt};}
         Check(!properties[object][filter_prompt+"._visible"].number,"destroyed Filters clip is not accessed during restoration");
     }
-    for(int focus:{1,2,3}) {
+    for(int focus:{2}) {
         availability_fixture(focus);update_quit();
-        for(const char* clip:{"Main_MultiPlayer_MC","Main_InstantAction_MC","Main_FightClub_MC"}) {
+        for(const char* clip:{"Main_InstantAction_MC"}) {
             const std::string row=quit_owner+".m_mcMenu."+clip;
             Check(properties[object][row+"._alpha"].number==30 && properties[object][row+".baseText_MC.label_Txt.textColor"].number==0x888888 &&
-                  properties[object][row+".onEnterFrame"].text=="stock animation","all unavailable rows stay dim while original row animation handlers remain intact");
+                  properties[object][row+".onEnterFrame"].text=="stock animation","online-only Instant Action stays dim while original row animation handlers remain intact");
         }
-        for(const char* clip:{"Main_SinglePlayer_MC","Main_Options_MC","Main_Extras_MC"}) {
+        for(const char* clip:{"Main_SinglePlayer_MC","Main_MultiPlayer_MC","Main_FightClub_MC","Main_Options_MC","Main_Extras_MC"}) {
             const std::string row=quit_owner+".m_mcMenu."+clip;
             Check(properties[object][row+"._alpha"].number==100 && properties[object][row+".baseText_MC.label_Txt.textColor"].number==0xFFFFFF,
                   "available main-menu row styling is unchanged");
         }
-        Check(properties[object][unavailable_label+"._visible"].number && properties[object][unavailable_label+".baseText_MC.label_Txt.text"].text=="TBD" &&
-              properties[object][unavailable_label+".onEnterFrame"].type==1 && !properties[object][unavailable_label+".baseText_MC.label_Txt.selectable"].number,
-              "matching unavailable preview shows a noninteractive native TBD label with only its own animation disabled");
-        for(const char* clip:{"selectedSplatter_MC","degradedText_1_MC","degradedText_2_MC"})
-            Check(!properties[object][unavailable_label+"."+clip+"._visible"].number,"TBD clone excludes menu selection splatter and degraded text layers");
-        Check(properties[object][unavailable_label+"._x"].number==0 && properties[object][unavailable_label+"._y"].number==0 &&
-              properties[object][unavailable_label+".baseText_MC.label_Txt._x"].number==-38 && properties[object][unavailable_label+".baseText_MC.label_Txt._y"].number==-19 &&
-              properties[object][unavailable_label+"._xscale"].number==150 && properties[object][unavailable_label+"._yscale"].number==150,
-              "TBD label centers the native layout bounds including font spacing on the authored preview center");
-        Check(properties[object][unavailable_label+".baseText_MC.label_Txt.autoSize"].text=="left" &&
-              !properties[object][unavailable_label+".baseText_MC.label_Txt.wordWrap"].number &&
-              !properties[object][unavailable_label+".baseText_MC.label_Txt.multiline"].number &&
-              properties[object][unavailable_label+".baseText_MC.label_Txt._width"].number==unavailable_field_width &&
-              properties[object][unavailable_label+".baseText_MC.label_Txt._height"].number==unavailable_field_height,
-              "TBD keeps the native single-line automatic text bounds instead of shrinking them to glyph advances");
-        update_quit();Check(Calls(unavailable_preview+".attachMovie")==1,"stable unavailable preview reuses its native clone");
-        properties[object][quit_owner+".m_mcMenu.Main_MultiPlayer_MC._alpha"]=Value::Number(100);update_quit();
-        Check(properties[object][quit_owner+".m_mcMenu.Main_MultiPlayer_MC._alpha"].number==30,"native per-frame selected-row alpha is corrected before drawing");
-        for(int available:{0,4,5,6}) {
-            properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(available);update_quit();
-            Check(!properties[object][unavailable_label+"._visible"].number,"available mode, Options, Extras and Quit never retain TBD on their previews");
-        }
-        properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(focus);
-        properties[object][std::string(unavailable_slide)+".displayState"]=Value::String("out");update_quit();
-        Check(!properties[object][unavailable_label+"._visible"].number,"transitioning preview hides TBD before the original slide animation completes");
-        properties[object][std::string(unavailable_slide)+".displayState"]=Value::String("static");
-        properties[object][std::string(unavailable_slide)+".m_sFrameName"]=Value::String("singleplayer");update_quit();
-        Check(!properties[object][unavailable_label+"._visible"].number,"new unavailable focus never labels an old available preview while its frame catches up");
-        properties[object][std::string(unavailable_slide)+".m_sFrameName"]=properties[object][quit_labels+"."+std::to_string(focus)];update_quit();
-        Check(properties[object][unavailable_label+"._visible"].number && Calls(unavailable_preview+".attachMovie")==1,"matching preview reappears without duplicate attachment");
-        properties[object]["_root.objMonolithGlobalEvents.m_bMessageBoxEnabled"]=Value::Bool(true);update_quit();
-        Check(!properties[object][unavailable_label+"._visible"].number,"native modal hides unavailable preview label");
+        update_quit();
+        Check(Calls(unavailable_preview+".attachMovie")==0,"Instant Action never creates a TBD placeholder");
+        properties[object][quit_owner+".m_mcMenu.Main_InstantAction_MC._alpha"]=Value::Number(100);update_quit();
+        Check(properties[object][quit_owner+".m_mcMenu.Main_InstantAction_MC._alpha"].number==30,"native per-frame selected-row alpha is corrected before drawing");
         Check(resolved_values==released_values && kernel::R32(clip_node)==3,"availability lifecycle balances native MovieClip and interned string references");
     }
-    for(const std::string failure:{unavailable_label+".onEnterFrame",unavailable_label+".baseText_MC.label_Txt.text",
-                                 unavailable_label+".baseText_MC.label_Txt.autoSize",unavailable_label+"._c2Ready"}) {
-        availability_fixture();fail_set_path=failure;update_quit();
-        Check(!properties[object].contains(unavailable_label+"._visible") && Calls(unavailable_label+".removeMovieClip")==1,
-              "incomplete TBD clone is removed after callback, text or readiness failure");
-        unavailable_key(13,true);update_quit();
-        Check(properties[object][unavailable_label+"._visible"].number && Calls(unavailable_preview+".attachMovie")==2,
-              "failed preview presentation can retry while unavailable activation remains blocked");
-    }
-    availability_fixture();attach_ok=false;forbidden_queries={unavailable_label};
-    for(int i=0;i<5;++i)update_quit();
-    Check(Calls(unavailable_preview+".attachMovie")==3,"failed unavailable preview attachment is bounded to three attempts per native parent");
-    unavailable_key(13,true);
-    for(double width:{0.,-1.,512.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
-        availability_fixture();unavailable_field_width=width;update_quit();
-        Check(!properties[object].contains(unavailable_label+"._visible") && Calls(unavailable_label+".removeMovieClip")==1,
-              "unavailable or invalid text measurements never expose a malformed preview label");
-    }
-    availability_fixture();update_quit();active_context[object]=25;properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(145);
-    forbidden_queries={quit_owner};update_quit();
-    Check(!properties[object][unavailable_label+"._visible"].number,"leaving main menu hides its owned TBD without querying the destroyed menu owner");
-    availability_fixture();update_quit();dead_clips={unavailable_label};active_context[object]=25;
-    properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(145);forbidden_queries={quit_owner};
-    const auto dead_assignments=assignments.size();update_quit();
-    Check(assignments.size()==dead_assignments,"removed retained TBD clip is resolved safely without dereferencing dead public properties");
+    availability_fixture();update_quit();rex_online=true;update_quit();
+    Check(properties[object][quit_owner+".m_mcMenu.Main_InstantAction_MC._alpha"].number==100&&
+          properties[object][quit_owner+".m_mcMenu.Main_InstantAction_MC.baseText_MC.label_Txt.textColor"].number==0xFFFFFF&&
+          !properties[object][unavailable_label+"._visible"].number,"connected LIVE restores authored Instant Action appearance and removes TBD");
+    unavailable_key(13,false);unavailable_key(16,false);
+    rex_online=false;update_quit();unavailable_key(13,true);
+    Check(properties[object][quit_owner+".m_mcMenu.Main_InstantAction_MC._alpha"].number==30,"connection loss blocks and dims Instant Action again");
     for(int focus:{1,2,3}) {
         quit_fixture();properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(focus);
-        unavailable_key(13,true);
+        unavailable_key(13,focus!=3);
+        Check(Calls("_root.StartMultiplayerMenu")==size_t(focus==1),"only Multiplayer uses native entry; Fight Club keeps native unlock checks");
         unavailable_key(16,focus==2);
         for(uint32_t key:{27u,38u,40u,32u}) unavailable_key(key,false);
         properties[object][quit_labels+"."+std::to_string(focus)]=Value::String("unexpected");
         unavailable_key(13,false);unavailable_key(16,false);
+    }
+    availability_fixture(1);unavailable_key(13,true);
+    std::vector<std::string> entry_calls;
+    for(const auto& call:invocations)
+        if(call.path.starts_with("_root.objAudioManager.")||call.path=="_root.StartMultiplayerMenu")entry_calls.push_back(call.path);
+    Check(entry_calls==std::vector<std::string>{"_root.objAudioManager.playInputSelectSnd",
+          "_root.objAudioManager.stopMainMenuBGAudio","_root.StartMultiplayerMenu"},
+          "offline entry preserves native selection audio and invokes the complete multiplayer entry once in order");
+    for(const char* failure:{"_root.objAudioManager.stopMainMenuBGAudio","_root.StartMultiplayerMenu"}) {
+        availability_fixture(1);fail_invoke_path=failure;unavailable_key(13,true);
+        const bool start_failed=std::string(failure)=="_root.StartMultiplayerMenu";
+        Check(Calls("_root.StartMultiplayerMenu")==size_t(start_failed)&&
+              Calls("_root.objAudioManager.startMainMenuBGAudio")==size_t(start_failed),
+              "failed native offline entry is consumed without online fallback and restores stopped main-menu ambience");
+    }
+    availability_fixture(1);fail_invoke_path="_root.StartMultiplayerMenu";failed_entry_leaves_main=true;
+    unavailable_key(13,true);
+    Check(!Calls("_root.objAudioManager.startMainMenuBGAudio"),"entry failure after a native state change never queries the old main owner or restarts its ambience");
+    const std::string multi_owner="_root.g_MultiMenu";
+    const std::string multi_clip="_root.Menu_main_m.multiMenuS1_MC.theMenu_MC";
+    auto offline_multiplayer_fixture=[&](double focus=0) {
+        Reset();active_context[object]=5;
+        properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(131);
+        properties[object]["_root.allowUserInput"]=Value::Bool(true);
+        Clip("_root.Menu_main_m");Clip("_root.Menu_main_m.multiMenuS1_MC","_root.Menu_main_m");
+        Clip(multi_clip,"_root.Menu_main_m.multiMenuS1_MC");
+        properties[object][multi_owner+".m_FrameLabels.0"]=Value::String("xboxlive");
+        properties[object][multi_owner+".m_FrameLabels.1"]=Value::String("systemlink");
+        properties[object][multi_owner+".m_nFocusIndex"]=Value::Number(focus);
+        for(const char* field:{"Host_txt","Host_txt2","Join_txt","Join_txt2"})
+            properties[object][multi_owner+".m_mcMenu."+field+"._alpha"]=Value::Number(100);
+        forbidden_queries={quit_owner};
+    };
+    offline_multiplayer_fixture();update_quit();unavailable_key(13,true);
+    for(const char* field:{"Host_txt","Host_txt2"})
+        Check(properties[object][multi_owner+".m_mcMenu."+field+"._alpha"].number==30,"only online Xbox Live text layers stay dim");
+    for(const char* field:{"Join_txt","Join_txt2"})
+        Check(properties[object][multi_owner+".m_mcMenu."+field+"._alpha"].number==100,"System Link keeps native enabled styling");
+    rex_online=true;update_quit();unavailable_key(13,false);
+    for(const char* field:{"Host_txt","Host_txt2","Join_txt","Join_txt2"})
+        Check(properties[object][multi_owner+".m_mcMenu."+field+"._alpha"].number==100,"connected LIVE restores Xbox Live and preserves System Link styling");
+    rex_online=false;update_quit();unavailable_key(13,true);
+    for(uint32_t key:{16u,27u,32u,37u,38u,39u,40u})unavailable_key(key,false);
+    offline_multiplayer_fixture(1);update_quit();unavailable_key(13,false);
+    Check(!Calls("_root.StartMultiplayerMenu")&&!Calls("_root.StartSystemLinkMenu"),
+          "System Link selection reaches the original native cable check and LAN-only entry without direct hosting");
+    for(double focus:{-1.,0.5,2.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
+        offline_multiplayer_fixture(focus);unavailable_key(13,false);
+    }
+    for(const char* label_index:{"0","1"}) {
+        offline_multiplayer_fixture();properties[object][multi_owner+".m_FrameLabels."+label_index]=Value::String("unexpected");
+        unavailable_key(13,false);unavailable_key(27,false);update_quit();
+        Check(properties[object][multi_owner+".m_mcMenu.Host_txt._alpha"].number==100,
+              "unknown multiplayer layout receives no guessed online block or styling");
+    }
+    for(int guard=0;guard<14;++guard) {
+        offline_multiplayer_fixture();
+        if(guard==0) {kernel::W32(0x82936328,2);forbidden_queries.push_back(multi_owner);}
+        if(guard==1) {kernel::W8(0x829363E4,1);forbidden_queries.push_back(multi_owner);}
+        if(guard==2) {kernel::W8(0x829361D8,1);forbidden_queries.push_back(multi_owner);}
+        if(guard==3) {active_context[object]=10;properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(133);forbidden_queries.push_back(multi_owner);}
+        if(guard==4) properties[object]["_root.allowUserInput"]=Value::Bool(false);
+        if(guard==5) properties[object][multi_clip+"._visible"]=Value::Bool(false);
+        if(guard==6) properties[object]["_root.objMonolithGlobalEvents.m_bMessageBoxEnabled"]=Value::Bool(true);
+        if(guard==7) properties[object][multi_owner+".m_bIsMessageBoxVisible"]=Value::Bool(true);
+        if(guard==8) properties[object][multi_owner+".m_bNoEthernetMessageBoxVisible"]=Value::Bool(true);
+        if(guard==9) properties[object][multi_owner+".m_bQueryingMPAllowed"]=Value::Bool(true);
+        if(guard==10) {properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(132);forbidden_queries.push_back(multi_owner);}
+        if(guard==11) properties[object]["_root.Menu_main_m.multiMenuS1_MC._alpha"]=Value::Number(0);
+        if(guard==12) Clip("_root.c_Prompts.m_RootObject.as_dialog.down_prompt");
+        if(guard==13) bad_frontend=true;
+        unavailable_key(13,false);update_quit();
+        Check(properties[object][multi_owner+".m_mcMenu.Host_txt._alpha"].number==100,
+              "inactive, modal, hidden, loading and mismatched multiplayer frames retain native input and styling");
     }
     for(double focus:{-1.,0.,1.5,4.,5.,7.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
         quit_fixture();properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(focus);
@@ -1723,11 +1864,12 @@ int main() {
         const int y=int(std::round(31.65+81.35+(19.75+59.4*focus-14.75+24.625)*1.0002593994140625));
         Click(199,y);
         Check(properties[object][quit_owner+".m_nFocusIndex"].number==focus && pulses==std::vector<uint16_t>{input::kA},
-              "mouse can focus an unavailable row and routes activation through the normal deferred A event");
-        unavailable_key(13,true);
+              "mouse focuses a mode and routes activation through the normal deferred A event");
+        unavailable_key(13,focus!=3);
+        Check(Calls("_root.StartMultiplayerMenu")==size_t(focus==1),"mouse opens the offline menu through the same guarded native entry");
     }
-    for(int guard=0;guard<10;++guard) {
-        filter_fixture();
+    for(int focus:{1,2})for(int guard=0;guard<10;++guard) {
+        filter_fixture(focus);
         if(guard==0) { kernel::W32(0x82936328,2);forbidden_queries={quit_owner}; }
         if(guard==1) { kernel::W8(0x829363E4,1);forbidden_queries={quit_owner}; }
         if(guard==2) { kernel::W8(0x829361D8,1);forbidden_queries={quit_owner}; }
@@ -1772,7 +1914,7 @@ int main() {
     for(uint32_t key:{27u,38u,40u,32u}) quit_key(key,false);
     for(int i=0;i<6;++i) {
         properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(i);
-        if(i>=1&&i<=3)unavailable_key(13,true);else quit_key(13,false);
+        if(i==1||i==2)unavailable_key(13,true);else quit_key(13,false);
     }
     properties[object][quit_owner+".m_nFocusIndex"]=Value::Number(6);properties[object][quit_labels+".6"]=Value::String("customlevel");quit_key(13,false);
     quit_fixture();properties[object][quit_labels+".1"]=Value::String("changed");update_quit();
@@ -2440,6 +2582,11 @@ int main() {
     tool_fixture();tool_pointer.selection=1;attach_ok=false;
     for(int attempt=0;attempt<5;++attempt)tool_update(true,true,false);
     Check(Calls(".duplicateMovieClip")==3,"persistent native allocation failure stops after three attempts");
-    VirtualFree(kernel::g_base,0,MEM_RELEASE);kernel::g_base=nullptr;
+#ifdef _WIN32
+    VirtualFree(kernel::g_base,0,MEM_RELEASE);
+#else
+    munmap(kernel::g_base,size_t{1}<<32);
+#endif
+    kernel::g_base=nullptr;
     std::printf("PASS: %u production native mouse checks + %u exact GFx ABI checks; isolated host; no desktop/game mutation\n",checks,abi_checks);
 }

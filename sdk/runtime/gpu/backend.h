@@ -46,6 +46,10 @@ public:
 };
 
 std::unique_ptr<Backend> CreateBackend();
+// Host ImGui RGBA8 textures. Creation is valid only inside GameInfo::ui on the
+// render thread; zero reports failure. Destroy queues retirement behind GPU work.
+uint64_t CreateUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba);
+void DestroyUiTexture(uint64_t texture);
 // records on the title's thread and runs inner on a render thread (threaded.cpp)
 std::unique_ptr<Backend> Threaded(std::unique_ptr<Backend> inner);
 

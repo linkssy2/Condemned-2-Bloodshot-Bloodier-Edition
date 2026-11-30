@@ -60,6 +60,31 @@ int main(){
     Check(true,"non-key timer cannot index binding array");
 
     condemned2::SetGameplayInput(false);
+    {
+        using input::PadFamily;
+        auto sample=[](PadFamily family,uint16_t buttons=0){input::Pad pad{true,buttons};pad.family=family;condemned2::KeyboardPad(0,pad);};
+        Poll();sample(PadFamily::PlayStation);
+        Check(condemned2::ActivePromptDevice()==condemned2::PromptDevice::KeyboardMouse,
+              "idle PlayStation does not replace Linux mouse prompts");
+        sample(PadFamily::PlayStation,input::kA);
+        Check(condemned2::GetPromptState().family==PadFamily::PlayStation&&
+              condemned2::GetGpsPromptSnapshot().family==PadFamily::PlayStation,
+              "Linux controller intent publishes PlayStation family to UI and GPU snapshots");
+        Key('P',true);Key('P',false);sample(PadFamily::PlayStation,input::kA);
+        Check(condemned2::ActivePromptDevice()==condemned2::PromptDevice::KeyboardMouse,
+              "held Linux controller cannot steal keyboard ownership");
+        Poll();sample(PadFamily::Nintendo);
+        Check(condemned2::GetPromptState().family==PadFamily::PlayStation,
+              "Linux disconnect and idle reconnect retain the last active family");
+        sample(PadFamily::Nintendo,input::kB);
+        Check(condemned2::GetPromptState().family==PadFamily::Nintendo&&
+              condemned2::GetGpsPromptSnapshot().family==PadFamily::Nintendo,
+              "fresh Linux Switch input selects Nintendo family");
+        Poll();sample(PadFamily::Xbox,input::kX);
+        Check(condemned2::GetPromptState().family==PadFamily::Xbox,
+              "fresh Linux Xbox input restores native family");
+        Key('P',true);Key('P',false);Poll();
+    }
     auto message=[](uint32_t kind,uintptr_t key=0,intptr_t point=0){condemned2::KeyboardMessage(app::window,kind,key,point,nullptr);};
     auto controller=[](){Poll();input::Pad pad{};pad.connected=true;pad.buttons=input::kDpadDown;condemned2::KeyboardPad(0,pad);};
     message(WM_MOUSEMOVE,0,app::Point(20,20));

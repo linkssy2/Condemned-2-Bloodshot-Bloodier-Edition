@@ -11,6 +11,7 @@
 #endif
 
 #include <algorithm>
+#include <mutex>
 #include <cstdlib>
 #include <filesystem>
 
@@ -24,6 +25,10 @@ namespace kernel {
 namespace {
 
 xex::Image g_image;
+std::once_flag g_shutdown_services;
+void ShutdownServices() {
+    std::call_once(g_shutdown_services, [] { if (app::kGame.shutdown) app::kGame.shutdown(); });
+}
 
 // an import variable holds the export's address: a kernel variable, or a host thunk that calls the function
 void BindImportVariables(const xex::Image& img) {
@@ -115,12 +120,14 @@ void Relaunch(const char* exe) {
 #endif
     }
     g_relaunching = true;
+    ShutdownServices();
     xam::CloseSockets();
     app::HandOver(path);
 }
 
 void Shutdown(int code) {
     LOGR("Exit (%d)", code);
+    ShutdownServices();
     logx::Flush();
     std::_Exit(code);
 }

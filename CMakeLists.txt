@@ -41,11 +41,22 @@ endif()
 
 # target name = GAME_EXE in build.bat, xex = GAME_XEX
 add_xex_image(Condemned2 default.xex game.toml ${GAME_PARTITIONS} game)
+include(third_party/rexliveless/CMakeLists.txt)
+rexglue_guide_attach(Condemned2)
+include(tools/rexliveless_tests.cmake)
+enable_testing()
+add_executable(test_codegen_io EXCLUDE_FROM_ALL tools/test_codegen_io.cpp)
+target_include_directories(test_codegen_io PRIVATE "${SDK}/tools/recomp")
+target_compile_options(test_codegen_io PRIVATE -UNDEBUG)
+target_compile_definitions(test_codegen_io PRIVATE _CRT_SECURE_NO_WARNINGS)
+add_test(NAME codegen_io COMMAND test_codegen_io)
+c2_rexliveless_tests("${CMAKE_CURRENT_SOURCE_DIR}" "${SDK}" "${imgui_SOURCE_DIR}")
 add_executable(Condemned2ShaderPrep
     tools/shader_prep.cpp
     ${SDK}/runtime/gpu/compiler.cpp ${SDK}/runtime/gpu/shaders.cpp ${SDK}/runtime/gpu/xenos_format.cpp
     ${SDK}/runtime/xex/xex.cpp ${SDK}/runtime/xex/lzx.cpp
     src/common/afterimage_shader.cpp src/common/hdr_scene.cpp src/common/gps_prompt_shader.cpp src/common/key_names.cpp
+    src/common/controller_prompt_art.cpp
     src/common/ambient_occlusion.cpp src/common/ambient_occlusion_shader.cpp)
 target_include_directories(Condemned2ShaderPrep PRIVATE ${SDK}/runtime src)
 target_compile_definitions(Condemned2ShaderPrep PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)

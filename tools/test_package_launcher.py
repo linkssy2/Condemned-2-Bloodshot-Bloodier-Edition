@@ -34,6 +34,11 @@ class PackageConfigurationTests(unittest.TestCase):
         (self.compiler / "work").mkdir()
         (self.compiler / "work/old.obj").write_bytes(b"generated code")
         (self.compiler / "private.pdb").write_bytes(b"symbols")
+        for name in ("private.log", "private.dmp"):
+            (self.compiler / name).write_bytes(b"private diagnostic data")
+        for name in ("logs", "diagnostics", "captures"):
+            (self.compiler / name).mkdir()
+            (self.compiler / name / "private.bin").write_bytes(b"private diagnostic data")
         original = {path.name: path.read_bytes() for path in self.config.iterdir()}
         packager.copy_compiler(self.compiler, self.output)
         self.assertEqual({path.name for path in (self.output / "config").iterdir()},
@@ -49,6 +54,8 @@ class PackageConfigurationTests(unittest.TestCase):
         self.assertEqual((self.output / "clang.exe").read_bytes(), b"fixture compiler")
         self.assertFalse((self.output / "work").exists())
         self.assertFalse((self.output / "private.pdb").exists())
+        for name in ("private.log", "private.dmp", "logs", "diagnostics", "captures"):
+            self.assertFalse((self.output / name).exists())
         self.assertEqual({path.name: path.read_bytes() for path in self.config.iterdir()}, original)
 
     def test_nonlocal_or_invalid_includes_fail_before_copy(self):

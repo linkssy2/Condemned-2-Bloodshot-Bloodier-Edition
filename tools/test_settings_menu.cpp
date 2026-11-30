@@ -37,6 +37,7 @@ uint64_t test_history_revision=1;
 std::vector<bool> settings_capture_changes;
 bool saved_motion_blur = true;
 bool saved_film_grain = true;
+bool saved_ragdoll_changes = true;
 int saved_ambient_occlusion = 0;
 bool saved_hdr = false;
 uint32_t saved_hdr_peak = 1000, saved_hdr_white = 200;
@@ -81,7 +82,7 @@ bool Save(std::string* error) {
     ++save_calls;
     if (!save_ok && error) *error = "injected write failure";
     if (save_ok) { saved_hdr = Get().hdr; saved_hdr_peak = Get().hdr_peak_nits; saved_hdr_white = Get().hdr_paper_white_nits; }
-    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_ambient_occlusion = condemned2::AmbientOcclusionQuality(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; saved_language=Get().language; }
+    if (save_ok) { saved_motion_blur = condemned2::MotionBlurEnabled(); saved_film_grain = condemned2::FilmGrainEnabled(); saved_ragdoll_changes = condemned2::RagdollChangesEnabled(); saved_ambient_occlusion = condemned2::AmbientOcclusionQuality(); saved_view = condemned2::GetViewPreferences(); saved_auto_aim=live_controls.auto_aim; saved_language=Get().language; }
     return save_ok;
 }
 }
@@ -103,6 +104,8 @@ namespace condemned2 {
 PromptDevice test_prompt_device = PromptDevice::KeyboardMouse;
 void RefreshVideoCursor() {}
 PromptDevice ActivePromptDevice() { return test_prompt_device; }
+PromptState GetPromptState() { PromptState result; result.device=test_prompt_device;result.family=physical_settings_pad.family;return result; }
+GpsPromptSnapshot GetGpsPromptSnapshot() { GpsPromptSnapshot result;result.device=test_prompt_device;result.family=physical_settings_pad.family;return result; }
 PcSaveInfo GetPcSaveInfo() { return {}; }
 SaveHistoryState GetSaveHistory() { return {test_history_revision,{},{}}; }
 InputPreferences DefaultInputPreferences() { return {}; }
@@ -181,7 +184,7 @@ LiveSnapshot CaptureLive() { return {condemned2::ReadGraphics(), condemned2::Get
 bool SameGraphics(const condemned2::Graphics& a, const condemned2::Graphics& b) {
     const auto fields = [](const condemned2::Graphics& g) {
         return std::tie(g.mode,g.width,g.height,g.scale,g.cap,g.aniso,g.msaa,g.vsync,
-                        g.motion_blur,g.film_grain,g.show_fps,g.hdr,g.hdr_peak_nits,g.hdr_paper_white_nits,
+                        g.motion_blur,g.film_grain,g.ragdoll_changes,g.show_fps,g.hdr,g.hdr_peak_nits,g.hdr_paper_white_nits,
                         g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view);
     };
     return fields(a) == fields(b);
@@ -211,6 +214,7 @@ void Reset() {
     app::Get().aspect_mode = app::AspectMode::Widescreen;
     gMotionBlur = saved_motion_blur = true;
     gFilmGrain = saved_film_grain = true;
+    SetRagdollChangesEnabled(true); saved_ragdoll_changes = true;
     SetAmbientOcclusionQuality(0); saved_ambient_occlusion = 0;
     gpu::test_hdr_state = gpu::HdrState::Unsupported;
     saved_hdr = false; saved_hdr_peak = 1000; saved_hdr_white = 200;
@@ -334,6 +338,13 @@ int main() {
         Check(!ValidateNativeOptions(values)&&!RequestNativeOptionsApply(native_generation,values)&&!GetNativeOptionsState().pending,
               "native queue rejects automatic and unsupported language IDs before admitting a request");
     }
+    Reset();Check(ReadGraphics().ragdoll_changes,"ragdoll changes default On in Graphics draft");
+    draft.ragdoll_changes=false;Close();Check(RagdollChangesEnabled()&&!save_calls,"Cancel keeps current ragdoll behavior");
+    Reset();draft.ragdoll_changes=false;Apply();Check(!RagdollChangesEnabled()&&!saved_ragdoll_changes&&!preview&&!displays&&save_calls==1,"ragdoll Off applies and saves without restart or display preview");
+    draft.ragdoll_changes=true;Apply();Check(RagdollChangesEnabled()&&saved_ragdoll_changes,"ragdoll On applies after Off");
+    Reset();draft.ragdoll_changes=false;save_ok=false;Apply();Check(RagdollChangesEnabled()&&saved_ragdoll_changes&&status_error,"failed save restores prior ragdoll preference");
+    Reset();SelectDisplay();draft.ragdoll_changes=false;Apply();Check(preview&&!RagdollChangesEnabled(),"combined display preview applies staged ragdoll setting");Close();Check(RagdollChangesEnabled()&&!save_calls,"cancelled display preview restores ragdoll setting");
+    Reset();draft.ragdoll_changes=false;ResetGraphicsSection();Check(draft.ragdoll_changes&&RagdollChangesEnabled()&&!save_calls,"Quality reset stages original On default");
     Reset(); Check(ReadGraphics().motion_blur, "default motion blur read into graphics draft");
     Check(ReadGraphics().film_grain, "film grain defaults on in the graphics draft");
     draft.film_grain=false;Close();Check(FilmGrainEnabled()&&!save_calls,"Cancel discards staged film grain change");
@@ -758,6 +769,7 @@ int main() {
     Check(help_font!=nullptr,"load the production Options font for HUD-help layout checks");
     io.Fonts->Build();
     Check(help_font->FindGlyphNoFallback(0x00F1)!=nullptr,"production Options font can render the accented language name");
+    InstallControllerPromptArt();
     Reset();FinishClose();gShowFps=true;
     PerformanceHistory history;
     for (unsigned i=1;i<=181;++i) history.Record(float(i)/1000.f);
@@ -1402,6 +1414,10 @@ int main() {
         Check(draft.ambient_occlusion==2,"mouse left arrow decreases AO quality");
         click(ao_row.Max.x-15,ao_row.GetCenter().y);
         Check(draft.ambient_occlusion==3,"mouse right arrow increases AO quality");
+        pad_reach(ImHashStr("###value",0,ImHashStr("Ragdoll changes",0,body_window()->ID)));
+        pad_press(input::kDpadLeft);Check(!draft.ragdoll_changes&&RagdollChangesEnabled(),"controller stages ragdoll Off in main and pause menus");
+        ImRect ragdoll_row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];ragdoll_row.Translate(GImGui->NavWindow->Pos);
+        click(ragdoll_row.Max.x-15,ragdoll_row.GetCenter().y);Check(draft.ragdoll_changes,"mouse arrow stages ragdoll On");
         pad_press(input::kB);
         Check(!opened&&browse_preview&&AmbientOcclusionQuality()==0&&!save_calls,
               "controller Back discards AO edits without changing the live renderer");
@@ -1824,6 +1840,75 @@ int main() {
         Check(fitted&&plain&&faded,"Any Key caption fits native title bounds and fade without keycap or panel artwork");
         ImGui::Render();
     }
+    // Exercise generated controller pixels through the same atlas and frame queue.
+    Check(ControllerPromptToken(input::PadFamily::Xbox,ControllerPromptButton::A)==nullptr&&
+          ControllerPromptToken(input::PadFamily::Nintendo,ControllerPromptButton(99))==nullptr,
+          "Xbox art remains native and invalid physical button cannot select an atlas cell");
+    Check(std::string(ControllerPromptToken(input::PadFamily::PlayStation,ControllerPromptButton::A))=="PS_Cross"&&
+          std::string(ControllerPromptToken(input::PadFamily::PlayStation,ControllerPromptButton::Back))=="PS_Back"&&
+          std::string(ControllerPromptToken(input::PadFamily::Nintendo,ControllerPromptButton::A))=="Switch_B"&&
+          std::string(ControllerPromptToken(input::PadFamily::Nintendo,ControllerPromptButton::X))=="Switch_Y",
+          "controller tokens use physical SDL positions and Share/Create back instead of the unbound touchpad");
+    Check(std::string(ControllerSelectName(input::PadFamily::PlayStation))=="Cross"&&
+          std::string(ControllerBackName(input::PadFamily::PlayStation))=="Circle"&&
+          std::string(ControllerSelectName(input::PadFamily::Nintendo))=="B"&&
+          std::string(ControllerBackName(input::PadFamily::Nintendo))=="A",
+          "PC menu navigation and binding help use the detected controller's labels");
+    for (const char* invalid : {"PS_Touchpad","PS_Unknown","Switch_Cross","","LMB"})
+        QueueNativePrompt(400,300,70,35,invalid,1,NativePromptKind::ControllerButton);
+    Check(pending_prompts.empty(),"unknown controller tokens cannot reach the rendering queue");
+    auto* controller_rect=io.Fonts->GetCustomRectByIndex(controller_prompt_rect);
+    Check(controller_rect->IsPacked()&&io.Fonts->TexPixelsRGBA32,
+          "controller atlas remains packed and retains its uploaded color pixels");
+    uint64_t sprite_hash=1469598103934665603ull;
+    for(const auto family:{input::PadFamily::PlayStation,input::PadFamily::Nintendo})
+        for(unsigned button=0;button<=unsigned(ControllerPromptButton::BothTriggers);++button) {
+            const char* token=ControllerPromptToken(family,ControllerPromptButton(button));
+            const auto sprite=ControllerPromptPixels(token);
+            Check(IsControllerPromptToken(token)&&sprite.rgba&&sprite.width<=126&&sprite.height<=60,
+                  "every supported controller action resolves to an actual generated bitmap");
+            bool alpha_zero=false,alpha_visible=false,copied=true;const auto offset=ControllerSpriteOffset(sprite.index);
+            for(unsigned y=0;y<sprite.height;++y)for(unsigned x=0;x<sprite.width;++x) {
+                const auto* pixel=sprite.rgba+(y*sprite.width+x)*4;
+                alpha_zero|=pixel[3]==0;alpha_visible|=pixel[3]>200;
+                const auto* installed=reinterpret_cast<const uint8_t*>(io.Fonts->TexPixelsRGBA32)+
+                    ((controller_rect->Y+unsigned(offset.y)+y)*io.Fonts->TexWidth+controller_rect->X+unsigned(offset.x)+x)*4;
+                copied &= std::memcmp(pixel,installed,4)==0;
+                for(unsigned c=0;c<4;++c){sprite_hash^=pixel[c];sprite_hash*=1099511628211ull;}
+            }
+            Check(alpha_zero&&alpha_visible&&copied,"generated color/alpha pixels survive decoding and font-atlas installation exactly");
+            for(const auto shape:view_shapes) {
+                io.DisplaySize={shape.width,shape.height};test_prompt_device=PromptDevice::Controller;physical_settings_pad.family=family;
+                ImGui::NewFrame();QueueNativePrompt(400,300,70,35,token,.5f,NativePromptKind::ControllerButton);
+                PresentNativePromptFrame();DrawNativePrompts();const auto* list=ImGui::GetBackgroundDrawList();
+                bool bounded=list->VtxBuffer.Size==4&&list->IdxBuffer.Size==6,faded=true,texture=true;
+                for(const auto& v:list->VtxBuffer) {
+                    bounded &= v.pos.x>=shape.x+400*shape.scale-.01f&&v.pos.x<=shape.x+470*shape.scale+.01f&&
+                               v.pos.y>=shape.y+300*shape.scale-.01f&&v.pos.y<=shape.y+335*shape.scale+.01f;
+                    faded &= (v.col>>24)==127;
+                    texture &= v.uv.x>=0&&v.uv.x<=1&&v.uv.y>=0&&v.uv.y<=1;
+                }
+                if(list->VtxBuffer.Size==4) {
+                    const auto a=list->VtxBuffer[0].pos,b=list->VtxBuffer[2].pos;
+                    bounded &= std::abs((b.x-a.x)/(b.y-a.y)-float(sprite.width)/sprite.height)<.001f;
+                }
+                Check(bounded&&faded&&texture,"controller glyph is a bounded aspect-preserving textured quad with native fade at every viewport");
+                ImGui::Render();
+            }
+        }
+    Check(sprite_hash==0x835a1b755839f7dfull,"runtime RLE decoding is pixel-exact against the independently generated authored sheets");
+    io.DisplaySize={1280,720};test_prompt_device=PromptDevice::KeyboardMouse;
+    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
+    Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"keyboard switch consumes stale controller glyphs");ImGui::Render();
+    test_prompt_device=PromptDevice::Controller;physical_settings_pad.family=input::PadFamily::Nintendo;
+    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
+    Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"controller-family switch consumes stale previous-family glyphs");ImGui::Render();
+    test_prompt_device=PromptDevice::Controller;opened=true;
+    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"Switch_B",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
+    Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"native controller glyphs do not bleed through custom settings");ImGui::Render();opened=false;
+    ImGui::NewFrame();QueueNativePrompt(440,650,400,32,"Continue",1,NativePromptKind::TitleText);PresentNativePromptFrame();DrawNativePrompts();
+    Check(!ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"device-neutral title text remains available with a controller");ImGui::Render();
+    test_prompt_device=PromptDevice::KeyboardMouse;
     // Render the production antenna symbol through the same queue and ImDrawList.
     QueueNativePrompt(608,328,64,64,"",1,NativePromptKind(99));
     Check(pending_prompts.empty(),"unknown native prompt kinds are rejected");

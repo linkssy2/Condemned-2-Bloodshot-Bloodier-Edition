@@ -4,11 +4,14 @@ namespace condemned2 {
 struct ForensicQuestionState {
     bool owned = false;
     bool active = false;
+    bool decision = false;
 };
 // Read-only native question ownership; unrelated movies must not clear the owner.
 ForensicQuestionState ReadForensicQuestionState(gfx::Movie& movie);
 // Presentation survives native question fades after input ownership has ended.
 bool ForensicPromptsVisible(gfx::Movie& movie);
+bool DecisionPromptsVisible(gfx::Movie& movie);
+bool ChallengePromptsVisible(gfx::Movie& movie);
 bool CameraPromptsVisible(gfx::Movie& movie);
 struct ForensicActionState {
     bool examine = false;

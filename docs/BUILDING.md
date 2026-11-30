@@ -6,6 +6,8 @@ Players should use the release package. Its launcher carries the tools required 
 
 This checkout uses the local, modified **sdk** tree derived from [TGP482's Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Keep that tree with the project rather than substituting an arbitrary upstream revision.
 
+Keep **third_party/rexliveless** with it. The Guide is pinned to upstream revision `444ef71ba3ee906526e7b96a5f442ceb1a7836fc` with local runtime/UI changes, and compiles against the host's existing ImGui and SDL. Its CMake rules embed the explicitly included icons, key prompts, gamerpics and fonts. Optional Guide sound WAVs are not included. See [RexLiveless provenance and licensing status](REXLIVELESS_PROVENANCE.md) before redistributing the integration.
+
 ## Game inputs
 
 Building and running requires your own supported game files. The normalized executable expected by this project is:
@@ -61,6 +63,15 @@ tools\verify_native_prompts.cmd
 ```
 
 These cover host behavior and bounded native contracts. A passing fixture is not proof of a complete live gameplay path. Keep compiler output and exit codes, then test the affected behavior in a separate installation with backed-up saves.
+
+The RexLiveless targets are excluded from ordinary game builds. From a configured build, compile and run them explicitly:
+
+```bat
+cmake --build out/build/release --target rexliveless_log_test rexliveless_input_test rexliveless_backend_test rexliveless_backend_order_test rexliveless_runtime_test rexliveless_matchmaking_test
+ctest --test-dir out/build/release -R rexliveless --output-on-failure
+```
+
+The matchmaking test needs Python 3 and starts its own loopback-only mock account/session directory, two native clients and real UDP sockets. It does not contact production services. Test account state, logs and generated fixture output remain in the build directory and must not enter source or player packages. The source-export allowlist includes these test programs and their fixture generator, but excludes their output and optional audio inputs.
 
 Do not include original game files, generated guest code, caches, saves, or local configuration in a source contribution or release archive.
 

@@ -6,6 +6,8 @@ union SDL_Event;
 
 namespace input {
 
+enum class PadFamily : uint8_t { Xbox, PlayStation, Nintendo };
+
 // the console controller's report: XINPUT_GAMEPAD buttons, triggers 0-255, sticks with y up
 struct Pad {
     bool connected = false;
@@ -16,6 +18,7 @@ struct Pad {
     int16_t ly = 0;
     int16_t rx = 0;
     int16_t ry = 0;
+    PadFamily family = PadFamily::Xbox;
 };
 
 // XINPUT_GAMEPAD button masks
@@ -30,6 +33,7 @@ enum Button : uint16_t {
     kRightThumb = 0x0080,
     kLeftShoulder = 0x0100,
     kRightShoulder = 0x0200,
+    kGuide = 0x0400,
     kA = 0x1000,
     kB = 0x2000,
     kX = 0x4000,
@@ -45,6 +49,8 @@ bool AnyConnected();
 bool PadConnected(int slot);  // controller slot 0-3, as the settings name them
 // the controller the settings put on that port, then GameInfo::pad
 Pad Poll(int port);
+// The mapped physical controller, without the title's keyboard/input filtering.
+Pad PollController(int port);
 int KeyboardPort();  // the port the settings give the keyboard and mouse, -1 for none
 void Rumble(int port, uint16_t left, uint16_t right);
 

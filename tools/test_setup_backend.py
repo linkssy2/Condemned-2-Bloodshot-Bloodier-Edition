@@ -718,6 +718,358 @@ raise SystemExit("interruption point was not reached")
         # Explicit Prepare still recompiles even when runtime readiness was already true.
         self.assertEqual(self.helpers.count("compiling"), 3)
 
+    def runtime_update_fixture(self, remove_sources=True):
+        self.prepare()
+        # 0.2.1 records have no commit identity. Their supported retail data can
+        # still be reused without mistaking that old pointer for a new commit.
+        active = backend.read_json(self.service.state / "active.json")
+        active.pop("commit_id", None)
+        backend.atomic_json(self.service.state / "active.json", active)
+        stage = self.root / active["game"]
+        for name in self.service.code_files[1:]:
+            target = self.root / name; target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"previous compiler stamp")
+        before = dict(active=(self.service.state / "active.json").read_bytes(),
+                      manifest=(stage / ".setup-manifest.json").read_bytes(),
+                      cache=(self.root / self.service.cache_path).read_bytes(),
+                      code={name: (self.root / name).read_bytes() for name in self.service.code_files},
+                      retail={name: ((stage / name).read_bytes(), (stage / name).stat().st_ino,
+                                     (stage / name).stat().st_mtime_ns) for name in FILES})
+        runtime = self.root / self.service.runtime_path
+        runtime.write_bytes(runtime.read_bytes() + b"updated runtime")
+        self.assertFalse(self.service.install_state()["ready"])
+        self.helpers.clear()
+        def revised(command, phase, log):
+            self.helper(command, phase, log)
+            if phase == "shaders":
+                (Path(command[-1]) / "cache/shaders.bin").write_bytes(CACHE + CACHE[8:])
+            if phase == "compiling":
+                code = self.root / self.service.game_code_path
+                code.write_bytes(code.read_bytes() + b"new compiled code")
+                for name in self.service.code_files[1:]: (self.root / name).write_bytes(b"updated compiler stamp")
+        self.service.run_helper = revised
+        if remove_sources:
+            for path in (self.iso, self.tu, self.root / "assets/owned.iso", self.root / "assets/update.bin"):
+                path.unlink()
+        return stage, before
+
+    def assert_retail_unchanged(self, stage, before):
+        for name, expected in before["retail"].items():
+            path = stage / name
+            self.assertEqual((path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns), expected)
+
+    def test_runtime_update_reuses_game_without_iso_or_title_update(self):
+        stage, before = self.runtime_update_fixture()
+        with patch.object(self.service, "discover", side_effect=AssertionError("must not read source media")), \
+             patch.object(backend.disc, "extract_file", side_effect=AssertionError("must not extract")), \
+             patch.object(backend.update, "extract", side_effect=AssertionError("must not apply title update")):
+            self.assertTrue(self.service.prepare()["ready"])
+        self.assertEqual(self.helpers, ["shaders", "compiling"])
+        self.assertEqual(list((self.root / "assets/.installed").iterdir()), [stage])
+        self.assertFalse((stage / ".setup").exists())
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assert_retail_unchanged(stage, before); self.assert_userdata()
+        self.assertIn("commit_id", backend.read_json(self.service.state / "active.json"))
+
+    def test_runtime_update_reuses_frontend_autodetected_source_paths(self):
+        stage, before = self.runtime_update_fixture(remove_sources=False)
+        with patch.object(backend.disc, "extract_file", side_effect=AssertionError("must not extract")), \
+             patch.object(self.service, "import_source", side_effect=AssertionError("must not copy source media")):
+            self.assertTrue(self.service.prepare(self.root / "assets/owned.iso", self.root / "assets/update.bin")["ready"])
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        self.assert_retail_unchanged(stage, before)
+        self.assertEqual((self.root / "assets/owned.iso").read_bytes(), self.iso.read_bytes())
+        self.assertEqual((self.root / "assets/update.bin").read_bytes(), TU)
+
+    @unittest.skipIf(backend.LINUX, "Windows organized runtime update")
+    def test_runtime_update_reuses_organized_game_without_source_media(self):
+        self.organized_windows()
+        stage, before = self.runtime_update_fixture()
+        self.assertTrue(self.service.prepare()["ready"])
+        self.assert_retail_unchanged(stage, before)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        for name in ("settings.toml", "saves/user.sav", "hdd/Content/profile.dat"):
+            self.assertEqual((self.root / "game" / name).read_bytes(), b"preserve user data")
+
+    def test_runtime_update_respects_different_explicit_source(self):
+        stage, before = self.runtime_update_fixture(remove_sources=False)
+        # A separately selected source retains the full source checks and import
+        # behavior, even if there is a reusable installed generation.
+        self.iso.write_bytes(image({**FILES, "autoexec.cfg": b"invalid unsupported edition"}))
+        with self.assertRaisesRegex(backend.SetupError, "file size"):
+            self.service.prepare(self.iso, self.tu)
+        self.assertEqual(self.helpers, [])
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assert_retail_unchanged(stage, before)
+
+    def test_runtime_update_does_not_trust_unchanged_timestamps(self):
+        stage, before = self.runtime_update_fixture()
+        target = stage / "Layer01.Arch02"; info = target.stat()
+        content = bytearray(target.read_bytes()); content[17] ^= 8; target.write_bytes(content)
+        os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with self.assertRaisesRegex(backend.SetupError, "Select the disc ISO"):
+            self.service.prepare()
+        self.assertEqual(self.helpers, [])
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assertEqual((self.root / self.service.cache_path).read_bytes(), before["cache"])
+        self.assert_userdata()
+
+    def test_runtime_update_rechecks_game_after_compiler_runs(self):
+        stage, before = self.runtime_update_fixture()
+        revised = self.service.run_helper
+        def corrupt(command, phase, log):
+            revised(command, phase, log)
+            if phase == "compiling": (stage / "autoexec.cfg").write_bytes(b"changed by another process")
+        self.service.run_helper = corrupt
+        with self.assertRaisesRegex(backend.SetupError, "Installed file failed verification"):
+            self.service.prepare()
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assertEqual((stage / ".setup-manifest.json").read_bytes(), before["manifest"])
+        self.assertEqual((self.root / self.service.cache_path).read_bytes(), before["cache"])
+        for name, contents in before["code"].items(): self.assertEqual((self.root / name).read_bytes(), contents)
+
+    def test_runtime_update_cancel_after_compile_restores_prior_code(self):
+        stage, before = self.runtime_update_fixture()
+        token = self.service.state / "cancel-runtime"; self.service.cancel_file = token
+        revised = self.service.run_helper
+        def cancel(command, phase, log):
+            revised(command, phase, log)
+            if phase == "compiling": token.write_text("cancel")
+        self.service.run_helper = cancel
+        with self.assertRaises(backend.Cancelled): self.service.prepare()
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assertEqual((stage / ".setup-manifest.json").read_bytes(), before["manifest"])
+        self.assertEqual((self.root / self.service.cache_path).read_bytes(), before["cache"])
+        for name, contents in before["code"].items(): self.assertEqual((self.root / name).read_bytes(), contents)
+        self.assert_retail_unchanged(stage, before)
+        token.unlink(); self.service.run_helper = revised
+        self.assertTrue(self.service.prepare()["ready"])
+
+    def test_runtime_update_missing_commit_identity_never_accepts_old_active(self):
+        stage, before = self.runtime_update_fixture()
+        with self.assertRaisesRegex(backend.SetupError, "identity is missing"):
+            self.service.transaction_committed(dict(game=stage.relative_to(self.root).as_posix(),
+                                                    previous_active=sha(before["active"]), scratch={}))
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assert_retail_unchanged(stage, before)
+
+    def test_runtime_update_early_shader_failures_cleanup_and_retry(self):
+        for mode in ("helper", "metadata", "cache", "cancel"):
+            with self.subTest(mode=mode):
+                fixture = SetupTests("test_complete_import_update_prepare_and_verify"); fixture.setUp()
+                try:
+                    stage, before = fixture.runtime_update_fixture()
+                    revised = fixture.service.run_helper
+                    token = fixture.service.state / "cancel-shaders"; fixture.service.cancel_file = token
+                    def fail(command, phase, log):
+                        revised(command, phase, log)
+                        if phase != "shaders": return
+                        output = Path(command[-1])
+                        if mode == "helper": raise backend.SetupError("shader helper failed")
+                        if mode == "metadata": (output / "shader-preparation.json").write_text("{}")
+                        if mode == "cache": (output / "cache/shaders.bin").write_bytes(b"partial cache")
+                        if mode == "cancel": token.write_text("cancel")
+                    fixture.service.run_helper = fail
+                    with fixture.assertRaises(backend.SetupError): fixture.service.prepare()
+                    fixture.assertFalse((stage / ".setup").exists())
+                    fixture.assert_retail_unchanged(stage, before)
+                    fixture.assertEqual((fixture.service.state / "active.json").read_bytes(), before["active"])
+                    token.unlink(missing_ok=True); fixture.service.run_helper = revised
+                    fixture.assertTrue(fixture.service.prepare()["ready"])
+                    fixture.assertFalse((stage / ".setup").exists())
+                finally: fixture.tearDown()
+
+    def test_runtime_update_early_cleanup_preserves_unknown_shader_output(self):
+        stage, before = self.runtime_update_fixture()
+        revised = self.service.run_helper; preserved = []
+        def fail(command, phase, log):
+            revised(command, phase, log)
+            if phase == "shaders":
+                target = Path(command[-1]) / "user-file.txt"; target.write_bytes(b"preserve")
+                preserved.append(target)
+                raise backend.SetupError("shader helper failed")
+        self.service.run_helper = fail
+        with self.assertRaisesRegex(backend.SetupError, "shader helper failed"): self.service.prepare()
+        self.assertEqual(preserved[0].read_bytes(), b"preserve")
+        self.assert_retail_unchanged(stage, before)
+
+    def test_runtime_update_cancelled_backup_does_not_leave_unowned_scratch(self):
+        stage, before = self.runtime_update_fixture()
+        token = self.service.state / "cancel-backup"; self.service.cancel_file = token
+        copy_stat = backend.shutil.copystat
+        def cancel(source, destination, *args, **kwargs):
+            copy_stat(source, destination, *args, **kwargs)
+            if Path(destination).parent.name == "code-backup": token.write_text("cancel")
+        with patch.object(backend.shutil, "copystat", side_effect=cancel):
+            with self.assertRaises(backend.Cancelled): self.service.prepare()
+        self.assertFalse((stage / ".setup").exists())
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assert_retail_unchanged(stage, before)
+        token.unlink(); self.assertTrue(self.service.prepare()["ready"])
+
+    def test_runtime_update_initial_code_journal_failure_is_retryable(self):
+        for after in (False, True):
+            with self.subTest(after=after):
+                fixture = SetupTests("test_complete_import_update_prepare_and_verify"); fixture.setUp()
+                try:
+                    stage, before = fixture.runtime_update_fixture()
+                    atomic = backend.atomic_json; triggered = False
+                    def fail(path, value):
+                        nonlocal triggered
+                        if path == fixture.service.state / "code.json" and not triggered:
+                            triggered = True
+                            if after: atomic(path, value)
+                            raise OSError("initial code journal failure")
+                        return atomic(path, value)
+                    with patch.object(backend, "atomic_json", side_effect=fail):
+                        with fixture.assertRaisesRegex(OSError, "initial code journal failure"):
+                            fixture.service.prepare()
+                    fixture.assertTrue(triggered)
+                    fixture.assertFalse((stage / ".setup").exists())
+                    fixture.assertFalse((fixture.service.state / "code.json").exists())
+                    fixture.assertEqual((fixture.service.state / "active.json").read_bytes(), before["active"])
+                    fixture.assert_retail_unchanged(stage, before)
+                    fixture.assertTrue(fixture.service.prepare()["ready"])
+                finally: fixture.tearDown()
+
+    def test_runtime_update_cancelled_active_snapshot_precedes_backups(self):
+        stage, before = self.runtime_update_fixture()
+        file_hash = backend.file_hash; triggered = False
+        def cancel(path, *args, **kwargs):
+            nonlocal triggered
+            # cleanup_installed also reads active; shader outputs distinguish
+            # the transaction's active snapshot from that earlier preflight.
+            if path == self.service.state / "active.json" and args and any((stage / ".setup").glob("shaders-*")):
+                triggered = True
+                raise backend.Cancelled("cancel active snapshot")
+            return file_hash(path, *args, **kwargs)
+        with patch.object(backend, "file_hash", side_effect=cancel):
+            with self.assertRaisesRegex(backend.Cancelled, "cancel active snapshot"): self.service.prepare()
+        self.assertTrue(triggered)
+        self.assertFalse((stage / ".setup").exists())
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assert_retail_unchanged(stage, before)
+        self.assertTrue(self.service.prepare()["ready"])
+
+    def test_runtime_update_cleans_prior_successful_backups_before_next_update(self):
+        stage, before = self.runtime_update_fixture()
+        with patch.object(self.service, "cleanup_installed", return_value=[]):
+            self.assertTrue(self.service.prepare()["ready"])
+        self.assertTrue((stage / ".setup/previous-shaders.bin").exists())
+        self.assertTrue((stage / ".setup/previous-manifest.json").exists())
+        runtime = self.root / self.service.runtime_path
+        runtime.write_bytes(runtime.read_bytes() + b"another update")
+        self.assertTrue(self.service.prepare()["ready"])
+        self.assertFalse((stage / ".setup").exists())
+        self.assert_retail_unchanged(stage, before)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_runtime_update_preserves_unrecorded_legacy_backups(self):
+        stage, before = self.runtime_update_fixture()
+        backup = stage / ".setup/code-backup/0"; backup.parent.mkdir(parents=True)
+        backup.write_bytes(b"unrecorded legacy backup")
+        with self.assertRaisesRegex(backend.SetupError, "Select the disc ISO"):
+            self.service.prepare()
+        self.assertEqual(backup.read_bytes(), b"unrecorded legacy backup")
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assertEqual(self.helpers, [])
+        self.assert_retail_unchanged(stage, before)
+
+    def test_runtime_update_unknown_backups_repair_from_same_imported_sources(self):
+        stage, before = self.runtime_update_fixture(remove_sources=False)
+        backup = stage / ".setup/code-backup/0"; backup.parent.mkdir(parents=True)
+        backup.write_bytes(b"unrecorded legacy backup")
+        self.assertTrue(self.service.prepare(self.root / "assets/owned.iso", self.root / "assets/update.bin")["ready"])
+        self.assertEqual(backup.read_bytes(), b"unrecorded legacy backup")
+        self.assertNotEqual(backend.read_json(self.service.state / "active.json")["game"], stage.relative_to(self.root).as_posix())
+        self.assertIn("updating", self.helpers)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_runtime_update_rollback_cleanup_interruption_is_retryable(self):
+        stage, before = self.runtime_update_fixture()
+        revised = self.service.run_helper
+        def fail(command, phase, log):
+            revised(command, phase, log)
+            if phase == "compiling": raise backend.SetupError("compile interrupted")
+        self.service.run_helper = fail
+        unlink = Path.unlink; triggered = False
+        def interrupted(path, *args, **kwargs):
+            nonlocal triggered
+            result = unlink(path, *args, **kwargs)
+            if path == stage / ".setup/code-backup/0" and not triggered:
+                triggered = True; raise OSError("cleanup interrupted")
+            return result
+        with patch.object(Path, "unlink", interrupted):
+            with self.assertRaisesRegex(OSError, "cleanup interrupted"): self.service.prepare()
+        self.assertTrue(triggered)
+        recovered = backend.Backend(self.root, reporter=lambda *args, **kwargs: None)
+        recovered.recover_code(); recovered.run_helper = revised
+        self.assertTrue(recovered.prepare()["ready"])
+        self.assertFalse((stage / ".setup").exists())
+        self.assert_retail_unchanged(stage, before)
+
+    def test_runtime_update_restart_at_every_commit_boundary(self):
+        points = ("commit_journal", "cache_backup", "cache_publish", "manifest_backup",
+                  "manifest_publish", "active_publish", "commit_complete")
+        for point in points:
+            for after in (False, True):
+                with self.subTest(point=point, after=after):
+                    fixture = SetupTests("test_complete_import_update_prepare_and_verify")
+                    fixture.setUp()
+                    try:
+                        stage, before = fixture.runtime_update_fixture()
+                        service = fixture.service; triggered = False
+                        atomic, replace = backend.atomic_json, backend.os.replace
+                        def action(label, call):
+                            nonlocal triggered
+                            if label == point and not triggered:
+                                triggered = True
+                                if after: call()
+                                raise RuntimeError("simulated process loss")
+                            return call()
+                        def journal(path, value):
+                            label = None
+                            if path == service.state / "pending.json":
+                                label = {"committing": "commit_journal", "complete": "commit_complete"}.get(value.get("phase"))
+                            elif path == service.state / "active.json": label = "active_publish"
+                            return action(label, lambda: atomic(path, value))
+                        def move(source, target):
+                            label = None
+                            if target == stage / ".setup/previous-shaders.bin": label = "cache_backup"
+                            elif target == fixture.root / service.cache_path and source.name == "shaders.bin": label = "cache_publish"
+                            elif target == stage / ".setup/previous-manifest.json": label = "manifest_backup"
+                            elif target == stage / ".setup-manifest.json" and source.name == "runtime-manifest.json": label = "manifest_publish"
+                            return action(label, lambda: replace(source, target))
+                        # Leave the persisted journal/files exactly as they were at
+                        # process loss. Recovery below uses a new Backend instance.
+                        with patch.object(backend, "atomic_json", side_effect=journal), \
+                             patch.object(backend.os, "replace", side_effect=move), \
+                             patch.object(service, "recover_commit"), patch.object(service, "recover_code"):
+                            with fixture.assertRaisesRegex(RuntimeError, "simulated process loss"):
+                                service.prepare()
+                        fixture.assertTrue(triggered)
+                        committed = "commit_id" in backend.read_json(service.state / "active.json")
+                        recovered = backend.Backend(fixture.root, reporter=lambda *args, **kwargs: None)
+                        recovered.recover_commit(); recovered.recover_code()
+                        fixture.assertFalse((service.state / "code.json").exists())
+                        fixture.assertFalse((stage / ".setup/runtime-manifest.json").exists())
+                        fixture.assert_retail_unchanged(stage, before); fixture.assert_userdata()
+                        if committed:
+                            fixture.assertTrue(recovered.install_state(deep=True)["ready"])
+                            fixture.assertEqual((fixture.root / service.cache_path).read_bytes(), CACHE + CACHE[8:])
+                            fixture.assertEqual(recovered.cleanup_installed(), [])
+                        else:
+                            fixture.assertEqual((service.state / "active.json").read_bytes(), before["active"])
+                            fixture.assertEqual((stage / ".setup-manifest.json").read_bytes(), before["manifest"])
+                            fixture.assertEqual((fixture.root / service.cache_path).read_bytes(), before["cache"])
+                            for name, contents in before["code"].items(): fixture.assertEqual((fixture.root / name).read_bytes(), contents)
+                            recovered.run_helper = service.run_helper
+                            fixture.assertTrue(recovered.prepare()["ready"])
+                            fixture.assertTrue(recovered.install_state(deep=True)["ready"])
+                        fixture.assertFalse((stage / ".setup").exists())
+                    finally:
+                        fixture.tearDown()
+
     @unittest.skipIf(backend.LINUX, "Windows compact layout")
     def test_organized_updates_clean_generations_and_preserve_game_userdata(self):
         self.organized_windows()
@@ -1158,13 +1510,16 @@ raise SystemExit("interruption point was not reached")
                 kwargs["stdout"].write(b"fixture diagnostic output\n")
             return type("Child", (), {"pid": 123})()
         inherited = {"C2_DIAGNOSTICS": "1", "C2_INPUT_TRACE": "1", "XEX_TRACE_AUDIO_GRAPH": "1",
-                     "XEX_CAPTURE_DIR": "elsewhere", "XEX_PERF": "1", "KEEP_FOR_GAME": "yes"}
+                     "XEX_CAPTURE_DIR": "elsewhere", "XEX_PERF": "1", "REXLIVELESS_MOCK": "1",
+                     "REXLIVELESS_FORCE_RELAY": "1", "REXGLUE_GUIDE_DATA": "private-fixture",
+                     "REXLIVELESS_SERVER": "http://fixture.invalid:36100", "KEEP_FOR_GAME": "yes"}
         with patch.dict(os.environ, inherited), patch.object(backend.subprocess, "Popen", side_effect=launch):
             self.service.launch()
             normal = calls[-1]
             for key in inherited:
-                if key != "KEEP_FOR_GAME": self.assertNotIn(key, normal["env"])
+                if key not in {"KEEP_FOR_GAME", "REXLIVELESS_SERVER"}: self.assertNotIn(key, normal["env"])
             self.assertEqual(normal["env"]["KEEP_FOR_GAME"], "yes")
+            self.assertEqual(normal["env"]["REXLIVELESS_SERVER"], inherited["REXLIVELESS_SERVER"])
             self.assertEqual(normal["stdout"], subprocess.DEVNULL)
             self.assertEqual(normal["stderr"], subprocess.DEVNULL)
             self.assertFalse((self.service.state / "diagnostics").exists())
@@ -1173,6 +1528,9 @@ raise SystemExit("interruption point was not reached")
         for call in calls[1:]:
             self.assertEqual(call["env"]["C2_DIAGNOSTICS"], "1")
             self.assertNotIn("C2_INPUT_TRACE", call["env"])
+            for key in ("REXLIVELESS_MOCK", "REXLIVELESS_FORCE_RELAY", "REXGLUE_GUIDE_DATA"):
+                self.assertNotIn(key, call["env"])
+            self.assertEqual(call["env"]["REXLIVELESS_SERVER"], inherited["REXLIVELESS_SERVER"])
             run = Path(call["env"]["XEX_CAPTURE_DIR"])
             self.assertEqual(run.parent, self.service.state / "diagnostics")
             self.assertEqual((run / "runtime.log").read_bytes(), b"fixture diagnostic output\n")

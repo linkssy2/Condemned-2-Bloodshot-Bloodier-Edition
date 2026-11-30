@@ -1,7 +1,11 @@
 // Isolated production logic/native ABI fixture. No game process or save writes.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -16,6 +20,9 @@
 #include <vector>
 #include "xdk/hle.h"
 #include "cpu/dispatch.h"
+#include "app/app.h"
+#include "../src/common/graphics_settings.cpp"
+namespace app { std::recursive_mutex& UiLock(){static std::recursive_mutex mutex;return mutex;} }
 namespace kernel {uint8_t* g_base=nullptr;}
 namespace logx {void Write(Level,const char*,...) {}}
 namespace fixture {
@@ -59,7 +66,14 @@ std::atomic<bool> block_impulse{false},impulse_entered{false},allow_impulse{fals
 void Check(bool ok,const char* reason){const unsigned n=checks.fetch_add(1)+1;if(!ok){std::fprintf(stderr,"FAIL %u: %s\n",n,reason);std::exit(1);}}
 bool Near(float a,float b){return std::abs(a-b)<0.0001f*std::max(1.f,std::abs(b));}
 void F(uint32_t a,float f){kernel::W32(a,std::bit_cast<uint32_t>(f));}
-void Commit(uint32_t page){Check(VirtualAlloc(kernel::g_base+page,4096,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit isolated guest page");pages.push_back(page);}
+void Commit(uint32_t page){
+#ifdef _WIN32
+    Check(VirtualAlloc(kernel::g_base+page,4096,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit isolated guest page");
+#else
+    Check(mprotect(kernel::g_base+page,4096,PROT_READ|PROT_WRITE)==0,"commit isolated guest page");
+#endif
+    pages.push_back(page);
+}
 }
 namespace mem {bool IsCommitted(uint32_t a){++fixture::committed_queries;return std::find(fixture::pages.begin(),fixture::pages.end(),a&~4095u)!=fixture::pages.end();}}
 namespace condemned2 {
@@ -139,6 +153,7 @@ PPCContext Context(){PPCContext c{};c.r[1]=stack;for(unsigned i=2;i<32;++i)c.r[i
 void TickSafe(double now){auto c=Context(),before=c;Tick(c,now);Check(std::memcmp(&c,&before,sizeof(c))==0,"frame tick preserves complete guest CPU context");}
 void Reset() {
     Check(actions==0,"previous test released native action");
+    condemned2::SetRagdollChangesEnabled(true);settings_revision=condemned2::RagdollChangesRevision();
     for(auto p:pages)std::memset(kernel::g_base+p,0,4096);
     characters={};proxies={};grab={};stop=false;held_before=false;latched=false;hold_started=0;last_world=world;
     active=true;held=false;fail_action=fail_callback=malformed_ray=fail_impulse=fail_count=fail_lookup=false;update_result=true;wall=1;
@@ -289,7 +304,12 @@ void ThrownSweeps(){
 }
 }
 int main(){
-    using namespace fixture;kernel::g_base=static_cast<uint8_t*>(VirtualAlloc(nullptr,1ull<<32,MEM_RESERVE,PAGE_NOACCESS));Check(kernel::g_base!=nullptr,"reserve isolated guest address space");
+    using namespace fixture;
+#ifdef _WIN32
+    kernel::g_base=static_cast<uint8_t*>(VirtualAlloc(nullptr,1ull<<32,MEM_RESERVE,PAGE_NOACCESS));Check(kernel::g_base!=nullptr,"reserve isolated guest address space");
+#else
+    kernel::g_base=static_cast<uint8_t*>(mmap(nullptr,1ull<<32,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));Check(kernel::g_base!=MAP_FAILED,"reserve isolated guest address space");
+#endif
     for(uint32_t p=0x13000;p<=0x18000;p+=4096)Commit(p);
     for(uint32_t p=0x20000;p<=0x76000;p+=4096)Commit(p);
     for(uint32_t p:{0x8292B000u,0x82930000u,0x82927000u,0x82932000u,0x82934000u,0x82936000u,0x82964000u})Commit(p);
@@ -406,9 +426,40 @@ int main(){
         Check(destructor?destroyed.load():!grab.body,"deferred cleanup completes after callback");End();
     }
     Reset();held=true;active=false;TickSafe(Now());active=true;TickSafe(Now()+1);TickSafe(Now()+2);Check(!grab.body,"held key across context transition cannot toggle");held=false;TickSafe(Now()+3);Arm();Check(grab.body!=0,"fresh release rearms gesture after context transition");End();
+    Reset();Arm();condemned2::SetRagdollChangesEnabled(false);Step(1.f/60);
+    Check(stop&&!impulses,"Off immediately stops an active grab before safe-frame cleanup");
+    TickSafe(Now());Check(!grab.body&&!actions&&refs==std::array<unsigned,4>{1,1,1,1},"Off releases action and retained body at completed native frame");
+    condemned2::SetRagdollChangesEnabled(true);TickSafe(Now()+1);TickSafe(Now()+2);
+    Check(!grab.body,"re-enabling cannot reuse a held Use gesture");held=false;TickSafe(Now()+3);Arm();Check(grab.body!=0,"fresh Use gesture works after re-enable");End();
+    Reset();Arm();condemned2::SetRagdollChangesEnabled(false);condemned2::SetRagdollChangesEnabled(true);Step(1.f/60);
+    Check(stop&&!impulses,"rapid Off/On still stops the previous grab before cleanup");TickSafe(Now());Check(!grab.body&&!actions,"rapid toggle cannot skip required safe release");End();
+    Reset();ServerPair();Arm();bounds_center[2]=300;UpdateProxy(proxy_ctx,fx);
+    condemned2::SetRagdollChangesEnabled(false);TickSafe(Now());
+    Check(Near(Float(fx+2884),0)&&std::none_of(proxies.begin(),proxies.end(),[](auto p){return p.character.fx!=0;}),"Off restores owned interaction proxy to authored offset");
+    const float off_from[]{0,0,0},off_to[]{0,0,200};CorpseSegmentHit off_hit{0x1234,.7f};CorpseSegmentTrace off_trace;auto off_ctx=Context();const auto off_before=off_hit;
+    Check(!TraceThrownCorpse(off_ctx,0,off_from,off_to,1,off_hit,&off_trace)&&std::strcmp(off_trace.reason,"ragdoll changes disabled")==0&&std::memcmp(&off_hit,&off_before,sizeof(off_hit))==0,"Off keeps thrown native result and performs no supplemental corpse query");End();
+    WalkSetup();WalkTick();condemned2::SetRagdollChangesEnabled(false);
+    Check(WalkPair(walk_native+16,serverraws[0]+16)==0,"Off immediately disables helper collision admission");
+    kernel::W32(serverworld+0x84,1);TickSafe(Now());Check(walk_body.body&&!walk_enabled&&!walk_removes,"Off defers unsafe helper removal while world is critical");
+    kernel::W32(serverworld+0x84,0);TickSafe(Now());Check(!walk_body.body&&!walk_handles&&!walk_shapes,"Off removes helper and balances references once world is safe");
+    condemned2::SetRagdollChangesEnabled(true);TickSafe(Now());Check(walk_body.body&&walk_creates==2,"re-enable recreates current native walking hull");WalkEnd();
+    for(const auto kind:{CorpseWeaponKind::Thrown,CorpseWeaponKind::Dropped}) {
+        WeaponSetup(kind);Check(WeaponRegister(),"weapon setup before toggle");WeaponTouch();
+        condemned2::SetRagdollChangesEnabled(false);
+        Check(!IsRegisteredCorpseWeapon(WeaponOwner(),kind)&&WeaponCorpsePair(weapon_raw+16,serverraws[0]+16)==-1&&!WeaponSupport(),"Off restores native weapon pair and retirement decisions immediately");
+        TickSafe(Now());Check(weapon_refreshes==2,"Off refreshes existing native weapon pairs under original filter");TickSafe(Now());Check(weapon_refreshes==2,"stable Off does not repeat native pair refresh");
+        condemned2::SetRagdollChangesEnabled(true);TickSafe(Now());Check(IsRegisteredCorpseWeapon(WeaponOwner(),kind)&&weapon_refreshes==3&&!WeaponSupport(),"re-enable refreshes existing weapons without stale support");WeaponTouch();Check(WeaponSupport(),"new native contact restores support after re-enable");WeaponEnd();
+        WeaponSetup(kind);condemned2::SetRagdollChangesEnabled(false);TickSafe(Now());
+        Check(!WeaponRegister()&&!weapon_refreshes,"weapons created while Off preserve native behavior");condemned2::SetRagdollChangesEnabled(true);TickSafe(Now());
+        Check(IsRegisteredCorpseWeapon(WeaponOwner(),kind)&&weapon_refreshes==1,"weapon created while Off activates on re-enable");WeaponEnd();
+    }
     ThrownSweeps();
     fixture::WalkingContacts();
     fixture::WeaponContacts();
     std::printf("PASS: %u corpse-grab/thrown-sweep production/native ABI checks; live movement remains separate\n",checks.load());
+#ifdef _WIN32
     VirtualFree(kernel::g_base,0,MEM_RELEASE);
+#else
+    munmap(kernel::g_base,1ull<<32);
+#endif
 }

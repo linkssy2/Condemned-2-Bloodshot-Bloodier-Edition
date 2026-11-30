@@ -15,8 +15,8 @@
     {
       "category": "source",
       "path": "CMakeLists.txt",
-      "sha256": "41feb810015d9e2b8875deac9a9ee337a037d1e560fbec189a8e7b1f7f5aa756",
-      "size": 5330
+      "sha256": "104841eac95acee78b1298d4dc21bc5926e69fa8734a053b2bf67779251c88d4",
+      "size": 5934
     },
     {
       "category": "source",
@@ -27,8 +27,8 @@
     {
       "category": "source",
       "path": "CONTROLS.md",
-      "sha256": "657da12eee3cd1009afc9e0e1e7e556a310351b99ba890aa2417092fa52f7734",
-      "size": 8371
+      "sha256": "dd5934b39c3760e3b8f0f61c30c0d4e1357b2ac7131d55fa80a6222f7f010ed9",
+      "size": 11251
     },
     {
       "category": "source",
@@ -45,8 +45,8 @@
     {
       "category": "source",
       "path": "README.md",
-      "sha256": "ceb37186b0c8cb8aedf800e3ca9d7e95c4f9a6a5cf0beeca991abba4e5bda142",
-      "size": 11249
+      "sha256": "efb55cf6e0c8d77b755428f6342963701f4571679269103602b8e7ce517bf02f",
+      "size": 14421
     },
     {
       "category": "source",
@@ -219,14 +219,20 @@
     {
       "category": "source",
       "path": "docs/BUILDING.md",
-      "sha256": "e5e1fed1e5999014ce821bbecb7c1e973d93b87afd5b20235e52eea19a13f2d9",
-      "size": 3364
+      "sha256": "4662218cf21e987aff429217bd90f6a11034aa6249ce6152ac126e80314c378d",
+      "size": 4678
     },
     {
       "category": "source",
       "path": "docs/INSTALL.md",
-      "sha256": "024e96a264663fc9f22af31f773d279a9142ab1a8a70ca75ad107033c9e45683",
-      "size": 16791
+      "sha256": "5ab2560d49421fbabfd0768566ba6bc54db307ea9bc82060c84c82607197d617",
+      "size": 17627
+    },
+    {
+      "category": "source",
+      "path": "docs/INTEGRATION_CREDITS.md",
+      "sha256": "bff6ee4c3db6e3612e89715425ca072d1240b846cd80c9dbfdcbb07d50d691c7",
+      "size": 3040
     },
     {
       "category": "source",
@@ -242,9 +248,33 @@
     },
     {
       "category": "source",
+      "path": "docs/RELEASE_NOTES_0.2.2.md",
+      "sha256": "ef1df2fe252515c2ebef42a779f231c9fbc9c17ee5bb1f37b15661d2571eabed",
+      "size": 9329
+    },
+    {
+      "category": "source",
+      "path": "docs/RELEASE_NOTES_0.2.2_REX_CANDIDATE.md",
+      "sha256": "06c6f97559768b9d6942238a46c5ef982abcdb7d2fc93fb21d14e9b1e4d01ffd",
+      "size": 5643
+    },
+    {
+      "category": "source",
       "path": "docs/RELEASE_NOTES_0.2.md",
       "sha256": "10bb846c67bd9691da54b76f6f29087a7b583e826d5c2948d07d6f8bf7ea97fd",
       "size": 7259
+    },
+    {
+      "category": "source",
+      "path": "docs/RELEASE_NOTES_0.3.md",
+      "sha256": "d9a50bdda6973944f5294b6a56fa3a3c9585205e979a1e467713a41ddb048800",
+      "size": 10261
+    },
+    {
+      "category": "source",
+      "path": "docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "dc064d711a3d0fe5940ca1cdf6bef5bf29ab265179761c22abb2dec27469c42a",
+      "size": 4968
     },
     {
       "category": "presentation",
@@ -270,20 +300,20 @@
     {
       "category": "source",
       "path": "launcher/Launcher.cs",
-      "sha256": "e4f8e494550eb7b356585a242038359f5187ab7ea25f68bc74406b041b3d02a2",
-      "size": 49493
+      "sha256": "254f836ac991870db89f09ac2bcee45eca4af020726f34185fb64c810bb9f719",
+      "size": 50220
     },
     {
       "category": "source",
       "path": "launcher/MainWindow.xaml",
-      "sha256": "0887847877b031bcfb138a3f2885a3df1d99360502f75a7a66a71c980c95b633",
-      "size": 15997
+      "sha256": "f33f989898b91105b0580be13005929f64dfa2bdd36c133f554be6d24432bd7b",
+      "size": 16145
     },
     {
       "category": "source",
       "path": "launcher/README.md",
-      "sha256": "dddc6dd3ad1a9375749d53a393d486e73b9907ce532c6d3861671edb7f66e689",
-      "size": 5968
+      "sha256": "1bbf1e69210758a3005c11068e05f571f18c7c6829cd45ac469a4f9af484ba66",
+      "size": 6235
     },
     {
       "category": "source",
@@ -340,8 +370,8 @@
     {
       "category": "source",
       "path": "launcher/linux/README.md",
-      "sha256": "51caf9a0b2a8a33b8eae488532843b0966a28ba48bcdd8dd9e142657fd08a8c8",
-      "size": 6931
+      "sha256": "ac723675e0aa78388676e73e89149c35293adc9a29346cb6044a2bbac0592e06",
+      "size": 7272
     },
     {
       "category": "source",
@@ -358,8 +388,8 @@
     {
       "category": "source",
       "path": "launcher/linux/launcher.py",
-      "sha256": "dd4b123ac81886a1331969ec062f3cbaedfad61f2a403b26896a9fcb0d69701f",
-      "size": 50718
+      "sha256": "7b13c09c1d0def6585ac99226fcadfabe1afd601d783a83aba638190c5efdb18",
+      "size": 51673
     },
     {
       "category": "source",
@@ -382,26 +412,26 @@
     {
       "category": "source",
       "path": "launcher/release_updates.py",
-      "sha256": "ee7d42fbe8d6b082f96fc55151876b9ca4e49d929a60ef3a3f3e55e0394e83b7",
-      "size": 4672
+      "sha256": "9e3f92faa4a5dfe6557727df1722c1938e4d3a5932f9e97141bc1fec361aac3a",
+      "size": 4770
     },
     {
       "category": "source",
       "path": "launcher/setup_backend.py",
-      "sha256": "14bb01b7fc2380f685c8a043b7e656ea058217734e2fe271234524113c2d2340",
-      "size": 78153
+      "sha256": "47da565da6638e12e87e08719b29e85df1e72f4cc209cb4285202bee65cf1a71",
+      "size": 93680
     },
     {
       "category": "source",
       "path": "linux/CMakeLists.txt",
-      "sha256": "a35c1422a37a82ea9ffb7e5ac23b59389cff1adfa131d26d0c7284df699c6651",
-      "size": 10968
+      "sha256": "e7c0086c50d665bfa87d7b2a69e0d26e3eabaa7d3ca712ce7bb1ea078b13e184",
+      "size": 11577
     },
     {
       "category": "source",
       "path": "linux/README.md",
-      "sha256": "2bfd5ccf380aa10dece740ccdf585326a830d51bdf7b5acc57a205c57021e082",
-      "size": 10622
+      "sha256": "7525278a6dd815720300c4f406b3af8ebe9b3862ef956ddb35f2b86c2c439ec6",
+      "size": 11584
     },
     {
       "category": "source",
@@ -460,6 +490,26 @@
       "path": "resources/game_entry.rc",
       "sha256": "fd7a05ff663c903229ff4dfb47c913269e45a5855cd4c6aae7b11694161ba0be",
       "size": 24
+    },
+    {
+      "category": "source",
+      "path": "resources/prompts/README.md",
+      "sha256": "e91b1da1a8dfb098dc22a48321e833297abe5d5f71b1f0e3b1a95cf63e82c429",
+      "size": 6398
+    },
+    {
+      "category": "presentation",
+      "path": "resources/prompts/playstation.png",
+      "provenance": "Authored generated PlayStation prompt sheet; resources/prompts/README.md",
+      "sha256": "1b687b1db62572880e20679d73a831e0c1b3d220420d69054800283e48414273",
+      "size": 1353012
+    },
+    {
+      "category": "presentation",
+      "path": "resources/prompts/switch.png",
+      "provenance": "Authored generated Nintendo prompt sheet; resources/prompts/README.md",
+      "sha256": "0c31f6f7052c7bb9f25c5517f218704e516c3962f9e7e04300679d54e09efb55",
+      "size": 1453741
     },
     {
       "category": "source",
@@ -572,8 +622,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/app/app.h",
-      "sha256": "ab7bc7519f39882c609a50dfd1ecba0d76e049eb0aca87608c8bc27dbf82d5c3",
-      "size": 9796
+      "sha256": "886b5d889c436259ae6b0e2f91bf3ed667216ce9e2b3dac63a78b7df4dd76210",
+      "size": 9926
     },
     {
       "category": "source",
@@ -638,8 +688,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/app/installed_game.h",
-      "sha256": "2a25362055b36721994af5b68f8d73302b1139ec6208277c31252bef675c6289",
-      "size": 6821
+      "sha256": "80fe1803d3da9ae3c6064e7d8b967d2f8159d351962fb798158c80af040a4260",
+      "size": 7019
     },
     {
       "category": "source",
@@ -722,14 +772,14 @@
     {
       "category": "source",
       "path": "sdk/runtime/core/input.cpp",
-      "sha256": "449f8d0dcdc6294218c7d1c8bd36cad500ffdcf982138db84e9322832bef963a",
-      "size": 6745
+      "sha256": "985118e95dfb7e03b4f83cdfc0128fef4a01e3873ad24f14835b558f7ad5864b",
+      "size": 7523
     },
     {
       "category": "source",
       "path": "sdk/runtime/core/input.h",
-      "sha256": "56500052915f68647d97dfdff9155381d50142e15adf3b9a987edd9c68359c58",
-      "size": 1465
+      "sha256": "8d0c9449afe5cd77fbc006487425b0333853447a8c9e2241a98e691c329d029e",
+      "size": 1705
     },
     {
       "category": "source",
@@ -812,8 +862,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/gpu/backend.h",
-      "sha256": "60db4f2ba6704d2e87ce954d5b5ee9c72a77b34b2ab041445e92731c2e1bea2e",
-      "size": 2958
+      "sha256": "89145fcbf1e8bdfe08a02df8a8cbfb77024c2ba8cc51f9e4ca7cea732db69c45",
+      "size": 3246
     },
     {
       "category": "source",
@@ -836,8 +886,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/gpu/d3d12.cpp",
-      "sha256": "65e2d66bc1025d95895da977dc990ba4533fadb0a9499e746dfc414aa6444b5c",
-      "size": 193370
+      "sha256": "09b2eddabdde3999b47da95e3b87d9114817057d25e2bb55b6224cd0035cb19e",
+      "size": 198747
     },
     {
       "category": "source",
@@ -992,8 +1042,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/kernel/boot.cpp",
-      "sha256": "eb5dba73485352847ede628fc3ae564a20441d4beff18cb9c6690cf8c45b54f3",
-      "size": 3803
+      "sha256": "85825e4c26a48fdaa2c83494a89b82ef361653f949fe5b25a49b3e01ec72b8f0",
+      "size": 4036
     },
     {
       "category": "source",
@@ -1208,8 +1258,8 @@
     {
       "category": "source",
       "path": "sdk/runtime/xdk/xaudio.cpp",
-      "sha256": "912cb69c19da480acd9791fd069a0c8a864a00224c7eaa2e774ee4e21dc4e058",
-      "size": 59660
+      "sha256": "1dca746fd3e84436baeed17a4103513d0fb9e6922caa412c1b2fc6a16be6e7f3",
+      "size": 59673
     },
     {
       "category": "source",
@@ -1268,8 +1318,8 @@
     {
       "category": "source",
       "path": "sdk/tools/recomp/codegen.cpp",
-      "sha256": "7b548bb6b52d7cda24c6b526f1bda4b642355fcf7d1b4026430a5960a881fab7",
-      "size": 13813
+      "sha256": "e37e92b9134ff159dfac360f0523b96056a5c985ebd4c7d616e03bf7cebc2e89",
+      "size": 13493
     },
     {
       "category": "source",
@@ -1297,6 +1347,12 @@
     },
     {
       "category": "source",
+      "path": "sdk/tools/recomp/codegen_io.h",
+      "sha256": "eeb6bc11d37746e9e11bd4756a466b03e4f6b4b0580c85de05a3e8f83e3dadc1",
+      "size": 4899
+    },
+    {
+      "category": "source",
       "path": "sdk/tools/recomp/codegen_vmx.cpp",
       "sha256": "08c2cc8b0c0ed4d013716708dc7ea234f0b27e7f5fd7d8b1225397469081af45",
       "size": 22340
@@ -1304,8 +1360,8 @@
     {
       "category": "source",
       "path": "sdk/tools/recomp/main.cpp",
-      "sha256": "dfb6feabcf7a646adad74d65575e70874b9caf36a5a09a06fcc1573644e3f010",
-      "size": 12116
+      "sha256": "0f7237887e5f0893fbc24ca560f2167cdeecffb2f8df3142fe8b67bfc5268f2f",
+      "size": 12372
     },
     {
       "category": "source",
@@ -1417,9 +1473,28 @@
     },
     {
       "category": "source",
+      "path": "src/common/controller_prompt_art.cpp",
+      "sha256": "0d43fd13c6028964fff3a53448738a50c2a3993d9d55f46f518b34d004f5d323",
+      "size": 3351
+    },
+    {
+      "category": "source",
+      "path": "src/common/controller_prompt_art.h",
+      "sha256": "66a58637cfaefe74b5e62fdd550c6cc96b9aab5060a537298085e030e8ec8241",
+      "size": 811
+    },
+    {
+      "category": "derived-presentation-source",
+      "path": "src/common/controller_prompt_pixels.h",
+      "provenance": "Normalized authored controller presentation artwork; resources/prompts/README.md",
+      "sha256": "08f8b86a73a381a77514ed26a6bb3b09857dfc7538852da171ab9ea2ba805bdc",
+      "size": 509077
+    },
+    {
+      "category": "source",
       "path": "src/common/game_info.cpp",
-      "sha256": "972562a336c106cebe119c6f6216be163fe560b01be6057b2b2dfcd715afe2f5",
-      "size": 3125
+      "sha256": "6d06bafbd05fac17e77061997f24764b76258182275a999610b676bec5a723b5",
+      "size": 3390
     },
     {
       "category": "derived-presentation-source",
@@ -1431,26 +1506,32 @@
     {
       "category": "source",
       "path": "src/common/gps_prompt_shader.cpp",
-      "sha256": "fe4db8a8bd4a071be4b871787e60bf75991df5f17864dfb3913b0b2ef6db30b2",
-      "size": 6586
+      "sha256": "e0c5b9c09fca9ee6b7a39e2cacc8b93167a8bb3165db720364779024f80b5a26",
+      "size": 11143
     },
     {
       "category": "source",
       "path": "src/common/gps_prompt_shader.h",
-      "sha256": "d4425ffa140aed91be15848260c0a9a005642ad169f1c30f380c37d9813216c4",
-      "size": 911
+      "sha256": "1b8fa3111739bc202f482b5b894e41003bbf4b3200d80b0f801fbf8f281d816a",
+      "size": 997
     },
     {
       "category": "source",
       "path": "src/common/graphics_settings.cpp",
-      "sha256": "68d4a7b25162088d5d4b8ec21b374836b2dceac983902089f21bcc4224b03ec7",
-      "size": 886
+      "sha256": "ae87cbfd053dfc20cffadd6efed817aab5896da7be5729a02bde6e13ef0c4e27",
+      "size": 1482
     },
     {
       "category": "source",
       "path": "src/common/graphics_settings.h",
-      "sha256": "45f75a4bf633bd0e5bd13114b9c266162c3dd52ebc5a316b45384b2f6be903f6",
-      "size": 474
+      "sha256": "42b6c4f54bffdc2cd4ae351ca631f633ca50dc82520cc78b341a88d831db2114",
+      "size": 663
+    },
+    {
+      "category": "source",
+      "path": "src/common/guide_input_release.h",
+      "sha256": "21058b3ce290c55e641934aa3a96675636a3a0502d6fa831d952b1e44e7592ec",
+      "size": 537
     },
     {
       "category": "source",
@@ -1467,14 +1548,14 @@
     {
       "category": "source",
       "path": "src/common/input.cpp",
-      "sha256": "d596e4108ebc3f03aa83114de2131ed171e90aa4d2de397e6e3a780a195f0e78",
-      "size": 69909
+      "sha256": "0df1ca950106781a9b2cf3508bc470d9c3ae5daf4277c7c4832238638f53192a",
+      "size": 72632
     },
     {
       "category": "source",
       "path": "src/common/input.h",
-      "sha256": "4f7e60aca1337f33b071364f3583c765848cde3cd8653563615af3c4e9e718ca",
-      "size": 5879
+      "sha256": "8fd74179e540795d226641a94fa112c6c862a57f49b6daba16ed15561266e13e",
+      "size": 6022
     },
     {
       "category": "source",
@@ -1516,8 +1597,8 @@
     {
       "category": "source",
       "path": "src/common/native_prompts.h",
-      "sha256": "850772fc0223da74c04c48b61b96ec4ae1254b13871d5583a7b151fc77e8fd6f",
-      "size": 422
+      "sha256": "c0015e51130026f518fdaa868552862a013d1417ce0bbec9c118c70d008200c1",
+      "size": 440
     },
     {
       "category": "source",
@@ -1530,6 +1611,18 @@
       "path": "src/common/pc_save.h",
       "sha256": "8ba4b56ea50ed6afdb28ab0f83714a2d78945033a2993fb157e5555f6604b74a",
       "size": 520
+    },
+    {
+      "category": "source",
+      "path": "src/common/rexliveless.cpp",
+      "sha256": "95baf28100938604289832d88e6194ce664180dfc483ae2261147ea0c5aab63a",
+      "size": 3464
+    },
+    {
+      "category": "source",
+      "path": "src/common/rexliveless.h",
+      "sha256": "c9a44adc14abae5eea3dd397baf21e3652bb68ec8c64dc6da1e08a5324440d80",
+      "size": 487
     },
     {
       "category": "source",
@@ -1546,8 +1639,8 @@
     {
       "category": "source",
       "path": "src/common/settings_menu.cpp",
-      "sha256": "824c8f5fe04a194b2a34c6a205d0ed006d9c7993a8d0f110a4664d52d3068449",
-      "size": 81241
+      "sha256": "61df14903090600f41c508fbccb6552c3d059417e4e8b4f7b8a870ac8cf4ae59",
+      "size": 86575
     },
     {
       "category": "source",
@@ -1636,8 +1729,8 @@
     {
       "category": "source",
       "path": "src/game/corpse_grab_hooks.cpp",
-      "sha256": "1eb02400340ee03a7301552209446c56e40e71a6c9b8359602200667c50630c8",
-      "size": 46231
+      "sha256": "475a014f7a842dd8a3656a84a74a8209733ddb466527b5f1a552c5299c92825a",
+      "size": 47998
     },
     {
       "category": "source",
@@ -1648,20 +1741,20 @@
     {
       "category": "source",
       "path": "src/game/corpse_walk.h",
-      "sha256": "9f3616be130c9e683e852ba9015de0a586211d57f6320ff3e4fb1779d8882ca7",
-      "size": 9651
+      "sha256": "4c823473872121097957ac1a4388e5bed81b278bb582edf585dd9cbf34d04037",
+      "size": 9745
     },
     {
       "category": "source",
       "path": "src/game/corpse_weapon_contact.h",
-      "sha256": "f0e65c852657c346cbda0ee35238e9315ac7c8cd61a0840ef804d366feaaefe3",
-      "size": 8951
+      "sha256": "20e7dd208a4d7486b296f41558a2a2a0c26dbd1558a7acd23e4781d6f8c19e8d",
+      "size": 9045
     },
     {
       "category": "source",
       "path": "src/game/dropped_weapon_hooks.cpp",
-      "sha256": "2c2f759878caf84cd2e912a1eef1681d5b14f43b8e3f99954a81aa6927c09b7b",
-      "size": 3590
+      "sha256": "41ea3701e6c8af636b17e409beb07703c9c199ec151783467afcb6d3616291b1",
+      "size": 3818
     },
     {
       "category": "source",
@@ -1697,14 +1790,14 @@
     {
       "category": "source",
       "path": "src/game/forensic_input.cpp",
-      "sha256": "b9f3340818345b68f43837f9005358889eca82a1e3347c538ba78373f49d981b",
-      "size": 6529
+      "sha256": "d08bbc96c7c701e4f19a02aec92975acdabf71cdd95e4619fbc22f18e1451291",
+      "size": 8507
     },
     {
       "category": "source",
       "path": "src/game/forensic_input.h",
-      "sha256": "f7d3e466dc86096438ecf0cf33dd20a956ec05b41a3b17f04975580a0fd7bc86",
-      "size": 849
+      "sha256": "b049a9f89801057a9b34841303ccfa074dbe7455cbb55efc2f55df5d94d6e4cd",
+      "size": 973
     },
     {
       "category": "source",
@@ -1727,20 +1820,20 @@
     {
       "category": "source",
       "path": "src/game/input_hooks.cpp",
-      "sha256": "dc67c65621794f917de7d7215218441325122ad4fae18c9bed561bdf3c3692ca",
-      "size": 11827
+      "sha256": "00175854bcf14bef5957cf8f94f9145407fcae0cd32b6f48e15e0f5595e9121b",
+      "size": 13641
     },
     {
       "category": "source",
       "path": "src/game/input_hooks.h",
-      "sha256": "d932f82a23cca620ae2f9da80dcc129b59453fda27f2b8096808c0f90a5f021f",
-      "size": 126
+      "sha256": "9433f81542ca1ffbbee55d5cd5479574ad3b9e4b1297ada4b95fd95ed128a4c6",
+      "size": 223
     },
     {
       "category": "source",
       "path": "src/game/main_menu_availability.cpp",
-      "sha256": "5fcda7ee266de12c6a785cd45226947863798aa8170ac55f19e0dc843e1b3082",
-      "size": 6312
+      "sha256": "005e8eca3614907d20e1af414ba7ad28776df09a37af4a90fa6a8f35137eaada",
+      "size": 4402
     },
     {
       "category": "source",
@@ -1793,14 +1886,14 @@
     {
       "category": "source",
       "path": "src/game/menu_mouse_hooks.cpp",
-      "sha256": "f9627a9f2f1c5fd3c728dc39016c8dabb5eca522882672518f91455d05026182",
-      "size": 58239
+      "sha256": "03f59780ef1e57d5e67c894555898943549e81d955eaea8d0ee70d3be03889e5",
+      "size": 60818
     },
     {
       "category": "source",
       "path": "src/game/menu_mouse_hooks.h",
-      "sha256": "fcac83904478e6db773145d8ddead6bba76d2c087ea54d82f39d3cfe81c6261e",
-      "size": 168
+      "sha256": "7f07fccb87e74fc04b86d5a681ca3c4a9048e21cf99687e5001dbbe8b9ee0bcd",
+      "size": 268
     },
     {
       "category": "source",
@@ -1812,14 +1905,14 @@
       "category": "derived-presentation-source",
       "path": "src/game/native_menu_geometry.h",
       "provenance": "Measured native UI hit regions/transforms",
-      "sha256": "7ce8b9ba53ac9964b24d90cf807d568ea67fd981e838979a32d9216556f38389",
-      "size": 58251
+      "sha256": "017d1b7734b8dfe84c45594c876e96ffd60b5f9edc73edaab11bf9a13a09952b",
+      "size": 61016
     },
     {
       "category": "source",
       "path": "src/game/native_mouse_multiplayer.inl",
-      "sha256": "716f0a8e33370c949ac8d3fe4de2fa6607de5084733208ff8f24f0a37514a3e7",
-      "size": 20865
+      "sha256": "e75b8672779e97f4f077f896b77c5534c294c4f2226ffdad845acae4071991d4",
+      "size": 21485
     },
     {
       "category": "source",
@@ -1836,8 +1929,8 @@
     {
       "category": "source",
       "path": "src/game/options_bridge.cpp",
-      "sha256": "7f498f042886630c47ec50a237ae68c0cddebcc53a8f9dbd360f7be11b1d122d",
-      "size": 37730
+      "sha256": "90ded178699d36b23911b49d0c1270ef19fa4aaf81600f53370eb021ccab74d9",
+      "size": 38537
     },
     {
       "category": "source",
@@ -1848,8 +1941,8 @@
     {
       "category": "source",
       "path": "src/game/prompt_hooks.cpp",
-      "sha256": "754ef2c0a509baa6cfd1a1df8c33d6ad60c97d7d118266a83e1bc5f9e0346080",
-      "size": 56480
+      "sha256": "5686863a6a230c93d9ffbb422b122faf57011794bea6e660da792e25a9742416",
+      "size": 64396
     },
     {
       "category": "source",
@@ -1866,8 +1959,8 @@
     {
       "category": "source",
       "path": "src/game/save_hooks.cpp",
-      "sha256": "f193e241c748dc0400d22d455cc7206b38f8f58fd14490ebe13f0ddc463d0aca",
-      "size": 17992
+      "sha256": "5f819935235177477f087a4c068c5bdebbf297f63332ca1506c1d02f1d4bf67c",
+      "size": 18288
     },
     {
       "category": "source",
@@ -2052,6 +2145,1093 @@
     },
     {
       "category": "source",
+      "path": "tests/rexliveless_backend_order_test.cpp",
+      "sha256": "5c3526b41def933e5ba4c9a15ba970ee269c47611b407b3ba1e802208b1665c1",
+      "size": 11069
+    },
+    {
+      "category": "source",
+      "path": "tests/rexliveless_guest_fixture.h",
+      "sha256": "84d1ab4e03dab39ecf6cf1eab31ab54bd7394c7ca49406deb2330f1d548e693f",
+      "size": 4641
+    },
+    {
+      "category": "source",
+      "path": "tests/rexliveless_matchmaking_test.cpp",
+      "sha256": "d3208723fe3ecbfdc767bab722feac7acf8e41228d94b4189edee4e9a8980bb4",
+      "size": 14815
+    },
+    {
+      "category": "source",
+      "path": "tests/rexliveless_runtime_test.cpp",
+      "sha256": "fe748462346923ac341416a4f0d190f3920d87a344ddfc5fe9303826fe235290",
+      "size": 9100
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/CMakeLists.txt",
+      "sha256": "94f72b533def6970ccd413107cf25cd5385178a767dd8a4bef2b4714ba980267",
+      "size": 3041
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/README.md",
+      "sha256": "8caca922e74a2434641a5d635abb1cd92e345bde90a9e1a04006eb2436f8162c",
+      "size": 12737
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/assets/fonts/OFL.txt",
+      "sha256": "e31f45705da24b2be9f8f59f43488c3ace32be7a1629eb6f2f5754f40145a74f",
+      "size": 4600
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/fonts/selawik_light.ttf",
+      "provenance": "Selawik font; assets/fonts/OFL.txt",
+      "sha256": "8e19d073091a1e869b5b0d48b925e605c0a4c6ece7df7b22a364fb065314c4c5",
+      "size": 44232
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/fonts/selawik_regular.ttf",
+      "provenance": "Selawik font; assets/fonts/OFL.txt",
+      "sha256": "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c",
+      "size": 44224
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/fonts/selawik_semibold.ttf",
+      "provenance": "Selawik font; assets/fonts/OFL.txt",
+      "sha256": "0a9e9d0549a10f24bef9b3a29e06fe6e0b5c21e7a784c503b048a307841a7783",
+      "size": 44192
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/0.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "171670c1b8acb77f3f7add8009add25739d2b537bd616957ddd65636b4599406",
+      "size": 45817
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/1.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "ebffd8a31b90c7998a86f5d54bd2a41fc7b5d349fcf190379e5f70da7e0af602",
+      "size": 43772
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/2.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "ba2f561c1d5e31e89f22e2a3869cd92672388e58cde348b2f2df8f92f4007ba4",
+      "size": 42057
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/3.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "b7a03e2a9ed58be5cceab19cb93efdb9274778483b4674accdcde20662db41a8",
+      "size": 50894
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/4.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "797015cef2087043d05d4e87bcb4fc7b0fdd976eb10137ba9c0b44bba48ef243",
+      "size": 23247
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/5.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "747d5e5e1e59f5e34664b153aa6b51e8be5dac5832517fc8445bb55bc5eb69e2",
+      "size": 37391
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/6.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "f1ad4c2abea4b39e9782b8e48d89e896ac54ae50e207febf6eec406e3a226edf",
+      "size": 55851
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/7.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "8ce65b45e852d6b85b1da4a13f50f7f319f04dc427a4c6f52d00fbe78694fd2a",
+      "size": 38676
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/gamerpics/8.png",
+      "provenance": "RexLiveless gamerpic credited to u/EKAJ13; user-confirmed permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "39e64a11bda5561f5826b7a4646932d17f9d53a01291052e0d7728bb03ae1201",
+      "size": 39805
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/assets/gamerpics/README.md",
+      "sha256": "141b401f6930774829f98f3382162113fb45cdd14f9f43286f13b698cd0a4090",
+      "size": 139
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/account_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "200b578751b6d360884a8295e5055298b01cc3d7d4149e41b8f38296fc4fa025",
+      "size": 21034
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/android.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "21e6f8ae9d3cdff6b4a682a82b8bea03591c2afa2c32bb583dba9cc28f970231",
+      "size": 2122
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/apple.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "2126272c1f7c5358e7209afd0f1700d25de2027021ec0f97da918aecae61d270",
+      "size": 5285
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/apps_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "b5070ac97136fd3db3e9e9325978e43303749267af90bafe97543fbb39027980",
+      "size": 2141
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/friends_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "75f6be51fe05d92a7e771fa4ece60bc1bc6e3cdb2a81e43e15ac7b5485717dff",
+      "size": 18469
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_cursor_lb_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "a705e736e60594ea1b341236cd1466d680ce4443ee4d2f0e5ce09a7d7b7a9b34",
+      "size": 7856
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_cursor_rb_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "f57d5f5cde9d289cac972edec45402d9ed92f6a03950090b7394691dab76aa12",
+      "size": 8967
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_ls_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "ac44a107bf76b1596b4ef5f1d8f243cddf232ee0bf93755bda60620f27ddc19e",
+      "size": 8934
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_lt_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "8179b501dbafb251aa0d327085c8c4396f6632480bc6ab16d5ac625707759cc1",
+      "size": 6685
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_rb_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "eeea4045387855542223f46e9814b535d89ed1a0d287ef7158037102969f4472",
+      "size": 9641
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/key_start_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "a06d78199dc6cd19b7a0fb8463d9599910a2b68408a7e90819965c6ca1dbbc96",
+      "size": 10745
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/linux.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "88742452d5da0f34d9fc43f897fadb1f9e177939f14b15e68106dc2a8080d3d0",
+      "size": 1061
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/music_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "e9db3cfdc9afd9866dafa64dfaafcab5207710d3c6c9dd80dd08b8c131bf0f5e",
+      "size": 6724
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/pin_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "67d0b628e5d83f2cde1040a813db0766de47122a30f8cf0bc557f644ca6d57fa",
+      "size": 4313
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/playstation.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "e64579dec675d713114e628cff908d9ec4ea9d91b1650334429e567464692da9",
+      "size": 8344
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/preferences_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "4d9b3669370ebca1107229f57c5f119ded1691a682b2a51a98990569d0cb4ddd",
+      "size": 12280
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/privacy_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "18c02f756b49a07053dda2477a01f53f9e6392f7180b3c1251dadcfe40f921c1",
+      "size": 11045
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/switch.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "dcc6f11e95308765ad44c088364585436b47b840a7c673d73f22e48d62f84bda",
+      "size": 545
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/system_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "8a0aa65508d785ca6469597dd360e60947182c901b6ac1c80e391d23634c5b7c",
+      "size": 12356
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/icons/turnoff_n.png",
+      "provenance": "RexLiveless Guide artwork; user-confirmed redistribution permission; docs/REXLIVELESS_PROVENANCE.md",
+      "sha256": "2b60e2004474264eeb9e924c11320b60a4fc4acee6370893e06e24b8109bc7d2",
+      "size": 23430
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/assets/keys/LICENSE.txt",
+      "sha256": "ca2f58f80f903512119da5828868199478119818cd7ecffb303d625cb74cbb5a",
+      "size": 708
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_arrow_left.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "85eebf78f88eb458ff5d9ff5ddf4cb57875085ecec2b9a6e63744ed402405bbf",
+      "size": 470
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_arrow_right.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "16a3a94fda511e7858a185686009da7b61fa2c4f92f3bf7dbc9a87cf87bf8b7c",
+      "size": 468
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_backspace_icon.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "ea76f8bda2751ef97c08d565a10d9a3667274b0a891471f3450e889b7745f09c",
+      "size": 449
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_capslock_icon.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "d3a1a76f6bbd30d608ab9319216aed612a747b04245a8d8bfdee931f51623671",
+      "size": 476
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_enter.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "6ea6de1a2fca79569f25e3c5bb7af5ff2ece6e6a4e416a22f573a17a21926b54",
+      "size": 685
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_escape.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "9b85675aa9a3c6edcfb94da7314aa3a77cf77f9934b6c645059577cf901a1bde",
+      "size": 595
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_shift_icon.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "f13d3ff00de9027c78261d858373c17178a05f9b5bc221ae41b5081bfa955dae",
+      "size": 457
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_space_icon.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "145e98cd2df4f56610d71cd07d46290b9e0d0d4005a013294aa5bdec0fceea7e",
+      "size": 395
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/keyboard_tab_icon.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "f745832f6cdd98e824592a0a7c25c0fcc588230d6c1500d9528db8ee8547f6e3",
+      "size": 528
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/mouse_left.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "b008b3981c39400991002b597992216eab13761dcd3e34676f45189e86d7d94c",
+      "size": 728
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation3_button_start.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "51b8ab6b40731ce0662ae4a562c13a51d056d982a56e4b2eb7340d952e58c99d",
+      "size": 697
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation4_button_options.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "5f0d8384a2d92c2f2866c688f625fa7426c4e775021d17373b0a4dbe5b540758",
+      "size": 753
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation5_button_options.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "927a6d97b1e08eff48eab825c9b85a12fc1e39c4e0be77c2cfa1f60976955c5d",
+      "size": 500
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_button_color_circle.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "51e2ea8c548233f972b2ce29e09343e9cd402c851bd47880f81e0b88d6f34ada",
+      "size": 935
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_button_color_cross.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "24de33a24451add412c6d921ece672ef45870233be6c5b544c515a28f92262ba",
+      "size": 903
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_button_color_square.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "75b8855fff2daa5a80dc18c4b6e3d3875a3a25adc4d068cdbe5cbbcc4feb1893",
+      "size": 691
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_button_color_triangle.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "20eeb24b05a8b95166329c93e46396db7de16052d9df728b3c4b1aa0c4fb448f",
+      "size": 888
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_button_l3.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8da19fcbbf5030f4fcf571ac778ad3fc11bbcfe6eff059bf89fba02224d13c15",
+      "size": 849
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_trigger_l1.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "adccfe75bc456d009988d74066b46bf42ccc5e4ec6ff1b37e43fc610ea6fc8e7",
+      "size": 543
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_trigger_l2.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "96e398fe7ff69938d2e2eed8c82c16e57196bf04ebfb8644fd44f7b355a4ed0b",
+      "size": 668
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_trigger_r1.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "646a8861ea66c1f8d75290c5cfa9917282b49049f23817ee67cdd7212336010e",
+      "size": 655
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/playstation_trigger_r2.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "2625a37e798df8af29f6927234584f87ea796a40c2497f93b30e3b733b2a23fa",
+      "size": 760
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_a.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8cb54cb79449712f2ef7d3c8344197378eb8ec2c31070d69266c5961223a077a",
+      "size": 864
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_b.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8fb40910582d1ebcdef9471aecef72ae5afad807a6232914f1df80c0bd338efd",
+      "size": 799
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_l1.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "77e7410011cb17fe7aa93f73d886c2b80d78d79fd38383b75ae55245af9c7390",
+      "size": 511
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_l2.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "942f98228dedba3d4e4baffc04aebc1657eabcc54a9720ffa2b475f8df6f4378",
+      "size": 628
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_options.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "c98d7de791ccecac11b411cfb1dbd41cc2b9f5932c9312e5fc0885860ecd80d5",
+      "size": 415
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_r1.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "bb20c1db586f84bbc8b24e45d5688fb9a83fcc00d08e99cf2be85c2560a64734",
+      "size": 625
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_r2.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "a258892ad78be476d31ca5696aa89ff8f5f8a72f006e2baa728b27ccb66b7c8e",
+      "size": 731
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_x.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "f7e01f4d530e4294fb3c79c51eaeb97229f03172678ca434465562245ff75c92",
+      "size": 922
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_button_y.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "00d4b498e1aaa2c6712eaa0f350d7f1cf37a0423b1680e1e0e4f358dd777bd05",
+      "size": 845
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/steamdeck_stick_l_press.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8c772ed1203af9c4923dd1bb5a67f96814a08d9569130ae8435a49fc3b33ab4e",
+      "size": 1200
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_a.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8cb54cb79449712f2ef7d3c8344197378eb8ec2c31070d69266c5961223a077a",
+      "size": 864
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_b.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8fb40910582d1ebcdef9471aecef72ae5afad807a6232914f1df80c0bd338efd",
+      "size": 799
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_l.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "599fc8174ed368e8114cf401d40da3f3211a52df8ef62610329d2da1502c7c0f",
+      "size": 452
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_plus.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "37c4b6e7cdeec5b0fffbd83101fe1dc5bcbb7e151ef9612eeb8c7c1da00a1174",
+      "size": 692
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_r.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "7e4c973fe173c051188ec0a714d4e3f4dd4af4f60643fd7f2f18fcf26a888f33",
+      "size": 582
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_x.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "f7e01f4d530e4294fb3c79c51eaeb97229f03172678ca434465562245ff75c92",
+      "size": 922
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_y.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "00d4b498e1aaa2c6712eaa0f350d7f1cf37a0423b1680e1e0e4f358dd777bd05",
+      "size": 845
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_zl.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "607e8c6ab49234e98a10e0804944b38024251f26e8e4d620473980a199541e20",
+      "size": 598
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_button_zr.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "c0597333c520325505c1114e202701990a5671918769b6538b3c68c95372b049",
+      "size": 691
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/switch_stick_l_press.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8c772ed1203af9c4923dd1bb5a67f96814a08d9569130ae8435a49fc3b33ab4e",
+      "size": 1200
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_color_a.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "c180cd5f062017a61e1f23bc318bf8809b838d7573b173c9717c4006b3998abb",
+      "size": 864
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_color_b.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "96a2acd2ee716d97c0eb4adb8806b958e66590fe0e50f4fbea9dc7af94011d9d",
+      "size": 799
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_color_x.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "297dddad00639052b5468984c9cd43d58162430dca5fd0c2c942978cea5f6781",
+      "size": 922
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_color_y.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "c2d61dc8821bad09b9dce75dd649a5bf58101cfefb97f487bc9f1cc598e5e434",
+      "size": 845
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_menu.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "b0854e263e6b95b66f981b761f098f08bbea301540b79bea108d1f7ecb447ad7",
+      "size": 668
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_button_start.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "ba0f33042a654fbcd35c4bb896aba21ad48cb161f7359025baa948149dd074ed",
+      "size": 800
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_lb.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "6ca8c3411823d389dd94c6fa7015299a93d58c7e67ad1831280b5901792b6755",
+      "size": 542
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_lt.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "021e4d4a82eeb3f4e0af16f00c3889d18fec98c3fc4c9e71f2a56be180f4eb7a",
+      "size": 495
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_rb.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "2f3fa780da01cf7c48c91aaaa9a5d8da075c73a32cab32bb1497fd571ca134f8",
+      "size": 638
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_rt.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "ca6114d20903961f8cab4cfa33c8dec29056bc15b2ab45a0f92048b8e6eb23b2",
+      "size": 627
+    },
+    {
+      "category": "presentation",
+      "path": "third_party/rexliveless/assets/keys/xbox_stick_l_press.png",
+      "provenance": "Kenney Input Prompts, CC0; assets/keys/LICENSE.txt",
+      "sha256": "8c772ed1203af9c4923dd1bb5a67f96814a08d9569130ae8435a49fc3b33ab4e",
+      "size": 1200
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/include/rex/ui/ui_system.h",
+      "sha256": "89f9a3f11ca866d31a5ba37ed5edcdaabcd628e690fdf0aa2a2d1a21f4b28de1",
+      "size": 614
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/include/rex/utility.h",
+      "sha256": "a5b9b546b21b79ad7eff220953079869429c44c1a306777a70883d0c39c87f9d",
+      "size": 714
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/include/rexglue_guide/guide.h",
+      "sha256": "181386c69074cbc218a0e721af2c99afc5068f1ade8e10b859a77a32aee67fd8",
+      "size": 14817
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/account_info.h",
+      "sha256": "1c19a8792cf2c9fa99ba380388fb92ffae144cd01355ab164a6ba42cdccbaf8d",
+      "size": 6794
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/assets.cpp",
+      "sha256": "caf79fb104e560f29eef2c3d532180dc0ea46dcdeb3b5a67738ae705d027c6a6",
+      "size": 5884
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/assets.h",
+      "sha256": "8f09e1d7b352d7c610f58139819224b8ce11b3d654c5e2b5f3d08eedc08630b4",
+      "size": 1065
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/audio.cpp",
+      "sha256": "5d392d23b9c0080fa70b58d46387e0aca4fbfdb9d6a59b06ae8a2aa422d94da8",
+      "size": 2859
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/audio.h",
+      "sha256": "5c9f7e5eb898e1ba9108304ee9047bf98fd6fdfe791ee3c6ebcbf5519ef62bba",
+      "size": 328
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/backend.h",
+      "sha256": "82b0a6eb852171550a844993dd695b7563309635c02c67b6a2fe9fa0907d270c",
+      "size": 12274
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/enumerator.cpp",
+      "sha256": "3eceffe049e3abd4f8d28c1c8f6a9c75253e1973e06b9865e4558ca5a0d45fef",
+      "size": 3179
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/enumerator.h",
+      "sha256": "b3beaf350df50fbe29b1bed1e747a4a82c3b60a9bb8bc7228dcf46b770f55e00",
+      "size": 1985
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/file_picker.cpp",
+      "sha256": "91397fc03f052201f3e8a746a7638c097df11275a96acc8c498fbb9298f18f3e",
+      "size": 2911
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/file_picker.h",
+      "sha256": "76368f2eef16034733c8231b747fe31321a04bcd3e304f8a30c94060137f60b5",
+      "size": 640
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guest.cpp",
+      "sha256": "32806e33277f5bd251107107235143bea17e11209b6d4a31989d3536247ab0f7",
+      "size": 8597
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guest.h",
+      "sha256": "98ba909a02ecfc2ddf0d3b11f7e2b45398897db2309a0a05a163b31228e10749",
+      "size": 4035
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guest_exports.inc",
+      "sha256": "2c1dab03746ab338b3e5cbdc4b2701e8b331f67816de0bf229954a5bd48a2ab3",
+      "size": 2030
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide.cpp",
+      "sha256": "019e6645edf4fc011451e91f8d9b9dcf73c4b2b5ba4a05eb565fefc3540d6a08",
+      "size": 19835
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_account.cpp",
+      "sha256": "7e2b51fe013abf0c43b11b804b45b7cba3bb6438f8aa77797b89fbcb2aaf8e05",
+      "size": 9114
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_common.h",
+      "sha256": "25d899b856f6a9717d6e26364823ea50548ef21fe8f0ec6ca8d9185f6c111e1a",
+      "size": 10832
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_config.cpp",
+      "sha256": "dfe9e6a25d52657e39079b234111651c0529f5dbb75f104b4f274a44135e147b",
+      "size": 312
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_dialog.h",
+      "sha256": "ff2dd2d5ef7841c95700afe2bd3f251439406085cc360c5327d71facd67b3d71",
+      "size": 22528
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_draw.cpp",
+      "sha256": "306f6421290d47520fd303b5808ee06f1fb0b0697e572da00b284e5cad905057",
+      "size": 16461
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_draw_list.cpp",
+      "sha256": "7dd387b1534d52cdb115b27fa7e152c93d0e075880d0ca1e7e50cb73d33e93ae",
+      "size": 22574
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_friends.cpp",
+      "sha256": "cdac04278b9107a9d994894417433713af853df9aedea3a9987f850b42a27ef4",
+      "size": 9687
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_game_gamerpics.cpp",
+      "sha256": "7d641967e2ff09b4aef87cbf4188b5ac64aaec6b75f1c7dfc22a2d5bce2def77",
+      "size": 7228
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_games.cpp",
+      "sha256": "d8cad32286f672033889bb237ae8c17694add0516048c5bd725121c2b507ee2f",
+      "size": 14151
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_input.cpp",
+      "sha256": "34094d6e36a08b11160697aee7831668c468ad2e293df2339d7b28637028dbe5",
+      "size": 10188
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_menu_rows.cpp",
+      "sha256": "d21ba54a7d472a9e66acf6fcb11b1ea79821ee403b384c4aac95f676153ede1a",
+      "size": 15738
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_menus.cpp",
+      "sha256": "f2a0d0ba106c4e074c70fb59fce11a50dd1480d58921ea5e1bb11213152c23c1",
+      "size": 31759
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_messages.cpp",
+      "sha256": "47f7c7a6d52762808b585250e072c072c4c7324ab31fb440a87416cb243370ca",
+      "size": 3982
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_pages.cpp",
+      "sha256": "6cd62773482d1d35b0992456e815e5ef1780735db19e51d507853e65b20316b8",
+      "size": 10021
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_popups.cpp",
+      "sha256": "f293f6818fa7ea0e843e592a278163e33e5823fd9b7af9b7801d7927b595adbe",
+      "size": 4765
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_preferences.cpp",
+      "sha256": "526444c1fd8ffdcfcf5470be3f7adefa0d0c67365aa00adaa67976965d4e3add",
+      "size": 5566
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/guide_themes.cpp",
+      "sha256": "e8c8505807a7628f75359a7aa5f8e83853c1fa824d4b1b2cc70a0c95d5ae8fe9",
+      "size": 26212
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/http.cpp",
+      "sha256": "7803a0203be86dcd9ac9ee40c82a4a63ba74a6dfd26de3e21c2fa50754cf9a3d",
+      "size": 20449
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/http.h",
+      "sha256": "55a1bb4e682d097d7b4a0ebb2231f6995725b7d963a6601f53b99564b4c4c9b1",
+      "size": 1958
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/image.cpp",
+      "sha256": "a37ffd4a3b9259bcfbe916c8111b905c7285b82f17c9e4c4e3d231ef0f401c47",
+      "size": 911
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/image.h",
+      "sha256": "8890aaade99c773ba18b686a1d7a02850591e17bcd825877afc85ee403d705d2",
+      "size": 437
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/input.cpp",
+      "sha256": "f432e2d3ae69cf51e44dff6e3c99065eaeab5cae9e250630342c4cbf47f04601",
+      "size": 11113
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/input.h",
+      "sha256": "4c6dcb0f776b12c0fd6314afb498aca1c6017c0f4877737365f926bc3f5725be",
+      "size": 4205
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/key_icons.cpp",
+      "sha256": "d4037ed7d9d78b50fad48c3280a2bee46a92d6975b26d9c46a180ee7a20df78d",
+      "size": 8586
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/key_icons.h",
+      "sha256": "59f907a29c90429032b000472469c492298a7592e58239cf197a8159c6956655",
+      "size": 391
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/keyboard.cpp",
+      "sha256": "1010527e57b6fcdd6f3f71c08b12ca75e3d84bf15a201171f5f4d43594da9b57",
+      "size": 31892
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/keyboard.h",
+      "sha256": "a3ab61b0fd3f77bcbfb07d990fb9264861578c7e42d85f637587537afe25bc75",
+      "size": 4737
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live.h",
+      "sha256": "edd6ea4fe363507d1d8f3c99299db792cb90969fe982970d1ddc300f8d66d6f8",
+      "size": 1724
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_sessions.cpp",
+      "sha256": "28b5f67ca4d6e1d15efd9abe30173193c61c821a9e1b7e8580c24b7c0648b882",
+      "size": 30064
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_sessions.h",
+      "sha256": "c196814062c53dc929d61e89f150a451dfbc4af2d9d78090762c147248e1bb6c",
+      "size": 1819
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_stats.cpp",
+      "sha256": "ff079deb1b6f2e9cae30581878b4c95116a0309de798f28737ef00d893cd0282",
+      "size": 23872
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_stats.h",
+      "sha256": "662ec6a5c5d4d370ec03142a7cd83339a29437d77cace04952a2a7328d1cc725",
+      "size": 1135
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_storage.cpp",
+      "sha256": "be516c49d0447500ec2cd9d6347629a88e8fc0cd4f6e488d39531090afb8a095",
+      "size": 13250
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/live_storage.h",
+      "sha256": "62856cc459f0af6b1ea81ea0f570c5ee1d74b288450687ffcc4ab6d3d760cbca",
+      "size": 459
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/log.h",
+      "sha256": "322e33c711b012633564b2858f0536a2f342a0c6f146a028e96d92c209990ae3",
+      "size": 2742
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/mock_backend.cpp",
+      "sha256": "91d49c35edaabe3438020916bfa25c7c3f895eadbc03073712b5c16a059ef6a0",
+      "size": 14566
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/net.cpp",
+      "sha256": "2ac4c6cc7a3164a4a6368bd23c2fea0eab17aa5cbf1ebfc5146eb35b37334392",
+      "size": 66359
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/net.h",
+      "sha256": "cb381242fb2417b938c9ba73284a28c7293e82283867a0d406fa10ab843c1c48",
+      "size": 1294
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/photo.cpp",
+      "sha256": "12ddb2d1e4293a54641dc9f32565b10139b30508a013d6a8b7e9043553670f72",
+      "size": 5901
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/photo.h",
+      "sha256": "5d6ecd728ea5d9f754ce18d50422f6a77d01aef7ed84e0aa67f84b3b3f3f58cf",
+      "size": 838
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/server_backend.cpp",
+      "sha256": "d5dea5c47ec0a131bddbe60313c18b87df9bd465171188518b4d393c36f47054",
+      "size": 51955
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/theme_background.cpp",
+      "sha256": "9711b2e09ad521047ada4496d24985028038949b1829fca846fba10ecf1c1ddf",
+      "size": 4466
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/theme_background.h",
+      "sha256": "1e1b5fa48f4fe788ec3506859d84bb425e544eed2c045089a98d015a2e9cbb69",
+      "size": 1326
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/themes.cpp",
+      "sha256": "24a0331ad5530403f6ea4839c49f361b953705c288344d86a74d4e34efa47e88",
+      "size": 8128
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/themes.h",
+      "sha256": "10d1a021cdfbd8ffc40c845243f0bb9a392c00ca5ef8b4e1c4482bf5e8b7ca45",
+      "size": 2832
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/ui.cpp",
+      "sha256": "4d31cab2366c4a716746ed9dc49f17ecc804b714fb506e2d8622cba135cebcb3",
+      "size": 19910
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/ui.h",
+      "sha256": "abe55d8273ed7e203e0820f3967d8ee7e70c38284fce0f6ca0036dec6581b587",
+      "size": 6106
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/xam_keyboard.cpp",
+      "sha256": "9475c68b37ead82522022a8f74bfb6b81e443015d8e7d7ab1092134336f33b35",
+      "size": 2561
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/xam_live.cpp",
+      "sha256": "b3d43fc05dc3c94b4218113dc0d992ced6fc1f46bc3dcb59093ec67ec4a80cd2",
+      "size": 18145
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/src/xlivebase_app.h",
+      "sha256": "73ca056c237de8057d5146d78700a875991a41cc6936482469a99460c5d44259",
+      "size": 5771
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/third_party/nlohmann/LICENSE.MIT",
+      "sha256": "738aa50ee8332df1c99fe0cec99fd3d2a254f780d6ab790dffe90891f506ec8c",
+      "size": 1073
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/third_party/nlohmann/json.hpp",
+      "sha256": "853b2eb3bf7632c949f4a2dd6fb8a629c5ff25cc0059d29c7d21915dc719487f",
+      "size": 944740
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/third_party/stb/LICENSE.txt",
+      "sha256": "9407f57d550d1d36974de15c7aad3dbf21e59c4b3312fc762157f05fdea6ff41",
+      "size": 2668
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/third_party/stb/stb_image.h",
+      "sha256": "650e1428da2aab3461c191da3641bbfa37f7b7756d0370e85174f5b625d0c68e",
+      "size": 290833
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/third_party/stb/stb_image_write.h",
+      "sha256": "17f339e7582ff4d4d56e40b0e87d77eda8d8f8e62806278ddf8fcf0b8b3d9a84",
+      "size": 72945
+    },
+    {
+      "category": "source",
+      "path": "third_party/rexliveless/tools/prepare_assets.py",
+      "sha256": "8031b240550798f6d77e538e672cc1b86f46cbeec249eccb3516048e905afd3d",
+      "size": 1699
+    },
+    {
+      "category": "source",
       "path": "tools/audit_imports.py",
       "sha256": "696e3c92bffe17a8d478f75d0e3d6e1272ea7718ea4cb64bf805610c303f9d4d",
       "size": 3694
@@ -2061,6 +3241,12 @@
       "path": "tools/audit_wall_translation.py",
       "sha256": "a42a3c3a3853493ec4c6c6ffaa1562b276842a80c12aa54737dc99ef426f670b",
       "size": 3653
+    },
+    {
+      "category": "source",
+      "path": "tools/build_controller_prompt_art.py",
+      "sha256": "3da3fed46a6ffa379010c8a1942fedf831914f916dfb317819c8083d91b872dc",
+      "size": 9080
     },
     {
       "category": "source",
@@ -2107,14 +3293,20 @@
     {
       "category": "source",
       "path": "tools/build_shader_prep.cmd",
-      "sha256": "c09a18abaf8cc197430b8b6c7be40aeade220ad5ad26a3c5f719f56ced1210ff",
-      "size": 969
+      "sha256": "d6c5ab1e887bf5f77e12385e392513e9169636b8bba29c0ec66a9ec3958f054b",
+      "size": 1006
     },
     {
       "category": "source",
       "path": "tools/build_tools.cmd",
       "sha256": "feb92016b5984b04cf18f4520254a675632ccfae156abeec5317fae3237aee7b",
       "size": 1192
+    },
+    {
+      "category": "source",
+      "path": "tools/compare_xma_decoders.py",
+      "sha256": "312070beb9dac450ae54194b900b02c9f873c6a3aff029daee3e46b6bc9ffa06",
+      "size": 10788
     },
     {
       "category": "source",
@@ -2143,8 +3335,8 @@
     {
       "category": "source",
       "path": "tools/generate_native_menu_geometry.py",
-      "sha256": "bd1301a1213f43818e2e14f93d9f5aa9fbaf0ad1831d67b293679fb524eaf863",
-      "size": 8195
+      "sha256": "49df98994638b21ddd270d1303b436694aa5263f04dfa21cd2caefe030233589",
+      "size": 8200
     },
     {
       "category": "source",
@@ -2161,8 +3353,8 @@
     {
       "category": "source",
       "path": "tools/package_launcher.py",
-      "sha256": "b0e9f9a567803ac5d05067cdf31127c2ceb616a189d04c42c5bafd854b551d69",
-      "size": 8904
+      "sha256": "047ed90e468cc68177fecb1435b27ea5733106ddf554d224b4df940cbdf377df",
+      "size": 9662
     },
     {
       "category": "source",
@@ -2173,8 +3365,8 @@
     {
       "category": "source",
       "path": "tools/package_source.py",
-      "sha256": "3ae435f64d2e8e93564b473b36799b89d6a2bbe3b94fe93b8c1847853e690df7",
-      "size": 16108
+      "sha256": "98c00840e114560ee7ca22cbf4d48bccf7c7ee3efa24baf6530d7cb978e76dcf",
+      "size": 21894
     },
     {
       "category": "source",
@@ -2203,8 +3395,8 @@
     {
       "category": "source",
       "path": "tools/probe_afterimage_msaa.cmd",
-      "sha256": "67e3114096655f192ee0fed1451991533bfbe7e8f32e0574b9b3159fc7372636",
-      "size": 909
+      "sha256": "3ea1bf5f151b6f5183ad2a2533480ec5042ddfa6337a7d37cfc027d1c811c9c9",
+      "size": 946
     },
     {
       "category": "source",
@@ -2215,8 +3407,8 @@
     {
       "category": "source",
       "path": "tools/probe_afterimage_precision.cmd",
-      "sha256": "572836bf36a728f1337c607acb6b18f491807474c1f3f66964a3b081ee4d61e0",
-      "size": 924
+      "sha256": "1a6fa0460c181fd683a33ea515eb34fa305c8752de81620210012b14bd50d803",
+      "size": 961
     },
     {
       "category": "source",
@@ -2271,6 +3463,12 @@
       "path": "tools/probe_wall_recoil.py",
       "sha256": "866bfb8e54434d2a04f80331e6479d1cac7287051dfe5a9eaab599430c90ea71",
       "size": 3367
+    },
+    {
+      "category": "source",
+      "path": "tools/probe_xma_compare.cpp",
+      "sha256": "541c8a016abe818f6d7e05b81f248102e2843f60ec4161a91c42d9e8434ab7e0",
+      "size": 7080
     },
     {
       "category": "source",
@@ -2334,6 +3532,36 @@
     },
     {
       "category": "source",
+      "path": "tools/rexliveless_backend_test.cpp",
+      "sha256": "a24f9ad12349ce0fb834fc88e9bae8b591e81bb1d2910d98615ff07c12008fc8",
+      "size": 2999
+    },
+    {
+      "category": "source",
+      "path": "tools/rexliveless_input_test.cpp",
+      "sha256": "19ddc02aa1fdb72dc629b202aef5176411c7dadd3ec81b5c89ca069451678f99",
+      "size": 6025
+    },
+    {
+      "category": "source",
+      "path": "tools/rexliveless_log_test.cpp",
+      "sha256": "b06f56e67df19f31357c7d3b2751227943ce07f7016d7bc540cad45514c3221b",
+      "size": 868
+    },
+    {
+      "category": "source",
+      "path": "tools/rexliveless_matchmaking_fixture.py",
+      "sha256": "f686d24a291fdc739b388e0fa310d5b73cba6424077c5be2cbb4fc002a7ccd8f",
+      "size": 11278
+    },
+    {
+      "category": "source",
+      "path": "tools/rexliveless_tests.cmake",
+      "sha256": "38d56c40a9bc7f93290eb6d03556c86972ec3f5a31587aff7e0ca9ae6a280c12",
+      "size": 4999
+    },
+    {
+      "category": "source",
       "path": "tools/run_probe.ps1",
       "sha256": "fb85877e5ecb4a93acf670f810cdc29d4610720842427621e180e63b28e5c286",
       "size": 1878
@@ -2353,8 +3581,8 @@
     {
       "category": "source",
       "path": "tools/stage_linux_runtime.py",
-      "sha256": "5ef5addbab4523b14a5b65ed42ce3446127dc13789707cc099107e1296638e40",
-      "size": 14343
+      "sha256": "b52239ead8fa0733c2d1172e4a78abc645d61e7311af6f70a2ba3190af819738",
+      "size": 15361
     },
     {
       "category": "source",
@@ -2412,6 +3640,12 @@
     },
     {
       "category": "source",
+      "path": "tools/test_codegen_io.cpp",
+      "sha256": "fa3a704231d084b006f204408feca870bd4b70025c679e344e0279fcf9f5affc",
+      "size": 3094
+    },
+    {
+      "category": "source",
       "path": "tools/test_combat_music.cpp",
       "sha256": "44bc3691bc22b2b19717822b7b2e808dce7d800027111d3e6d57edae917adddf",
       "size": 11604
@@ -2436,9 +3670,15 @@
     },
     {
       "category": "source",
+      "path": "tools/test_controller_family.cpp",
+      "sha256": "7e6b8ab8a91836be67fb999d46c79e2dcfb29b62db47785647026610e2cd778e",
+      "size": 3613
+    },
+    {
+      "category": "source",
       "path": "tools/test_corpse_grab.cpp",
-      "sha256": "235dab6786a80afd8d2767f4e02cbf8f3618a310e3b344bd00cc615a85cdbb9d",
-      "size": 54695
+      "sha256": "073e0814a7e05d80b93f558f1738ad18f7b37ee188d6a0694608529952ab3e37",
+      "size": 59177
     },
     {
       "category": "source",
@@ -2473,8 +3713,8 @@
     {
       "category": "source",
       "path": "tools/test_dropped_weapon.cpp",
-      "sha256": "d060258f5afc5b9008a773402036080ac7aa5cdc5fc0fc882c649da9cf46d123",
-      "size": 10964
+      "sha256": "14b02ef4292e23fb889ca85a2d8623edd00214e77f3657ab54cb0354b3c2a0fd",
+      "size": 11407
     },
     {
       "category": "source",
@@ -2527,8 +3767,8 @@
     {
       "category": "source",
       "path": "tools/test_gps_prompts.cpp",
-      "sha256": "4140ae69195fadcfcbb90f455420528fe1c0aff6d2a8e509193f26b4d77efcc1",
-      "size": 11752
+      "sha256": "747635d8bba93d17357285a4a9f0845edfc7a092b8ea7a2dc6353e63b3166f8d",
+      "size": 14569
     },
     {
       "category": "source",
@@ -2545,14 +3785,14 @@
     {
       "category": "source",
       "path": "tools/test_installed_game.cpp",
-      "sha256": "e8dcf9c38a3703b8e24ea0c7858eeb225252f6d7c6fcdb5e8a5e15164f6561cc",
-      "size": 6989
+      "sha256": "ad12d2660a271941a02c68722d5aa090d3b8ab854c39a263f5a263341d3080b9",
+      "size": 7753
     },
     {
       "category": "source",
       "path": "tools/test_keyboard_input.cpp",
-      "sha256": "0b9b9e89238d7134e6df556bbc711ad7e18312efe659a711e26da22fcfdbefb6",
-      "size": 132474
+      "sha256": "5639f5ce913d820288c11da6db2a4b353fcccdfba49ce6d5e97ecaff56e11cfb",
+      "size": 137712
     },
     {
       "category": "source",
@@ -2575,8 +3815,8 @@
     {
       "category": "source",
       "path": "tools/test_linux_input.cpp",
-      "sha256": "8d439100d34c022f7d9df30fb564c9defb891a3857b25f1ff8ddfe5947383cbf",
-      "size": 12412
+      "sha256": "348d82d1643adee8ee546e868b53a0450d3fe6905010a4ab12f8df548be0a0b8",
+      "size": 14067
     },
     {
       "category": "source",
@@ -2629,8 +3869,8 @@
     {
       "category": "source",
       "path": "tools/test_native_input_hooks.cpp",
-      "sha256": "e66f74edd4637076ddcb2dfc8d637785757ee706b388f697cf5f1eef5892e549",
-      "size": 33770
+      "sha256": "d1f7e88240cb1eee122ae314bf6126ab36ad631dfe2703f49620b3287bdb58a9",
+      "size": 37319
     },
     {
       "category": "source",
@@ -2641,20 +3881,20 @@
     {
       "category": "source",
       "path": "tools/test_native_menu_mouse.cpp",
-      "sha256": "ddf2ce8d5eeff29070103567ea97a2ecb83c27202972b73ff1d5572c1b65d0d6",
-      "size": 208391
+      "sha256": "7d2079b53d7c5934765fb0ee668791917d1bef032b246fd9dd973fcdda9f086e",
+      "size": 218698
     },
     {
       "category": "source",
       "path": "tools/test_native_prompts.cpp",
-      "sha256": "232e764e48fd23832a2aa48a6e0d9087e99ee32fa4a4daa4a223a35d8734940f",
-      "size": 185798
+      "sha256": "c9bccbb6b7615c99c5a0dcf6be7809aea975f63c1c1fbdacae8e66fdb211fa7a",
+      "size": 210502
     },
     {
       "category": "source",
       "path": "tools/test_native_save_hooks.cpp",
-      "sha256": "ca27afb1499e3e41f57a8cf5e0c0d7601a1a110119e3c3b46be70b335c650356",
-      "size": 29963
+      "sha256": "3048f778f84286dcea364d9251033b33377aee89197665213f38bc884518a774",
+      "size": 30133
     },
     {
       "category": "source",
@@ -2677,14 +3917,14 @@
     {
       "category": "source",
       "path": "tools/test_options_bridge.cpp",
-      "sha256": "d5ec068c8e4816bfc19ef492119b57a182d357484c9717bf11d32250e2a83c15",
-      "size": 71783
+      "sha256": "caf54ea612f1beb980d891aafe4d6f4b52afddb46c5302f1a5a18a54372440d2",
+      "size": 72244
     },
     {
       "category": "source",
       "path": "tools/test_package_launcher.py",
-      "sha256": "2921e182983b026fe36310859f26bd9a3e08d2bc5dbca03e52c921911a271835",
-      "size": 6533
+      "sha256": "f0213b5a4e964040af95bfe9fa4b09f6f49a89efdca6a7cc506349a70ab86544",
+      "size": 6998
     },
     {
       "category": "source",
@@ -2695,8 +3935,8 @@
     {
       "category": "source",
       "path": "tools/test_package_source.py",
-      "sha256": "0ee7acab10869c2ca07eb79838ce797947c55f4d10ef3842fce692d1f4b99946",
-      "size": 11687
+      "sha256": "71c7dcfd387d3f6dba03b27d557284291eb95982758a7a057fe9ba6d840fea81",
+      "size": 14652
     },
     {
       "category": "source",
@@ -2743,8 +3983,8 @@
     {
       "category": "source",
       "path": "tools/test_release_updates.py",
-      "sha256": "dc5c0e064e534c73c3d48ccf509a34e0e89c1a352ed4d974ce385384a96c0eca",
-      "size": 4747
+      "sha256": "172a81598489e456273ac3d8c3b5f2363194d783bc8c070f3516dd9cc42e611e",
+      "size": 4863
     },
     {
       "category": "source",
@@ -2779,20 +4019,20 @@
     {
       "category": "source",
       "path": "tools/test_settings_menu.cpp",
-      "sha256": "96ec77e561af178ff76848780eaca8475340f741486c6d2cd28cb519bb3a6e99",
-      "size": 160452
+      "sha256": "d4c059e9e2f3058f1f96aa2f51397574e7e0aa0fcc1a4d9db66c791fda8595ca",
+      "size": 169019
     },
     {
       "category": "source",
       "path": "tools/test_settings_persistence.cpp",
-      "sha256": "358d8ac459c4b539cb544ff81f2d38fd363d707d4b4348ac07c15d44e1d85bbb",
-      "size": 17843
+      "sha256": "f972d847d4ffd80eadcd90f83b07f934f3043a1185876eaf9177a3ad103b5689",
+      "size": 18964
     },
     {
       "category": "source",
       "path": "tools/test_setup_backend.py",
-      "sha256": "b2ce327d1cef76b13a3b873e327c63819c0058768d6d7c2eeb4e5504e70afcf4",
-      "size": 95251
+      "sha256": "96b0e6778ec7e16911f2dd8a51f9d569df9904de06ec378cffda11ed3bdd1a2f",
+      "size": 119204
     },
     {
       "category": "source",
@@ -2815,8 +4055,8 @@
     {
       "category": "source",
       "path": "tools/test_stage_linux_runtime.py",
-      "sha256": "551d645e6cb2e0fb1777e6e253b8c09495d673195c28d7ce8773066c30a29012",
-      "size": 4859
+      "sha256": "56cf66a8b9cd5a9c1d89114bd96f34157378d7a1c2c2a496fecbb6df86ee5424",
+      "size": 6248
     },
     {
       "category": "source",
@@ -2856,6 +4096,12 @@
     },
     {
       "category": "source",
+      "path": "tools/test_ui_texture_gpu.cpp",
+      "sha256": "aff6b45d0be53129ee79e495a9d664717b19023f4b35dda7dcd78ea894d42a98",
+      "size": 13995
+    },
+    {
+      "category": "source",
       "path": "tools/test_view_camera.cpp",
       "sha256": "9e573c9dddb27fb861ca34c325585f84c7705ec632b7bacbb074fc9eb64d4025",
       "size": 26213
@@ -2887,8 +4133,8 @@
     {
       "category": "source",
       "path": "tools/test_weapon_contact.inc",
-      "sha256": "a8211c44ae415374e5a04c5b65c5029077d8244cf579fc4abdf74db49f1bfe4f",
-      "size": 16724
+      "sha256": "07d825de6167d2ececdbb807bee3fcadcbd932a1ddc19bef2f81c119665ba5e3",
+      "size": 16762
     },
     {
       "category": "source",
@@ -2989,8 +4235,8 @@
     {
       "category": "source",
       "path": "tools/verify_afterimage_route.cmd",
-      "sha256": "0ea36f01357fe3b0025b25c3c5424f3b9879f5c770cf40236247b500056e1e93",
-      "size": 862
+      "sha256": "eb3258a03f0faec05cbbfd4ea3dbe763608bd6539a4cc04d03e6e9e90169537c",
+      "size": 899
     },
     {
       "category": "source",
@@ -3019,8 +4265,8 @@
     {
       "category": "source",
       "path": "tools/verify_audio_format.cpp",
-      "sha256": "190b74ec6bb8c47250d6b2b793e5091f2310bef3c1785bf263c0f3b65326da6a",
-      "size": 7381
+      "sha256": "3cfac290db08d15402aa9dc7348c0b1369f6e009949460f63e596af68874cd1c",
+      "size": 10366
     },
     {
       "category": "source",
@@ -3157,8 +4403,8 @@
     {
       "category": "source",
       "path": "tools/verify_gps_prompts.cmd",
-      "sha256": "c4eaa060bad7222aec4b05ba755db782a930d8afce0d094eea377e335aa1d286",
-      "size": 811
+      "sha256": "30982931413da0f6fa0415151b4862a00e8c8d7459876c5c000b78bdd1f46fef",
+      "size": 873
     },
     {
       "category": "source",
@@ -3169,14 +4415,14 @@
     {
       "category": "source",
       "path": "tools/verify_hdr_pipeline.cmd",
-      "sha256": "98fff559cc8410ce549a911e505f869a04a427da8fc355e56a093ed37c0f254e",
-      "size": 695
+      "sha256": "51c38ec3b9aaabb3e3ce77267c385a39546d9d143e1f84b9b3e21e1cd972dde2",
+      "size": 732
     },
     {
       "category": "source",
       "path": "tools/verify_hdr_route.cmd",
-      "sha256": "c58df911fe1baa0d28440667e934fffcc25987539b47f03f8cf30d383f74a609",
-      "size": 1150
+      "sha256": "6ee81901ab2dd7a77a024ca6c82e033deb96b8f686740edf711e273625eb3299",
+      "size": 1187
     },
     {
       "category": "source",
@@ -3259,8 +4505,8 @@
     {
       "category": "source",
       "path": "tools/verify_native_prompts.cmd",
-      "sha256": "b05afc67848681136f58767bb481898988590c1fd354e97c7a23c6b87acb2005",
-      "size": 683
+      "sha256": "5ca7ddb55c0c8eda274891e83268d873434eeb3b3e5311e5000454e34fbd5edc",
+      "size": 720
     },
     {
       "category": "source",
@@ -3331,8 +4577,8 @@
     {
       "category": "source",
       "path": "tools/verify_settings_menu.cmd",
-      "sha256": "978d8c0c0834ca50f3ad0b480362294a1c1e550e2de566407bcb8ca9e4f360c0",
-      "size": 879
+      "sha256": "72b1112bdbfc1e559e0e003f59d30d137d55ec320e8dfc7e7bea2938b5a43f00",
+      "size": 916
     },
     {
       "category": "source",
@@ -3381,6 +4627,18 @@
       "path": "tools/verify_tutorial_mask.cmd",
       "sha256": "936c15502195aa8ebe967c08ca17192e3f84d485ec9038278275bae7ae7c750f",
       "size": 682
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_ui_texture_gpu.cmd",
+      "sha256": "faf5e04a94fa447ecfb93231164953d49b46ee7814730847b147a0c4bf864a0f",
+      "size": 800
+    },
+    {
+      "category": "source",
+      "path": "tools/verify_ui_texture_gpu.ps1",
+      "sha256": "0b8c440388fb398cbd227b45d14898c312e13c7c80d341ba0f44f333b2c5d2d9",
+      "size": 2937
     },
     {
       "category": "source",
@@ -3446,9 +4704,17 @@
   "kind": "source",
   "limitations": [
     "An allowlist, known retail hashes and filename/signature checks are not a license grant",
-    "No game executable, generated PPC or runtime game DLL is included; building needs user-supplied game data"
+    "No game executable, generated PPC or runtime game DLL is included; building needs user-supplied game data",
+    "Prepared as a private review candidate; no publication performed"
   ],
   "policy": "No playable game data; documented presentation assets retained",
+  "rexliveless": {
+    "base_commit": "444ef71ba3ee906526e7b96a5f442ceb1a7836fc",
+    "credits": "docs/INTEGRATION_CREDITS.md",
+    "license_status": "User confirmed permission covering RexLiveless code and assets on 2026-11-29; not an upstream MIT license",
+    "local_changes": "Native runtime/UI adapter changes included; per-file hashes are authoritative",
+    "origin": "https://github.com/masterspike52/RexLiveless.git"
+  },
   "schema": 1,
   "sdk": {
     "base_commit": "acb3d86cac9205bfad6f9b8493ba48db8cd5a6d1",

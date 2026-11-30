@@ -3,6 +3,7 @@
 #include "common/input.h"
 #include "input_hooks.h"
 #include "common/native_prompts.h"
+#include "common/controller_prompt_art.h"
 #include "common/settings_menu.h"
 #include "native_gfx.h"
 #include "tutorial_mask.h"
@@ -30,10 +31,19 @@ PPC_EXTERN_FUNC(__imp__sub_8221AE28);
 namespace {
 using condemned2::InputAction;
 using condemned2::PromptState;
+using ControllerButton = condemned2::ControllerPromptButton;
 using condemned2::gfx::Value;
 using condemned2::gfx::Movie;
 
 thread_local std::vector<uint32_t> padded_pause_backdrops;
+
+bool ControllerPrompts(const PromptState& state) {
+    return state.device==condemned2::PromptDevice::Controller;
+}
+std::string ControllerKey(const PromptState& state, ControllerButton button) {
+    const auto token=condemned2::ControllerPromptToken(state.family,button);
+    return token?token:"";
+}
 
 // Gather original stage coordinates before this scope; restore them before
 // mouse dispatch. The widened world keeps native UI in its centered16:9 area.
@@ -66,6 +76,27 @@ struct PresentationDraw {
 };
 
 std::string Key(const PromptState& state, InputAction action) {
+    if(ControllerPrompts(state)) {
+        switch(action) {
+        case InputAction::Interact:return ControllerKey(state,ControllerButton::A);
+        case InputAction::Flashlight:return ControllerKey(state,ControllerButton::B);
+        case InputAction::Forensics:return ControllerKey(state,ControllerButton::X);
+        case InputAction::CheckAmmo:return ControllerKey(state,ControllerButton::Y);
+        case InputAction::Objectives:return ControllerKey(state,ControllerButton::Back);
+        case InputAction::Sprint:return ControllerKey(state,ControllerButton::LeftShoulder);
+        case InputAction::Throw:return ControllerKey(state,ControllerButton::RightShoulder);
+        case InputAction::Hook:return ControllerKey(state,ControllerButton::LeftThumb);
+        case InputAction::Kick:return ControllerKey(state,ControllerButton::RightThumb);
+        case InputAction::PrimaryAttack:return ControllerKey(state,state.melee?ControllerButton::LeftTrigger:ControllerButton::RightTrigger);
+        case InputAction::SecondaryAttack:return ControllerKey(state,state.melee?ControllerButton::RightTrigger:ControllerButton::LeftTrigger);
+        case InputAction::Block:return ControllerKey(state,ControllerButton::BothTriggers);
+        case InputAction::MoveForward:case InputAction::MoveBackward:case InputAction::MoveLeft:case InputAction::MoveRight:
+        case InputAction::Walk:return ControllerKey(state,ControllerButton::StickLeft);
+        case InputAction::LookUp:case InputAction::LookDown:case InputAction::LookLeft:case InputAction::LookRight:
+            return ControllerKey(state,ControllerButton::StickRight);
+        default:return {}; // Direction-only D-pad artwork is already correct for every family.
+        }
+    }
     const auto binding = state.preferences.bindings[size_t(action)];
     const uint32_t key = binding.primary ? binding.primary : binding.alternate;
     switch (key) {
@@ -81,7 +112,7 @@ std::string Key(const PromptState& state, InputAction action) {
 std::string TokenKey(const PromptState& state, const std::string& token) {
     if (token == "<Activate>") return Key(state, InputAction::Interact);
     if (token == "<Back>") return Key(state, InputAction::Flashlight);
-    if (token == "<Start>") return "F1";
+    if (token == "<Start>") return ControllerPrompts(state)?ControllerKey(state,ControllerButton::Start):"F1";
     if (token == "<Status>") return Key(state, InputAction::CheckAmmo);
     if (token == "<Objectives>") return Key(state, InputAction::Objectives);
     if (token == "<Inventory>") return Key(state, InputAction::Forensics);
@@ -96,7 +127,8 @@ std::string TokenKey(const PromptState& state, const std::string& token) {
     if (token == "<RLean>") return Key(state, InputAction::LeanRight);
     if (token == "<LLean>") return Key(state, InputAction::LeanLeft);
     if (token == "<Block>") return Key(state, InputAction::Block);
-    if (token == "<Look>") return "Mouse";
+    if (token == "<Look>") return ControllerPrompts(state)?ControllerKey(state,ControllerButton::StickRight):"Mouse";
+    if (token == "<Move>"&&ControllerPrompts(state))return ControllerKey(state,ControllerButton::StickLeft);
     if (token == "<Move>") return Key(state, InputAction::MoveForward) + Key(state, InputAction::MoveLeft) +
         Key(state, InputAction::MoveBackward) + Key(state, InputAction::MoveRight);
     return {};
@@ -105,10 +137,11 @@ bool MouseBinding(const std::string& key) {
     return key=="LMB"||key=="RMB"||key=="MMB"||key=="Mouse4"||key=="Mouse5";
 }
 bool InlineBinding(const PromptState& state,const std::string& token) {
-    return token!="<Move>"&&!TokenKey(state,token).empty();
+    return (ControllerPrompts(state)||token!="<Move>")&&!TokenKey(state,token).empty();
 }
 constexpr char kQuietWalkingText[]="WALKING QUIET: To walk quietly, push slightly on the <Move>. If you can hear your footsteps so can the enemy.";
 std::string KeyboardText(std::string source, const PromptState& state) {
+    if(ControllerPrompts(state))return source;
     const bool quiet_walk=source==kQuietWalkingText;
     if(quiet_walk)source="WALKING QUIET: To walk quietly, hold <Move> while moving. If you can hear your footsteps so can the enemy.";
     const std::string block = "<Block> together to block";
@@ -430,7 +463,7 @@ public:
     bool Badge(const std::string& group, const std::string& key, double x, double y, double w, double h, bool hide_glyph = false,
                condemned2::NativePromptKind kind = condemned2::NativePromptKind::Keycap, const std::string& second_key = {},
                const std::array<double,6>* local=nullptr,float local_alpha=1,std::vector<PreparedBadge>* prepared=nullptr) {
-        if(hide_glyph&&!movie.LiveClip(group))return false;
+        if(key.empty()||(hide_glyph&&!movie.LiveClip(group)))return false;
         std::array<std::pair<double, double>, 4> points{{{x,y},{x+w,y},{x,y+h},{x+w,y+h}}};
         if(local)for(auto& [px,py]:points) {
             const double xx=px,yy=py;
@@ -476,7 +509,8 @@ public:
             restore_glyphs.push_back(group);
         }
         const auto queue=[&](float x,float y,float w,float h,const std::string& bound) {
-            PreparedBadge badge{x,y,w,h,float(opacity),bound,kind};
+            const auto draw_kind=condemned2::IsControllerPromptToken(bound)?condemned2::NativePromptKind::ControllerButton:kind;
+            PreparedBadge badge{x,y,w,h,float(opacity),bound,draw_kind};
             if(prepared)prepared->push_back(std::move(badge));else badge.Queue();
         };
         if(second_key.empty())
@@ -556,7 +590,7 @@ public:
         }
         HideChild(label);
     }
-    void Menus(const std::string& root) {
+    void Menus(const std::string& root,const PromptState& state) {
         if (!movie.Visible(root + ".m_RootObject")) return;
         struct Slot { const char* name; const char* key; unsigned sprite; };
         static constexpr Slot slots[] = {
@@ -588,10 +622,25 @@ public:
             case 52: x = -169.5 + 13; y = -23.25 + 13; size = 36; break;
             case 56: x = -107.75 + 14; y = 8.25 + 13; break;
             case 61:
-                Badge(group,"Press Any Key to continue",110,2,400,32,true,condemned2::NativePromptKind::TitleText);
+                if(ControllerPrompts(state)) {
+                    const uint32_t glyph=RetainChild(group,1);
+                    if(glyph) {
+                        if(Badge(group,ControllerKey(state,ControllerButton::Start),241.3,3,48,32))HideChild(glyph);
+                        else ReleaseSprite(glyph);
+                    }
+                } else Badge(group,"Press Any Key to continue",110,2,400,32,true,condemned2::NativePromptKind::TitleText);
                 continue;
             }
-            Badge(group, slot.key, x, y, size, size);
+            if(ControllerPrompts(state)) {
+                const auto button=slot.sprite==56?ControllerButton::B:slot.sprite==52?ControllerButton::X:
+                    (slot.sprite==39||slot.sprite==47)?ControllerButton::Y:ControllerButton::A;
+                // The native disc and its round backing are separate children.
+                // Transparent replacement art must hide both, never the caption.
+                const uint32_t glyph=RetainChild(group,1),backing=RetainChild(group,2);
+                if(glyph&&backing&&Badge(group,ControllerKey(state,button),x,y,size,size)) {
+                    HideChild(glyph);HideChild(backing);
+                } else {ReleaseSprite(glyph);ReleaseSprite(backing);}
+            } else Badge(group, slot.key, x, y, size, size);
         }
     }
     void Inline(const std::string& parser, const PromptState& input_state, bool menu_owned=false) {
@@ -610,7 +659,7 @@ public:
             tutorial_visible.type == 2 && tutorial_visible.number != 0 &&
             movie.Get("_root.player.c_PlayerHUD.TutorialTextHolder", lesson) && lesson.type == 4 &&
             (lesson.text == "AimMode" || lesson.text == "Firearm")) state.melee = false;
-        const bool quiet_walk=text==kQuietWalkingText;
+        const bool quiet_walk=!ControllerPrompts(state)&&text==kQuietWalkingText;
         auto& parsed = cache.parsers[parser];
         if (parsed.source != text) {
             std::vector<std::pair<unsigned, std::string>> tokens;
@@ -667,7 +716,8 @@ public:
             if(!movie.LiveClip(icon)||!movie.Number(icon+"._height",height)||height<=0||height>720)continue;
             if(token!="<Objectives>"&&token!="<Back>"&&
                (!movie.Number(icon+"._width",width)||width<=6||width>1280))continue;
-            const auto kind=token=="<Look>"?condemned2::NativePromptKind::MouseMove:
+            const auto kind=ControllerPrompts(state)?condemned2::NativePromptKind::ControllerButton:
+                token=="<Look>"?condemned2::NativePromptKind::MouseMove:
                 MouseBinding(key)?condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap;
             // Leave breathing room inside the native text gap; mouse art already has its own inset.
             const double inset=kind==condemned2::NativePromptKind::InlineKeycap?std::min(6.,width/8.):0;
@@ -678,6 +728,21 @@ public:
     }
     void Gameplay(const PromptState& state) {
         const std::string hud = "_root.player.c_PlayerHUD";
+        Value player;double hud_state=0;
+        const bool native_hud_state=movie.Get("_root.player",player)&&player.type==4&&
+            movie.Number("_root.player.current_Hudstate",hud_state);
+        const bool settings=condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen();
+        const std::string menu_overlay=hud+".m_Root.menu_overlay";
+        const bool menu_owned=settings||(native_hud_state&&(hud_state==1||hud_state==6))||
+            (movie.LiveClip(menu_overlay)&&movie.Visible(menu_overlay));
+        // These aliases belong to independent native movies, which can remain
+        // visible while the ordinary weapon HUD is faded out during dialogue.
+        const std::string response=hud+".m_SyncRoot.optionalAction_m.a_icon";
+        if(!menu_owned)Badge(response,Key(state,InputAction::Interact),-35.15,27.6,35,35,true);
+        else if(movie.LiveClip(response)&&movie.Visible(response)&&movie.Set(response+"._visible",Value::Bool(false)))
+            restore_glyphs.push_back(response);
+        Inline(hud+".tutorialTextParse",state,menu_owned);
+        Inline(hud+".MissionNoteTextParse",state,menu_owned);
         if (!movie.Visible(hud + ".m_Root")) return;
         std::string action;
         movie.Text(hud + ".activateObjectClipState", action);
@@ -691,25 +756,31 @@ public:
                (canonical.starts_with("_root.")||canonical.starts_with("_level0."))&&
                movie.Invoke(arrows+".getInstanceAtDepth",{Value::Number(2-16384)},&stick)&&
                stick.type==4&&stick.text.starts_with(canonical+'.'))
-                Badge(stick.text,"Mouse",-2,0,64,64,true,condemned2::NativePromptKind::MouseMove);
+                Badge(stick.text,ControllerPrompts(state)?ControllerKey(state,ControllerButton::StickRight):"Mouse",-2,0,64,64,true,condemned2::NativePromptKind::MouseMove);
         }
         // Exact authored bitmap-alpha bounds; action text and response timer
         // stay in the native movie while keycaps cover only the button glyphs.
-        Badge(hud + ".m_SyncRoot.optionalAction_m.a_icon", Key(state, InputAction::Interact), -35.15, 27.6, 35, 35);
         // The antenna Release caption is a sibling of this pure trigger glyph.
         const auto right_fire=TokenKey(state,"<RFire>");
         const bool mouse_release=antenna&&MouseBinding(right_fire);
-        Badge(hud + ".m_Root.RTriggerPrompt.RTrigger",right_fire,mouse_release?5.5:12,15,mouse_release?28:15,35,antenna,
+        Badge(hud + ".m_Root.RTriggerPrompt.RTrigger",right_fire,ControllerPrompts(state)?5.5:mouse_release?5.5:12,15,ControllerPrompts(state)?28:mouse_release?28:15,35,antenna||ControllerPrompts(state),
               mouse_release?condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::Keycap);
-        Badge(hud + ".m_Root.magnet_Select.a_icon", Key(state, InputAction::Interact), -36.15, 27.6, 35, 35);
+        Badge(hud + ".m_Root.magnet_Select.a_icon", Key(state, InputAction::Interact), -36.15, 27.6, 35, 35,true);
+        if(!menu_owned) {
+            const std::string movement=hud+".m_Root.magnet_Move";
+            if(const uint32_t glyph=RetainChild(movement,14)) {
+                const auto key=ControllerPrompts(state)?ControllerKey(state,ControllerButton::StickLeft):
+                    Key(state,InputAction::MoveForward)+"/"+Key(state,InputAction::MoveLeft)+"/"+
+                    Key(state,InputAction::MoveBackward)+"/"+Key(state,InputAction::MoveRight);
+                if(Readable(glyph,100)&&kernel::R32(glyph)==0x8200FF08&&kernel::R32(glyph+20)==601&&
+                   Badge(movement,key,227.55,-17.1,64,64,false,condemned2::NativePromptKind::InlineKeycap))HideChild(glyph);
+                else ReleaseSprite(glyph);
+            }
+        }
         // The weapon glyph can remain alive beneath pause. Fresh native HUD
         // state covers the transition before backend gameplay ownership updates;
         // ownership in turn keeps closing menus covered until gameplay resumes.
         // player_all is an AS owner, not a MovieClip. HUDSTATE_PLAYING is9.
-        Value player;double hud_state;
-        const bool native_hud_state=movie.Get("_root.player",player)&&player.type==4&&
-            movie.Number("_root.player.current_Hudstate",hud_state);
-        const bool settings=condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen();
         const std::string pickup=hud+".m_Root.weapon_stats_m.a_icon";
         if(state.gameplay&&!settings&&native_hud_state&&hud_state==9)
             Badge(pickup, Key(state, InputAction::Interact), -36.15, 27.6, 35, 35, true);
@@ -717,11 +788,8 @@ public:
         // Keep its A hidden for this draw even when no PC keycap is eligible.
         else if(movie.LiveClip(pickup)&&movie.Visible(pickup)&&movie.Set(pickup+"._visible",Value::Bool(false)))
             restore_glyphs.push_back(pickup);
-        const std::string menu_overlay=hud+".m_Root.menu_overlay";
         // StartMenu/EndMenu own this overlay; camera input can also be disabled
         // during a required finisher, so gameplay ownership is not a menu test.
-        const bool menu_owned=settings||(native_hud_state&&(hud_state==1||hud_state==6))||
-            (movie.LiveClip(menu_overlay)&&movie.Visible(menu_overlay));
         if(menu_owned) {
             for(const char* side:{".chain_L",".chain_R"}) {
                 const std::string group=hud+".m_Root"+side;
@@ -734,11 +802,12 @@ public:
             ChainBadge(hud + ".m_Root.chain_L", TokenKey(state, "<LFire>"),true);
             ChainBadge(hud + ".m_Root.chain_R", TokenKey(state, "<RFire>"),false);
         }
-        for (const char* parser : {".tutorialTextParse", ".iconParse", ".MissionNoteTextParse"}) Inline(hud + parser, state, menu_owned);
+        Inline(hud+".iconParse",state,menu_owned);
     }
     void ForensicActions(const PromptState& state,bool examine,bool dismiss,bool submit=false,bool exit=false) {
         if(condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen())return;
-        const auto aim=Key(state,InputAction::SecondaryAttack),use=Key(state,InputAction::Interact);
+        const auto aim=ControllerPrompts(state)?ControllerKey(state,ControllerButton::LeftTrigger):Key(state,InputAction::SecondaryAttack),
+            use=ControllerPrompts(state)?ControllerKey(state,ControllerButton::B):Key(state,InputAction::Interact);
         const auto kind=[](const std::string& key) {return MouseBinding(key)?
             condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap;};
         // Evidence sprite141 owns both the LT lettering and animated trigger;
@@ -764,35 +833,64 @@ public:
         // Evidence sprite147 names its pure RT bitmap 'LTrigger'. The Exit
         // caption is a sibling; native RT uses the PrimaryAttack binding.
         if(exit&&movie.LiveClip("_root.player.c_PlayerEvidence.RTriggerPrompt")) {
-            const auto bound=Key(state,InputAction::PrimaryAttack);
+            const auto bound=ControllerPrompts(state)?ControllerKey(state,ControllerButton::RightTrigger):Key(state,InputAction::PrimaryAttack);
             Badge("_root.player.c_PlayerEvidence.RTriggerPrompt.LTrigger",bound,
                   MouseBinding(bound)?10:6.5,14.5,MouseBinding(bound)?28:35,35,true,kind(bound));
         }
     }
-    void Forensics(const PromptState& state,bool visible) {
-        if(!visible||condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen())return;
-        const std::string list="_root.player.c_PlayerEvidence.EvidenceList_m.EVDLIST_List_mc";
-        if(!movie.LiveClip("_root.player.c_PlayerEvidence.EvidenceList_m")||!movie.LiveClip(list))return;
+    void QuestionList(const PromptState& state,const std::string& list,bool decision) {
+        if(!movie.LiveClip(list))return;
         const auto key=[&](InputAction action) {
+            if(ControllerPrompts(state))return Key(state,action);
             const auto bound=condemned2::KeyboardBindingKey(state.preferences,action);
             return bound?condemned2::InputKeyName(bound):std::string("Unbound");
         };
-        // These pure glyph children leave the authored Select/Scroll captions
-        // and question-list timeline intact (evidence sprites133 and128).
-        // Sprite134 also places a separate round gradient backing at depth12.
+        // Evidence and SCU dialogue own separate copies of the same captions.
+        // Their A backings and D-pad bitmap centers differ in the native art.
         const auto select=list+".EVD_Select.a_icon";
         if(movie.LiveClip(select)&&movie.Visible(select)) {
-            if(const uint32_t backing=RetainChild(list+".EVD_Select",12)) {
+            if(const uint32_t backing=RetainChild(list+".EVD_Select",decision?13:12)) {
                 if(Badge(select,key(InputAction::Interact),-49.5,14.5,35,35,true))HideChild(backing);
                 else ReleaseSprite(backing);
             }
         }
+        if(ControllerPrompts(state)) {
+            if(movie.LiveClip(list+".EVD_Scroll"))
+                Badge(list+".EVD_Scroll.EVDLIST_Input_selector",ControllerKey(state,ControllerButton::DpadVertical),decision?-11.1:-14.15,decision?-0.1:0.85,35,35,true);
+            if(!decision&&movie.LiveClip(list+".EVD_Step"))
+                Badge(list+".EVD_Step.EVDLIST_Input_selector",ControllerKey(state,ControllerButton::DpadHorizontal),-14.15,0.85,35,35,true);
+            return;
+        }
         if(movie.LiveClip(list+".EVD_Scroll"))
-            Badge(list+".EVD_Scroll.EVDLIST_Input_selector",key(InputAction::MoveForward),-26.65,4.35,60,28,true,
+            Badge(list+".EVD_Scroll.EVDLIST_Input_selector",key(InputAction::MoveForward),decision?-23.6:-26.65,decision?3.4:4.35,60,28,true,
                   condemned2::NativePromptKind::InlineKeycap,key(InputAction::MoveBackward));
-        if(movie.LiveClip(list+".EVD_Step"))
+        if(!decision&&movie.LiveClip(list+".EVD_Step"))
             Badge(list+".EVD_Step.EVDLIST_Input_selector",key(InputAction::MoveLeft),-26.65,4.35,60,28,true,
                   condemned2::NativePromptKind::InlineKeycap,key(InputAction::MoveRight));
+    }
+    void Forensics(const PromptState& state,bool visible) {
+        if(!visible||condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen())return;
+        if(movie.LiveClip("_root.player.c_PlayerEvidence.EvidenceList_m"))
+            QuestionList(state,"_root.player.c_PlayerEvidence.EvidenceList_m.EVDLIST_List_mc",false);
+    }
+    void Decisions(const PromptState& state) {
+        if(condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen()||!condemned2::DecisionPromptsVisible(movie))return;
+        if(movie.LiveClip("_root.player.c_PlayerDecision.DecisionList_m"))
+            QuestionList(state,"_root.player.c_PlayerDecision.DecisionList_m.DECLIST_List_mc",true);
+    }
+    void Challenge(const PromptState& state) {
+        if(condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen()||
+           !condemned2::ChallengePromptsVisible(movie))return;
+        for(const bool accept:{true,false}) {
+            const std::string group=std::string("_root.player.c_PlayerChallenge.")+(accept?"accept":"back");
+            double frame;
+            if(!movie.LiveClip(group)||!movie.Number(group+"._currentframe",frame)||(frame!=1&&frame!=10))continue;
+            if(const uint32_t glyph=RetainChild(group,1)) {
+                const auto key=ControllerPrompts(state)?ControllerKey(state,accept?ControllerButton::A:ControllerButton::B):
+                    accept?"Enter":"Backspace";
+                if(Badge(group,key,13,13,35,35))HideChild(glyph);else ReleaseSprite(glyph);
+            }
+        }
     }
     void Camera(const PromptState& state) {
         if(condemned2::SettingsMenuDrawReady()||condemned2::PcSettingsOpen()||!condemned2::CameraPromptsVisible(movie))return;
@@ -829,8 +927,12 @@ public:
         std::vector<PreparedBadge> prepared;
         // Prepare all slots before hiding the combined art. A rejected layout
         // must keep the full native fallback, never a partial set of caps.
-        const bool ready=Badge(camera,up,1.6,17.7,27,28,false,kind(up),{},&matrix,alpha,&prepared)&&
-            Badge(camera,down,34.6,17.7,27,28,false,kind(down),{},&matrix,alpha,&prepared)&&
+        const bool focus_ready=ControllerPrompts(state)?
+            Badge(camera,ControllerKey(state,ControllerButton::StickLeft),14.1,14.2,35,35,false,
+                  condemned2::NativePromptKind::ControllerButton,{},&matrix,alpha,&prepared):
+            Badge(camera,up,1.6,17.7,27,28,false,kind(up),{},&matrix,alpha,&prepared)&&
+            Badge(camera,down,34.6,17.7,27,28,false,kind(down),{},&matrix,alpha,&prepared);
+        const bool ready=focus_ready&&
             Badge(camera,take,MouseBinding(take)?17.6:14.1,59.7,MouseBinding(take)?28:35,35,false,kind(take),{},&matrix,alpha,&prepared)&&
             Badge(camera,exit,MouseBinding(exit)?17.7:14.2,104.95,MouseBinding(exit)?28:35,35,false,kind(exit),{},&matrix,alpha,&prepared);
         if(!ready){ReleaseSprite(glyphs);return;}
@@ -850,7 +952,7 @@ public:
                 PrepareResponseArt(tutorial,parent)&&PrepareResponseMask(parent);
             LOGR("tutorial helper probe: ready=%u detail=%s",ready,replacement_stage.c_str());
         }
-        Badge(tutorial + ".b_prompt", Key(state, InputAction::Interact), -107.75 + 14, 8.25 + 13, 35, 35, true);
+        Badge(tutorial + ".b_prompt", ControllerPrompts(state)?ControllerKey(state,ControllerButton::B):Key(state, InputAction::Interact), -107.75 + 14, 8.25 + 13, 35, 35, true);
         double tutorial_frame;
         // Keep the original controller/arrow/ring bitmap. Mask only the enlarged
         // button face, so the bound key sits in a real opening instead of over A.
@@ -879,10 +981,11 @@ PPC_FUNC(sub_8221AE28) {
     if (movie) condemned2::RefreshNativeTextOnDisplay(movie);
     const auto questions=condemned2::ReadForensicQuestionState(movie);
     const auto forensic_actions=condemned2::ReadForensicExamineState(movie);
+    const bool aiming=forensic_actions.aiming&&!questions.decision;
     const bool forensic_prompts=condemned2::ForensicPromptsVisible(movie);
     if(questions.owned)condemned2::ObserveCameraInput(object,condemned2::CameraPromptsVisible(movie));
-    if(questions.owned)condemned2::ObserveForensicQuestions(object,questions.active||forensic_actions.aiming,
-        !questions.active?condemned2::ForensicInputMode::Examine:forensic_actions.aiming?
+    if(questions.owned)condemned2::ObserveForensicQuestions(object,questions.active||aiming,
+        !questions.active?condemned2::ForensicInputMode::Examine:aiming?
             condemned2::ForensicInputMode::ExamineQuestions:condemned2::ForensicInputMode::Questions);
     condemned2::UpdateToolWheel(movie);
     const auto state = condemned2::GetPromptState();
@@ -906,12 +1009,14 @@ PPC_FUNC(sub_8221AE28) {
             if (movies.size() > 64) movies.clear();
             Prompts prompts(movie, movies[object],ctx);
             prompts.PauseBackdrop();
-            if(state.device == condemned2::PromptDevice::KeyboardMouse) {
-                if (movie.Visible("_root.player.c_Prompts")) prompts.Menus("_root.player.c_Prompts");
-                else prompts.Menus("_root.c_Prompts");
+            if(state.device == condemned2::PromptDevice::KeyboardMouse||state.family!=input::PadFamily::Xbox) {
+                if (movie.Visible("_root.player.c_Prompts")) prompts.Menus("_root.player.c_Prompts",state);
+                else prompts.Menus("_root.c_Prompts",state);
                 prompts.Gameplay(state);
                 prompts.ForensicActions(state,forensic_actions.examine,forensic_actions.dismiss,forensic_actions.submit,forensic_prompts);
                 prompts.Forensics(state,forensic_prompts);
+                prompts.Decisions(state);
+                prompts.Challenge(state);
                 prompts.Camera(state);
                 prompts.Tutorial(state);
             }
@@ -924,5 +1029,8 @@ PPC_FUNC(sub_8221AE28) {
     }
     // Dispatch after draw and draw-scoped prompt restoration. A native menu
     // action may replace/unload this movie; do not use it again afterwards.
-    if (movie && !condemned2::ProcessNativeOptions(movie)) condemned2::ProcessMenuMouse(movie);
+    if (movie) {
+        condemned2::RefreshPlayerMenuInput(movie);
+        if (!condemned2::ProcessNativeOptions(movie)) condemned2::ProcessMenuMouse(movie);
+    }
 }

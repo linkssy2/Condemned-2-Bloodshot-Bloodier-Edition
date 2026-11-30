@@ -2,7 +2,7 @@
 
 [Project home](README.md) · [Installation and save transfer](docs/INSTALL.md)
 
-These are the **0.1 defaults**. Existing settings retain your saved bindings. Open **Options → Controls** to change primary and alternate bindings or choose **Reset PC controls**.
+These are the **0.2.2 defaults**. Existing settings retain your saved bindings. Open **Options → Controls** to change primary and alternate bindings or choose **Reset PC controls**.
 
 Click the ready title screen or press a keyboard key to begin. Modifier keys alone, held keys, and system shortcuts do not advance it. Tutorials use **Interact** (default **E**) to dismiss. Supported prompts follow your bindings and active input device; some original controller illustrations may remain.
 
@@ -15,12 +15,29 @@ Click the ready title screen or press a keyboard key to begin. Modifier keys alo
 | Confirm a native menu selection | Enter; E or Space where supported |
 | Back | Escape or Backspace |
 | Pause / Start | Escape during gameplay; F1 |
+| Open / close the RexLiveless Guide | F10 |
 | Scroll a supported list | Mouse wheel or its scrollbar |
 | Adjust a supported slider | Click an arrow, click the bar, or drag |
 
 Pause information panels and Extras lists support clickable scroll arrows, track clicks, and thumb dragging. Native selection and locked-content rules still apply.
 
-The new PC settings support mouse input, keyboard arrows and Enter, or controller navigation. Use the D-pad or left stick to navigate, A to confirm, and B to go back. In these pages, right click also goes back; during a display preview, it reverts the preview.
+The new PC settings support mouse input, keyboard arrows and Enter, or controller navigation. Use the D-pad or left stick to navigate and the bottom face button to confirm: Xbox A, PlayStation Cross, or Switch B. The right face button goes back: Xbox B, PlayStation Circle, or Switch A. In these pages, right click also goes back; during a display preview, it reverts the preview.
+
+### Offline and System Link menus
+
+In 0.2.2, **Bloodshot Fight Club** and **Multiplayer > System Link** are accessible for testing. Native challenge locks and other locked-content rules remain in effect. Xbox Live and Instant Action become available while a RexLiveless online account is signed in and connected. System Link menu access does not establish working LAN discovery, joining, hosting or gameplay; those remain unverified.
+
+Open the RexLiveless Guide with **F10**, or the controller's **Guide/Home** button when it reaches the game. Escape or Backspace goes back in the Guide and closes it from its main page. Instant Action defaults to Ranked; choose **Player Match** in its Type filter to find an unranked match. Local two-game Player Match discovery, joining and match start were tested on Windows. Internet play, production services and voice chat remain unverified.
+
+These menus reuse the existing active-device prompts:
+
+| Action | Keyboard | Xbox | PlayStation | Nintendo Switch |
+| --- | --- | --- | --- | --- |
+| Select / Start Match | Enter | A | Cross | B |
+| Back | Esc | B | Circle | A |
+| Refresh LAN list / Match Settings / Change Mode | 1 | Y | Triangle | X |
+
+Refresh appears in the LAN server list. Match Settings and Change Mode switch between the create-match pages. **Start Match begins hosting**, rather than selecting a mode. Locked Fight Club challenges and locked Extras may omit Select; empty server lists omit it too. Changing input device changes the corresponding prompt family, with Xbox fallback for remapped or unknown controllers.
 
 ## Gameplay
 
@@ -58,7 +75,7 @@ The actions below use the same rebindable gameplay controls. For example, changi
 | Action | Default input |
 | --- | --- |
 | Zoom in / examine | Hold right mouse |
-| Select an evidence choice | W / S |
+| Select an evidence or dialogue choice | W / S |
 | Accept the choice | E |
 | Move between stacked choices | A / D |
 | Exit examination | Left mouse |
@@ -76,9 +93,11 @@ The actions below use the same rebindable gameplay controls. For example, changi
 
 The tool wheel uses the original arrow artwork for selection feedback. Controller selection remains available; keyboard directional selection is also available before mouse selection takes over.
 
+Dialogue and notebook choices use the keyboard bindings for movement and Interact. If one is assigned to a mouse button, these lists use its keyboard alternate; a mouse-only assignment shows Unbound.
+
 To tune a television antenna, grab it with **Interact** and move the mouse. Its position stays steady when the mouse stops. Follow the on-screen **Release** binding; controller stick and I/J/K/L adjustment remain available.
 
-To drag a corpse, aim at a reachable body part and hold **Interact** for about **0.6 seconds**. Release the key to keep holding it; another hold drops it. Normal taps retain their original interactions. Opening a menu, losing focus, or losing the interaction releases the body.
+With **Graphics > Quality > Ragdoll changes** On, aim at a reachable body part and hold **Interact** for about **0.6 seconds** to drag a corpse. Release the key to keep holding it; another hold drops it. Normal taps retain their original interactions. Opening a menu, losing focus, or losing the interaction releases the body. The setting defaults to On; turning it Off disables the added interactions while retaining the original ragdoll physics.
 
 ## Options
 
@@ -91,7 +110,7 @@ Adjust the original volume controls and the PC speaker output. Available output 
 ### Graphics
 
 - **Display:** fullscreen, borderless or windowed mode, resolution, aspect ratio, frame-rate controls, and VSync.
-- **Quality:** rendering and filtering options, anti-aliasing, motion blur, and film grain.
+- **Quality:** rendering and filtering options, anti-aliasing, motion blur, film grain, optional ambient occlusion, and **Ragdoll changes**.
 - **Camera:** field-of-view adjustments.
 - **HUD:** a status-HUD toggle; prompts and subtitles remain visible.
 - **Cinematics:** framing, zoom, and drawn-border controls.
@@ -108,7 +127,7 @@ The scrolling page combines the original game/controller preferences with mouse 
 
 **Text language** switches the original game text and subtitles between **English** and **Español** when you choose **Apply**, without restarting. Turn **Subtitles** on for dialogue captions. The added PC settings labels remain in English. **Reset PC controls** preserves your language choice.
 
-Select a primary or alternate binding and press the desired key or mouse button. **Cancel binding** cancels capture, and **Clear binding** clears that slot. Escape or controller B cancels; Delete clears. Reserved or conflicting bindings are rejected with an explanation. Menu navigation and the keyboard controller aliases below remain available independently of gameplay bindings.
+Select a primary or alternate binding and press the desired key or mouse button. **Cancel binding** cancels capture, and **Clear binding** clears that slot. Escape or the controller's right face button cancels; Delete clears. Reserved or conflicting bindings are rejected with an explanation. Menu navigation and the keyboard controller aliases below remain available independently of gameplay bindings.
 
 ### Saves
 
@@ -125,6 +144,10 @@ In a portable installation, PC settings are stored in **game/settings.toml** and
 ## Controller support and keyboard aliases
 
 Physical controllers remain available on their configured runtime ports. Keyboard/mouse input is assigned to a player port and merges with that controller's report. The new in-game menus support controller navigation; the launcher provides mouse and keyboard focus navigation.
+
+Supported PlayStation and Nintendo Switch controllers are detected through SDL. Prompt artwork follows the active player controller after intentional input; keyboard or mouse input returns to the bound PC prompts. PlayStation and Switch prompts use textured buttons matching the original Xbox 360 style. Physical button positions stay unchanged: Xbox A/B/X/Y correspond to PlayStation Cross/Circle/Square/Triangle and Switch B/A/Y/X. PlayStation Objectives uses the small Share/Create/Select button, not the touchpad.
+
+If Steam Input or another mapper exposes a controller as an Xbox device, Xbox prompts are used. Unknown controller families also retain the original Xbox artwork.
 
 The default mappings have been exercised with focused checks and selected live paths, not every controller model or every campaign interaction.
 

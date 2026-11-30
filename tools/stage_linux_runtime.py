@@ -18,6 +18,7 @@ DEPS = ROOT / ".deps/native-linux"
 SYSTEM = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1",
           "libresolv.so.2", "libutil.so.1", "ld-linux-x86-64.so.2",
           "libstdc++.so.6", "libgcc_s.so.1"}
+CURL = Path("/usr/lib/x86_64-linux-gnu/libcurl.so.4")
 
 
 def digest(path):
@@ -189,6 +190,8 @@ class Stager:
         for source in (self.llvm / "bin/clang", self.llvm / "bin/lld"):
             self.notice(source.resolve())
         # These are opened at runtime and are not necessarily DT_NEEDED entries.
+        # RexLiveless HTTPS uses this ABI; trusted certificates remain host-owned.
+        self.library(CURL, "libcurl.so.4")
         for folder, patterns in [(self.search[0], ("libavcodec.so.*", "libavutil.so.*")),
                                  (self.search[1], ("libdxcompiler.so", "libdxil.so")),
                                  (self.search[2], ("libvkd3d-proton-d3d12core.so",))]:
@@ -215,6 +218,13 @@ class Stager:
             (DEPS / "dxc-1.8.2505.1/LICENSE-MS.txt", "licenses/native/DXC-MS.txt"),
             (DEPS / "vkd3d-proton-3.0.1/COPYING", "licenses/native/vkd3d.txt"),
             (ROOT / "sdk/LICENSE", "licenses/native/runtime.txt"),
+            (ROOT / "docs/REXLIVELESS_PROVENANCE.md", "licenses/REXLIVELESS_PROVENANCE.md"),
+            (ROOT / "docs/INTEGRATION_CREDITS.md", "licenses/INTEGRATION_CREDITS.md"),
+            (ROOT / "third_party/rexliveless/assets/fonts/OFL.txt", "licenses/RexLiveless-Selawik-OFL.txt"),
+            (ROOT / "third_party/rexliveless/assets/keys/LICENSE.txt", "licenses/RexLiveless-Kenney-CC0.txt"),
+            (ROOT / "third_party/rexliveless/assets/gamerpics/README.md", "licenses/RexLiveless-gamerpics.txt"),
+            (ROOT / "third_party/rexliveless/third_party/nlohmann/LICENSE.MIT", "licenses/RexLiveless-nlohmann-MIT.txt"),
+            (ROOT / "third_party/rexliveless/third_party/stb/LICENSE.txt", "licenses/RexLiveless-stb.txt"),
             (ROOT / "src/common/shaders/xegtao/LICENSE", "licenses/native/XeGTAO-MIT.txt"),
             (ROOT / "sdk/THIRD_PARTY.txt", "licenses/native/runtime-third-party.txt"),
             (ROOT / "sdk/third_party/bcdec/bcdec.h", "licenses/native/bcdec.h"),
@@ -242,7 +252,8 @@ class Stager:
             item.update(sha256=digest(path), size=path.stat().st_size)
         manifest = {"schema": 1, "platform": "linux-x86_64", "cpu": "x86-64-v2",
                     "system_requirements": ["glibc 2.35 or newer", "libstdc++ providing GLIBCXX_3.4.30 and CXXABI_1.3.13",
-                                            "libgcc_s providing GCC_4.2.0", "native Vulkan driver", "X11 or Wayland session"],
+                                            "libgcc_s providing GCC_4.2.0", "native Vulkan driver", "X11 or Wayland session",
+                                            "system trusted CA certificates for online HTTPS"],
                     "packages": self.packages, "files": self.files}
         (self.output / "native-runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         print(json.dumps({"event": "runtime_staged", "files": len(self.files),

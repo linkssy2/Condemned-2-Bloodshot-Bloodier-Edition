@@ -25,6 +25,7 @@ bool bad_stack = false;
 bool bad_attract = false;
 bool settings_draw_ready=false,pc_settings_open=false;
 bool main_menu_active=false;
+bool rex_online=false;
 float presentation_aspect=16.f/9.f;
 uint32_t observed_title_owner=0;
 bool observed_title_visible=false;
@@ -59,6 +60,7 @@ bool IsCommitted(uint32_t address) {
 }
 }
 namespace condemned2 {
+bool RexLivelessOnline() { return rex_online; }
 namespace gfx { class Movie; }
 // Save behavior has its own bridge/storage harnesses; prompt cases expose no saves.
 SaveHotkey TakeSaveHotkey() { return SaveHotkey::None; }
@@ -82,6 +84,7 @@ bool DeleteHistorySave(const std::string&,uint64_t,std::string&) { Check(false,"
 void CancelNativeOptionsLoadExit() {}
 void ProcessMenuMouse(gfx::Movie&) { if (during_mouse) during_mouse(); }
 bool CanActivateMainMenu(gfx::Movie&) { return main_menu_active; }
+bool CanActivateMultiplayerMenu(gfx::Movie&) { return false; }
 bool SettingsMenuDrawReady() { return settings_draw_ready; }
 bool PcSettingsOpen() { return pc_settings_open; }
 bool OpenPcSettings(int,bool) { return false; }
@@ -97,6 +100,11 @@ void RefreshNativeTextOnDisplay(gfx::Movie&) {}
 uint32_t NativeTextLanguage() { return 1; }
 bool ApplyNativeTextLanguage(gfx::Movie&,uint32_t language,std::string& error) { error.clear();return language==1; }
 PromptState GetPromptState() { return input_state; }
+// The native input-hook suite covers the full video-owner predicate.
+bool FullscreenVideoActive() {
+    return mem::IsCommitted(0x829361D8) && (kernel::R8(0x829361D8) ||
+        (kernel::R32(0x82936328)==2 && kernel::R32(0x829363CC)));
+}
 void ObserveTitleScreen(uint32_t owner,bool visible) { observed_title_owner=owner;observed_title_visible=visible; }
 void ObserveForensicQuestions(uint32_t owner,bool active,ForensicInputMode mode) {
     observed_forensic_owner=owner;observed_forensic_active=active;observed_forensic_mode=mode;
@@ -150,6 +158,10 @@ bool chain_labels_present=true;
 bool pause_backdrop_present=true;
 bool submit_backing_present=true;
 bool camera_glyphs_present=true;
+std::map<std::string,uint32_t> fixture_characters;
+std::map<std::pair<uint32_t,unsigned>,uint32_t> fixture_children;
+std::set<uint32_t> fixture_native_objects,fixture_native_sprites;
+uint32_t fixture_next_native=0x47000;
 std::string rejected_invoke,invalid_created_result;
 std::vector<std::vector<std::pair<double,double>>> mask_polygons;
 std::vector<std::vector<std::pair<double,double>>> forensic_mask_polygons;
@@ -189,10 +201,27 @@ void Clip(const std::string& path) {
     for (const char* property : {"._x", "._y"}) properties[path + property] = Value::Number(100);
     for (const char* property : {"._xscale", "._yscale", "._alpha"}) properties[path + property] = Value::Number(100);
 }
+uint32_t NativeFixtureObject(bool sprite) {
+    const uint32_t p=fixture_next_native;fixture_next_native+=0x300;
+    Check(fixture_next_native<strings,"native child fixture stays outside guest scratch and string memory");
+    fixture_native_objects.insert(p);if(sprite)fixture_native_sprites.insert(p);
+    kernel::W32(p,art_table);kernel::W32(p+8,art_ref_table);
+    kernel::W16(p+36,0);kernel::W32(p+420,0);kernel::W8(p+424,0);
+    for(unsigned i=0;i<4;++i){kernel::W32(p+44+i*8,0x3F800000);kernel::W32(p+48+i*8,0);}
+    return p;
+}
+uint32_t NativeFixtureChild(const std::string& path,unsigned depth,unsigned shape=0) {
+    if(!fixture_characters.contains(path))fixture_characters[path]=NativeFixtureObject(true);
+    const uint32_t child=NativeFixtureObject(false);
+    fixture_children[{fixture_characters[path],depth}]=child;
+    if(shape){kernel::W32(child,native_shape_table);kernel::W32(child+20,shape);}
+    return child;
+}
 void Reset() {
     presentation_aspect=16.f/9.f;
     movies.clear(); properties.clear(); queued.clear(); headers.clear(); input_state = {}; guest_calls = originals = quit_updates = 0;
     dead_clips.clear(); set_text_calls = 0;
+    fixture_characters.clear();fixture_children.clear();fixture_native_objects.clear();fixture_native_sprites.clear();fixture_next_native=0x47000;
     resolved_clip.clear();resolved_values=released_values=released_strings=0;
     invalid_character=false;
     observed_forensic_owner=0;observed_forensic_active=false;
@@ -226,7 +255,7 @@ void Reset() {
     for(unsigned i=0;i<4;++i){kernel::W32(native_art+44+i*8,0x3F800000);kernel::W32(native_art+48+i*8,0);}
     bad_stack = bad_attract = false; during_draw = {};
     settings_draw_ready=pc_settings_open=false;
-    main_menu_active=false;
+    main_menu_active=false;rex_online=false;
     saving_localization="Saving content. Please don't turn off your console.";rejected_set.clear();
     antenna_stick.clear();
     during_mouse = {}; during_set_text = {}; view_preferences = {};
@@ -296,6 +325,7 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
         Check(count==2&&R8(args[0])==6&&R32(args[0]+4)==0x17000&&args[1]==native_environment,
             "live character resolves retained internal type6 handle with environment");
         return dead_clips.contains(resolved_clip)?0:invalid_character?0x70000:
+            fixture_characters.contains(resolved_clip)?fixture_characters.at(resolved_clip):
             resolved_clip.ends_with(".__pc_response_art")?native_clone:resolved_clip.ends_with(".__pc_response_mask")?native_mask:
             resolved_clip.ends_with(".__pc_forensic_art")?native_forensic_clone:resolved_clip.ends_with(".__pc_forensic_mask")?native_forensic_mask:
             resolved_clip.ends_with(".EVD_Select")?native_evidence_select:
@@ -308,6 +338,11 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
         Check(count==1&&R8(args[0])>=4,"internal resolved value released on live and dead paths");++released_values;return 0;
     }
     if(fn==0x82250A90) {
+        if(fixture_native_sprites.contains(args[0])) {
+            Check(count==2,"registered native prompt child uses exact display-list lookup ABI");
+            const auto child=fixture_children.find({args[0],args[1]});
+            return child==fixture_children.end()?0:child->second;
+        }
         if(args[0]==native_camera) {
             Check(count==2&&args[1]==21,"camera replacement queries only authored prompt group depth21");
             return camera_glyphs_present?native_camera_glyphs:0;
@@ -325,7 +360,8 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
             return pause_backdrop_present?native_pause_backdrop:0;
         }
         if(args[0]==native_evidence_select) {
-            Check(count==2&&args[1]==12,"forensic Select resolves only its separate authored circular backing depth12");
+            Check(count==2&&args[1]==(resolved_clip.starts_with("_root.player.c_PlayerDecision.")?13:12),
+                  "question Select resolves its exact authored circular backing depth");
             return native_evidence_backing;
         }
         if(args[0]==native_evidence_submit) {
@@ -346,7 +382,7 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
         Check(count==1,"native Sprite cast takes embedded AS object at+100");
         if(args[0]==native_camera_glyphs+100||args[0]==native_camera_stick+100)
             Check(R32(args[0]-100)==native_sprite_table,"unnamed camera child must prove Sprite type before dereferencing its AS vtable");
-        return (args[0]==native_character+100||args[0]==native_clone+100||args[0]==native_mask+100||
+        return (fixture_native_sprites.contains(args[0]-100)||args[0]==native_character+100||args[0]==native_clone+100||args[0]==native_mask+100||
                 args[0]==native_forensic_clone+100||args[0]==native_forensic_mask+100||
                 args[0]==native_chain_left+100||args[0]==native_chain_right+100||args[0]==native_evidence_select+100||
                 args[0]==native_evidence_submit+100||args[0]==native_pause_menu+100||args[0]==native_camera+100||
@@ -362,7 +398,7 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
         if(!rejected_mask){W32(args[0]+420,args[1]);W8(mask+424,args[1]?64:0);}return 0;
     }
     if(fn==art_retain||fn==art_release||fn==art_invalidate||fn==0x82241910) {
-        Check(args[0]==native_character||args[0]==native_clone||args[0]==native_copy||args[0]==native_mask||args[0]==native_art||
+        Check(fixture_native_objects.contains(args[0])||args[0]==native_character||args[0]==native_clone||args[0]==native_copy||args[0]==native_mask||args[0]==native_art||
               args[0]==native_forensic_clone||args[0]==native_forensic_copy||args[0]==native_forensic_mask||
               args[0]==native_chain_left||args[0]==native_chain_right||args[0]==native_chain_label_left||args[0]==native_chain_label_right||
               args[0]==native_evidence_select||args[0]==native_evidence_backing||args[0]==native_pause_menu||args[0]==native_pause_backdrop||
@@ -2068,6 +2104,296 @@ int main() {
     camera_fixture();input_state.device=condemned2::PromptDevice::Controller;const auto native_camera_original=properties;Run();
     Check(queued.empty()&&equal(native_camera_original)&&kernel::R32(native_camera_glyphs+68)==0x3F800000,
           "controller camera retains the original native left stick, A and X artwork");
+    const std::string decision="_root.player.c_PlayerDecision",decision_panel=decision+".DecisionList_m",
+        decision_list=decision_panel+".DECLIST_List_mc",decision_select=decision_list+".EVD_Select.a_icon",
+        decision_scroll=decision_list+".EVD_Scroll.EVDLIST_Input_selector";
+    const auto decision_fixture=[&] {
+        questions_fixture();properties[evidence+"._visible"]=Value::Bool(false);
+        properties[evidence+".SelectionMode"]=Value::Number(0);
+        properties[decision+".Enabled"]=Value::Bool(true);
+        properties[decision+".ChoiceSelected"]=Value::Number(1);
+        properties["_root.player.objMonolithPlayer.DecisionListCount"]=Value::Number(3);
+        for(const auto& path:{decision,decision_panel,decision_list,decision_list+".DECLIST_Item2_mc",
+                decision_list+".EVD_Select",decision_select,decision_list+".EVD_Scroll",decision_scroll}) {
+            Clip(path);properties[path+"._parent"]=Value::String(path==decision?"_root":path.substr(0,path.rfind('.')));
+            properties[path+"._x"]=properties[path+"._y"]=Value::Number(0);
+        }
+        properties[decision+"._x"]=Value::Number(500);properties[decision+"._y"]=Value::Number(200);
+        properties[decision_list+".EVD_Select.selectText.text"]=Value::String("Select");
+        properties[decision_list+".EVD_Scroll.item5_txt.text"]=Value::String("Scroll");
+    };
+    decision_fixture();const auto decision_original=properties;
+    during_draw=[&] {
+        Check(queued.size()==3&&queued[0].key=="E"&&queued[1].key=="W"&&queued[2].key=="S",
+              "SCU dialogue replaces its separate A and D-pad with bound Select and Scroll caps");
+        Check(!properties[decision_select+"._visible"].number&&!properties[decision_scroll+"._visible"].number&&
+              kernel::R32(native_evidence_backing+68)==0&&
+              properties[decision_list+".EVD_Select.selectText.text"].text=="Select"&&
+              properties[decision_list+".EVD_Scroll.item5_txt.text"].text=="Scroll",
+              "dialogue hides A backing and glyphs only, preserving native captions");
+        Check(std::abs(queued[1].x-476.4f)<.001f&&std::abs(queued[1].y-203.4f)<.001f&&
+              queued[1].w==27&&queued[1].h==28&&queued[1].x+queued[1].w<queued[2].x,
+              "dialogue Scroll caps use its own native bitmap center with separate bounded slots");
+    };Run();Check(observed_forensic_active&&observed_forensic_mode==condemned2::ForensicInputMode::Questions&&
+        equal(decision_original)&&kernel::R32(native_evidence_backing+68)==0x3F000000&&artwork_retains==artwork_releases,
+        "dialogue activates the shared question controls and restores native artwork after drawing");
+    decision_fixture();input_state.preferences.bindings[size_t(InputAction::Interact)]={5,'G'};
+    input_state.preferences.bindings[size_t(InputAction::MoveForward)]={0,'I'};
+    input_state.preferences.bindings[size_t(InputAction::MoveBackward)]={2,'K'};Run();
+    Check(queued.size()==3&&queued[0].key=="G"&&queued[1].key=="I"&&queued[2].key=="K",
+          "dialogue labels follow usable keyboard bindings including mouse-primary keyboard alternates");
+    decision_fixture();input_state.preferences.bindings[size_t(InputAction::Interact)]={5,6};Run();
+    Check(queued.size()==3&&queued[0].key=="Unbound","dialogue never advertises a mouse-only binding that question input excludes");
+    decision_fixture();input_state.device=condemned2::PromptDevice::Controller;const auto controller_decision=properties;Run();
+    Check(queued.empty()&&equal(controller_decision)&&observed_forensic_active,"controller dialogue retains native A and D-pad");
+    decision_fixture();Clip(hud);properties[hud+".suppressActivation"]=Value::Bool(false);
+    properties[evidence+".EvidenceMode"]=Value::Bool(true);Run();
+    Check(observed_forensic_active&&observed_forensic_mode==condemned2::ForensicInputMode::Questions,
+          "active dialogue never inherits held aim, Exit or horizontal tabs from stale evidence state");
+    decision_fixture();properties[decision+".Enabled"]=Value::Bool(false);properties[decision+"._alpha"]=Value::Number(50);Run();
+    Check(queued.size()==3&&queued[0].alpha==.5f&&!observed_forensic_active,
+          "disabled dialogue keeps replacement prompts through its visible native fade without retaining input");
+    for(int guard=0;guard<10;++guard) {
+        decision_fixture();
+        if(guard==0)properties["_root.player.current_Hudstate"]=Value::Number(1);
+        if(guard==1)properties[decision+"._visible"]=Value::Bool(false);
+        if(guard==2)properties[decision_panel+"._alpha"]=Value::Number(0);
+        if(guard==3)dead_clips.insert(decision_list);
+        if(guard==4)kernel::W32(0x82936328,1);
+        if(guard==5)kernel::W8(0x829363E4,1);
+        if(guard==6)kernel::W32(0x829363CC,0x1234);
+        if(guard==7)Clip(hud+".m_Root.menu_overlay");
+        if(guard==8)pc_settings_open=true;
+        if(guard==9)settings_draw_ready=true;
+        const auto unchanged=properties;Run();Check(queued.empty()&&equal(unchanged),
+            "hidden, removed, paused, video and settings-owned dialogue cannot leak prompt replacements");
+    }
+    for(int guard=0;guard<7;++guard) {
+        decision_fixture();
+        if(guard==0)properties[decision+".Enabled"]=Value::Bool(false);
+        if(guard==1)properties[decision+".ChoiceSelected"]=Value::Number(-1);
+        if(guard==2)properties["_root.player.objMonolithPlayer.DecisionListCount"]=Value::Number(0);
+        if(guard==3)properties[decision_list+".DECLIST_Item2_mc._visible"]=Value::Bool(false);
+        if(guard==4)properties["_root.player.objGlobalEvents.m_bMessageBoxEnabled"]=Value::Bool(true);
+        if(guard==5){Clip("_root.player.c_PlayerTutorialScreen");Clip("_root.player.c_PlayerTutorialScreen.tutorial_m_cont");}
+        if(guard==6)properties[evidence+".SelectionMode"]=Value::Number(1);
+        Run();Check(!observed_forensic_active&&queued.size()==3,
+            "decision ownership requires valid native selection and no competing input while presentation follows native visibility");
+    }
+    decision_fixture();rejected_set=decision_select+"._visible";Run();
+    Check(queued.size()==2&&kernel::R32(native_evidence_backing+68)==0x3F000000&&artwork_retains==artwork_releases,
+          "failed dialogue A suppression preserves its complete fallback and releases backing ownership");
+    decision_fixture();rejected_set=decision_scroll+"._visible";Run();
+    Check(queued.size()==1,"failed dialogue D-pad suppression cannot queue either Scroll cap");
+    const auto notebook_fixture=[&](unsigned selected=0) {
+        questions_fixture();
+        properties[evidence+".SelectionMode"]=Value::Number(2);
+        properties[evidence+".EvidenceMode"]=Value::Bool(true);
+        properties["_root.player.MaxIndex"]=Value::Number(5);
+        properties["_root.player.FocusIndex"]=Value::Number(selected);
+        properties["_root.player.objMonolithPlayer.EvidenceNoteCount"]=Value::Number(6);
+        properties[evidence_list+".evd_items._visible"]=Value::Bool(false);
+        properties[evidence_list+".EVD_Select.selectText.text"]=Value::String("Swap");
+        const std::string notebook=evidence+".Notepad_m";
+        for(const auto& path:{notebook,notebook+".NOTEBOOK_Item"+std::to_string(selected+1)+"_mc"}) {
+            Clip(path);properties[path+"._parent"]=Value::String(path.substr(0,path.rfind('.')));
+        }
+    };
+    for(unsigned selected:{0u,5u}) {
+        notebook_fixture(selected);const auto before=properties;Run();
+        Check(observed_forensic_active&&observed_forensic_mode==condemned2::ForensicInputMode::Questions&&
+              queued.size()==3&&queued[0].key=="E"&&queued[1].key=="W"&&queued[2].key=="S"&&equal(before),
+              "notebook first and sixth Swap entries use native D-pad question routing and bound keyboard prompts without aim");
+    }
+    for(int guard=0;guard<13;++guard) {
+        notebook_fixture(5);
+        if(guard==0)properties["_root.player.objMonolithPlayer.EvidenceNoteCount"]=Value::Number(5);
+        if(guard==1)properties["_root.player.objMonolithPlayer.EvidenceNoteCount"]=Value::Number(6.5);
+        if(guard==2)properties["_root.player.MaxIndex"]=Value::Number(6);
+        if(guard==3)properties["_root.player.FocusIndex"]=Value::Number(6);
+        if(guard==4)properties[evidence+".Notepad_m._visible"]=Value::Bool(false);
+        if(guard==5)properties[evidence+".Notepad_m.NOTEBOOK_Item6_mc._alpha"]=Value::Number(0);
+        if(guard==6)dead_clips.insert(evidence+".Notepad_m.NOTEBOOK_Item6_mc");
+        if(guard==7)properties[evidence+".b_isSubmittingEvidence"]=Value::Bool(true);
+        if(guard==8)properties["_root.player.objGlobalEvents.m_bMessageBoxEnabled"]=Value::Bool(true);
+        if(guard==9){Clip("_root.player.c_PlayerTutorialScreen");Clip(tutorial);}
+        if(guard==10)properties["_root.player.current_Hudstate"]=Value::Number(1);
+        if(guard==11)properties[evidence+"._alpha"]=Value::Number(0);
+        if(guard==12)Clip(hud+".m_Root.menu_overlay");
+        Run();Check(!observed_forensic_active,"notebook navigation rejects stale counts, absent selected entries, fades, pause and modal ownership");
+    }
+    for(const auto family:{input::PadFamily::PlayStation,input::PadFamily::Nintendo}) {
+        const bool ps=family==input::PadFamily::PlayStation;
+        const std::string prefix=ps?"PS_":"Switch_",accept=prefix+(ps?"Cross":"B"),cancel=prefix+(ps?"Circle":"A");
+        const auto controller=[&] {input_state.device=condemned2::PromptDevice::Controller;input_state.family=family;};
+        const auto buttons=[&](std::initializer_list<std::string> expected) {
+            Check(queued.size()==expected.size(),"controller replacement emits exactly its visible native prompt count");
+            size_t i=0;for(const auto& token:expected) {
+                if(queued[i].key!=token||queued[i].kind!=condemned2::NativePromptKind::ControllerButton)
+                    std::fprintf(stderr,"Controller token %zu: expected %s bitmap, got %s kind=%u\n",i,token.c_str(),queued[i].key.c_str(),unsigned(queued[i].kind));
+                Check(queued[i].key==token&&queued[i].kind==condemned2::NativePromptKind::ControllerButton,
+                      "controller family uses physical-position bitmap token instead of keyboard text or Xbox art");++i;
+            }
+        };
+        for(bool decision_mode:{false,true}) {
+            if(decision_mode)decision_fixture();else questions_fixture();controller();
+            const auto a=decision_mode?decision_select:select_glyph,dpad=decision_mode?decision_scroll:scroll_glyph;
+            const auto before=properties;
+            during_draw=[&] {buttons({accept,prefix+"DpadVertical"});
+                Check(!properties[a+"._visible"].number&&!properties[dpad+"._visible"].number&&
+                      kernel::R32(native_evidence_backing+68)==0,
+                      "family question glyphs suppress native A, D-pad and separate circular A backing during draw");};
+            Run();Check(equal(before)&&artwork_retains==artwork_releases&&kernel::R32(native_evidence_backing+68)==0x3F000000,
+                        "family question replacement restores all native visibility and backing state");
+        }
+        notebook_fixture(5);controller();Run();buttons({accept,prefix+"DpadVertical"});
+        Check(observed_forensic_active&&observed_forensic_mode==condemned2::ForensicInputMode::Questions,
+              "controller notebook replacement keeps native question ownership");
+        stacked_fixture();controller();Run();buttons({accept,prefix+"DpadVertical",prefix+"DpadHorizontal"});
+        camera_fixture();controller();const auto before_camera=properties;
+        during_draw=[&] {buttons({prefix+"StickLeft",accept,prefix+(ps?"Square":"Y")});
+            Check(kernel::R32(native_camera_glyphs+68)==0,"controller camera replaces the full combined Xbox glyph group");};
+        Run();Check(equal(before_camera)&&kernel::R32(native_camera_glyphs+68)==0x3F800000&&artwork_retains==artwork_releases,
+                    "family camera glyphs restore combined native artwork and retained handles");
+        for(bool melee:{false,true}) {
+            forensic_actions_fixture();controller();input_state.melee=melee;Run();buttons({prefix+(ps?"L2":"ZL")});
+            forensic_actions_fixture(true);controller();input_state.melee=melee;Run();buttons({cancel});
+            exit_fixture();controller();input_state.melee=melee;Run();buttons({prefix+(ps?"R2":"ZR")});
+        }
+        submit_fixture();controller();Run();buttons({prefix+(ps?"Triangle":"X")});
+        decision_fixture();controller();rejected_set=decision_select+"._visible";Run();buttons({prefix+"DpadVertical"});
+        Check(kernel::R32(native_evidence_backing+68)==0x3F000000&&artwork_retains==artwork_releases,
+              "failed family A hide retains full authored fallback without a duplicate icon");
+        camera_fixture();controller();camera_glyphs_present=false;Run();Check(queued.empty(),
+              "invalid camera artwork keeps complete native fallback for both controller families");
+        for(int frame:{36,185}) {
+            Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+            Clip(tutorial);properties[tutorial+"._parent"]=Value::String("_root");
+            properties[tutorial+"._x"]=Value::Number(640);properties[tutorial+"._y"]=Value::Number(720);
+            properties[tutorial+"._currentframe"]=Value::Number(frame);artwork_present=true;controller();
+            if(frame==185){kernel::W32(native_art,native_shape_table);kernel::W32(native_art+20,119);}
+            const auto before=properties;
+            during_draw=[&] {
+                buttons({accept});
+                Check(kernel::R32(native_art+68)==0&&kernel::R32(native_character+420)==0,
+                      "family helper hides baked Xbox illustration while leaving tutorial text and backdrop unmasked");
+                if(frame==185)Check(kernel::R32(native_forensic_clone+420)==native_forensic_mask&&
+                    !forensic_covered(9.5,-226.25)&&!forensic_covered(-7.5,-216.25)&&forensic_covered(-170,-280),
+                    "family forensic crow cutout removes the complete native A disk and filtered rim while preserving surrounding crow");
+            };
+            Run();Check(kernel::R32(native_art+68)==0x3F800000&&artwork_retains==artwork_releases,
+                        "family tutorial releases mask ownership and restores original illustration after draw");
+            for(const auto& [path,value]:before)Check(properties[path].type==value.type&&properties[path].number==value.number&&properties[path].text==value.text,
+                                                    "family helper does not alter original tutorial properties");
+        }
+        Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+        Clip(tutorial);properties[tutorial+"._parent"]=Value::String("_root");
+        properties[tutorial+"._currentframe"]=Value::Number(1);Clip(tutorial+".b_prompt");
+        properties[tutorial+".b_prompt._parent"]=Value::String(tutorial);controller();Run();buttons({cancel});
+        const std::vector<std::pair<std::string,std::string>> controller_tokens={
+            {"<Activate>",accept},{"<Back>",cancel},{"<Inventory>",prefix+(ps?"Square":"Y")},
+            {"<Status>",prefix+(ps?"Triangle":"X")},{"<Sprint>",prefix+(ps?"L1":"L")},
+            {"<Throw>",prefix+(ps?"R1":"R")},{"<LFire>",prefix+(ps?"L2":"ZL")},
+            {"<RFire>",prefix+(ps?"R2":"ZR")},{"<Modifier>",prefix+(ps?"L3":"LS")},
+            {"<Kick>",prefix+(ps?"R3":"RS")},{"<Start>",prefix+(ps?"Options":"Plus")},
+            {"<Objectives>",prefix+(ps?"Back":"Minus")},{"<Move>",prefix+"StickLeft"},
+            {"<Look>",prefix+"StickRight"},{"<Block>",prefix+"Block"}};
+        for(const char* parser_name:{"tutorialTextParse","iconParse","MissionNoteTextParse"}) {
+            Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+            properties[hud+".m_Root._visible"]=Value::Bool(true);
+            properties["_root.player"]=Value::String("[object Object]");properties["_root.player.current_Hudstate"]=Value::Number(9);
+            const std::string parser_path=hud+"."+parser_name,icon=parser_path+".icons.1";
+            properties[parser_path]=properties[parser_path+".icons"]=Value::String("[object Object]");
+            properties[parser_path+".words.length"]=Value::Number(3);
+            properties[parser_path+".words.0"]=Value::String("Press");properties[parser_path+".words.2"]=Value::String("now");
+            Clip(icon);properties[icon+"._parent"]=Value::String("_root");
+            properties[icon+"._width"]=properties[icon+"._height"]=Value::Number(64);controller();
+            for(bool melee:{false,true})for(const auto& [native_token,replacement]:controller_tokens) {
+                input_state.melee=melee;
+                const auto sentence="Press "+native_token+" now";
+                properties[parser_path+".currText"]=Value::String(sentence);properties[parser_path+".words.1"]=Value::String(native_token);
+                const auto before=properties;queued.clear();
+                during_draw=[&] {buttons({replacement});Check(!properties[icon+"._visible"].number&&
+                    properties[parser_path+".currText"].text==sentence,
+                    "all controller inline helper routes replace only the exact native icon and preserve authored text");};
+                Run();Check(equal(before)&&set_text_calls==0,"family inline helpers restore native slots without text reflow");
+            }
+            during_draw={};
+        }
+        struct FamilyMenuSlot {const char* path;const char* button;unsigned last_frame;};
+        const FamilyMenuSlot menu_slots[]={
+            {"down_prompt","A",16},{"down_right_prompt","A",16},{"down_prompt_mid","A",16},
+            {"right_prompt","B",16},{"up_prompt_mid","Y",1},{"up_prompt_left","Y",1},
+            {"left_prompt_left","X",1},{"start_m","Start",8},
+            {"dialog.down_mid_prompt","A",16},{"dialog.down_prompt","A",16},{"dialog.right_prompt","B",16},
+            {"dialog.upper_prompt","A",16},{"dialog.lower_prompt","B",16},{"dialog.right_mid_prompt","B",16},
+            {"as_dialog.down_mid_prompt","A",16},{"as_dialog.down_prompt","A",16},{"as_dialog.right_prompt","B",16},
+            {"as_dialog.upper_prompt","A",16},{"as_dialog.lower_prompt","B",16},{"as_dialog.right_mid_prompt","B",16}};
+        for(bool player_owner:{false,true})for(const auto& slot:menu_slots) {
+            Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+            if(player_owner)properties["_root.player"]=Value::String("[object Object]");
+            const std::string menu_owner=player_owner?"_root.player.c_Prompts":"_root.c_Prompts",body=menu_owner+".m_RootObject";
+            Clip(menu_owner);properties[menu_owner+"._parent"]=Value::String("_root");
+            Clip(body);properties[body+"._parent"]=Value::String(menu_owner);
+            const auto path=body+"."+slot.path;std::string parent=body;
+            if(std::string(slot.path).find('.')!=std::string::npos){parent=path.substr(0,path.rfind('.'));Clip(parent);properties[parent+"._parent"]=Value::String(body);}
+            Clip(path);properties[path+"._parent"]=Value::String(parent);
+            properties[path+".caption.text"]=Value::String("Native caption");
+            const bool start=std::string(slot.button)=="Start";
+            const auto glyph=NativeFixtureChild(path,1),backing=start?0:NativeFixtureChild(path,2);
+            const auto token=start?prefix+(ps?"Options":"Plus"):std::string(slot.button)=="A"?accept:
+                std::string(slot.button)=="B"?cancel:prefix+(std::string(slot.button)=="X"?(ps?"Square":"Y"):(ps?"Triangle":"X"));
+            controller();const auto before=properties;
+            during_draw=[&] {buttons({token});Check(equal(before)&&kernel::R32(glyph+68)==0&&
+                    (!backing||kernel::R32(backing+68)==0),
+                    "menu family icons hide exact unnamed glyph and backing while keeping captions and timeline visible");};
+            Run();Check(equal(before)&&kernel::R32(glyph+68)==0x3F800000&&
+                        (!backing||kernel::R32(backing+68)==0x3F800000)&&artwork_retains==artwork_releases,
+                        "all menu owners and slot types restore native artwork and retained handles");
+            during_draw={};
+            if(std::string(slot.path)=="down_prompt") {
+                input_state.family=ps?input::PadFamily::Nintendo:input::PadFamily::PlayStation;queued.clear();Run();
+                buttons({ps?"Switch_B":"PS_Cross"});Check(equal(before),"family changes update existing menu slots immediately without cached keyboard or prior-controller icons");
+                input_state.family=input::PadFamily::Xbox;queued.clear();Run();
+                Check(queued.empty()&&equal(before)&&kernel::R32(glyph+68)==0x3F800000&&kernel::R32(backing+68)==0x3F800000,
+                      "returning to Xbox immediately retains complete authored glyph and backing");
+                controller();fixture_children.erase({fixture_characters.at(path),2});queued.clear();Run();
+                Check(queued.empty()&&kernel::R32(glyph+68)==0x3F800000&&artwork_retains==artwork_releases,
+                      "missing separate menu backing prevents a partial transparent replacement and releases retained glyph");
+            }
+            properties[path+"._currentframe"]=Value::Number(slot.last_frame+1);queued.clear();Run();
+            Check(queued.empty(),"menu off timeline cannot leave a controller bitmap floating over a removed native slot");
+        }
+        const auto challenge_fixture=[&](unsigned frame) {
+            Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+            properties["_root.player"]=Value::String("[object Object]");properties["_root.player.current_Hudstate"]=Value::Number(9);
+            kernel::W32(0x82936328,2);const std::string challenge="_root.player.c_PlayerChallenge";
+            Clip(challenge);properties[challenge+"._parent"]=Value::String("_root");
+            for(const char* name:{"accept","back"}){const auto path=challenge+"."+name;Clip(path);
+                properties[path+"._parent"]=Value::String(challenge);properties[path+"._currentframe"]=Value::Number(frame);
+                NativeFixtureChild(path,1,std::string(name)=="accept"?58:61);}
+            controller();
+        };
+        for(unsigned frame:{1u,10u}) {
+            challenge_fixture(frame);const auto before=properties;
+            during_draw=[&] {buttons({accept,cancel});for(const auto& [key,child]:fixture_children)
+                Check(kernel::R32(child+68)==0,"challenge replaces exact authored accept and decline bitmap children");};
+            Run();Check(equal(before)&&artwork_retains==artwork_releases,"challenge family art restores native captions and ownership");
+        }
+        for(unsigned frame:{0u,2u,9u,11u}){challenge_fixture(frame);Run();Check(queued.empty(),"challenge transitions keep native hidden-art frames empty");}
+        challenge_fixture(1);kernel::W32(0x829363CC,1);Run();Check(queued.empty(),"loading or video ownership blocks challenge replacements");
+        for(bool kbm:{false,true}) {
+            Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+            Clip(hud+".m_Root");properties[hud+".m_Root._parent"]=Value::String("_root");
+            properties["_root.player"]=Value::String("[object Object]");properties["_root.player.current_Hudstate"]=Value::Number(9);
+            const auto movement=hud+".m_Root.magnet_Move";Clip(movement);properties[movement+"._parent"]=Value::String(hud+".m_Root");
+            const auto glyph=NativeFixtureChild(movement,14,601);if(!kbm)controller();const auto before=properties;
+            during_draw=[&] {if(kbm)Check(queued.size()==1&&queued[0].key=="W/A/S/D","crane movement advertises real left-stick keyboard actions");
+                else buttons({prefix+"StickLeft"});Check(kernel::R32(glyph+68)==0&&equal(before),"crane replaces only its authored D-pad movement image");};
+            Run();Check(kernel::R32(glyph+68)==0x3F800000&&artwork_retains==artwork_releases,"crane restores the original movement art after drawing");
+            during_draw={};kernel::W32(glyph+20,602);queued.clear();Run();Check(queued.empty(),"crane rejects unrelated bitmap identity");
+        }
+    }
     Reset();observed_forensic_owner=object;observed_forensic_active=true;observed_camera_owner=object;observed_camera_active=true;Run();
     Check(observed_forensic_owner==object&&observed_forensic_active,"an unrelated movie cannot clear the owning question scope");
     Check(observed_camera_owner==object&&observed_camera_active,"an unrelated movie cannot clear camera suppression");

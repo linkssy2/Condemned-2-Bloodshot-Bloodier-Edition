@@ -65,7 +65,8 @@ def compiler_configurations(folder):
 def copy_compiler(compiler, destination):
     configurations = compiler_configurations(compiler / "config")
     shutil.copytree(compiler, destination,
-                    ignore=shutil.ignore_patterns("config", "work", "*.pdb", "*.exp"))
+                    ignore=shutil.ignore_patterns("config", "work", "logs", "diagnostics", "captures",
+                                                   "*.log", "*.dmp", "*.pdb", "*.exp"))
     for name, source in configurations.items():
         copy(source, destination / "config" / name)
 
@@ -107,6 +108,13 @@ def assemble(output, build, python, launcher_binary=None):
         ("out/build/release/_deps/sdl3-src/LICENSE.txt", "licenses/SDL.txt"),
         ("out/build/release/_deps/imgui-src/LICENSE.txt", "licenses/ImGui.txt"),
         (".deps/tomlplusplus/LICENSE", "licenses/tomlplusplus.txt"),
+        ("docs/INTEGRATION_CREDITS.md", "licenses/INTEGRATION_CREDITS.md"),
+        ("docs/REXLIVELESS_PROVENANCE.md", "licenses/REXLIVELESS_PROVENANCE.md"),
+        ("third_party/rexliveless/assets/fonts/OFL.txt", "licenses/RexLiveless-Selawik-OFL.txt"),
+        ("third_party/rexliveless/assets/keys/LICENSE.txt", "licenses/RexLiveless-Kenney-CC0.txt"),
+        ("third_party/rexliveless/assets/gamerpics/README.md", "licenses/RexLiveless-gamerpics-credit.txt"),
+        ("third_party/rexliveless/third_party/nlohmann/LICENSE.MIT", "licenses/nlohmann-json-MIT.txt"),
+        ("third_party/rexliveless/third_party/stb/LICENSE.txt", "licenses/stb.txt"),
         ("launcher/assets/CREDITS.md", "licenses/cover-art.md"),
         ("launcher/README.md", "Read me.md"),
     ):

@@ -139,11 +139,22 @@ bool Install(Movie& movie,const std::string& option) {
         LOGR("native options: category installation deferred at %s attempt=%.0f",failure.c_str(),tries+1);return false;}
     LOGR("native options: unified Audio/Graphics/Controls/Saves wrapper=%08X",movie.Object());return true;
 }
+bool SavesEnabled(Movie& movie,const NativeOptionsState& state) {
+    if(state.main_menu)return true;
+    Value multi;
+    return movie.Get("_root.player.objMonolithPlayer.IsMultiplayerGame",multi)&&multi.type==2&&!multi.number;
+}
 void Highlight(Movie& movie,const NativeOptionsState& state) {
     const auto option=Option(state);const int focus=Focus(movie,option);if(focus<0)return;
     std::string previous;
     if(!movie.Text(option+"._c2PcHighlight",previous)||previous!=frames[focus])
         if(movie.Invoke(option+"._c2PcMenu.gotoAndStop",{Value::String(frames[focus])}))movie.Set(option+"._c2PcHighlight",Value::String(frames[focus]));
+    for(int depth:{36,40}) {
+        Value field;
+        if(movie.Invoke(option+"._c2PcMenu.getInstanceAtDepth",{Value::Number(depth-16384)},&field)&&field.type==4&&
+           field.text.starts_with(option+"._c2PcMenu."))
+            movie.Set(field.text+"._alpha",Value::Number(SavesEnabled(movie,state)?100:30));
+    }
     const std::string prompt=state.main_menu?"_root.c_Prompts":"_root.player.c_Prompts";
     if(Exists(movie,prompt)&&Exists(movie,prompt+".m_RootObject")&&Exists(movie,prompt+".m_RootObject.toolTip")){
         std::string text;const std::string wanted=std::string("Configure ")+labels[focus]+".";
@@ -412,6 +423,7 @@ bool NativeMergedOptionsReady(gfx::Movie& movie) {
 }
 bool FocusNativePcOption(gfx::Movie& movie,int index) {
     const auto state=GetNativeOptionsState();if(index<0||index>3||!Active(movie,state)||Modal(movie,state)||!InputAllowed(movie,state)||!PresentationReady(movie,state))return false;
+    if(index==3&&!SavesEnabled(movie,state))return false;
     const auto option=Option(state);if(!Installed(movie,option))return false;
     const int previous=Focus(movie,option);
     double mode;if(!movie.Number(option+".generalFocus",mode)||mode!=0||!movie.Set(option+"._c2PcFocus",Value::Number(index)))return false;
@@ -425,9 +437,10 @@ bool HandleNativeOptionsKey(gfx::Movie& movie,uint32_t key) {
     double mode;if(!movie.Number(option+".generalFocus",mode)||mode!=0)return false;
     const int focus=Focus(movie,option);if(focus<0)return false;
     if(!PresentationReady(movie,state))return key==13||key==38||key==40;
-    if(key==13){const bool opened=ActivatePcSettings();LOGR("native options: editing category=%s opened=%u",labels[focus],opened);return true;}
+    if(key==13){if(focus==3&&!SavesEnabled(movie,state))return true;const bool opened=ActivatePcSettings();LOGR("native options: editing category=%s opened=%u",labels[focus],opened);return true;}
     if(key!=38&&key!=40)return false; // Native Back retains its exit animation/save path.
-    if(FocusNativePcOption(movie,(focus+(key==38?3:1))%4))movie.Invoke(option+".m_AudioManager.playKitFocusSnd",{});
+    const int count=SavesEnabled(movie,state)?4:3;
+    if(FocusNativePcOption(movie,(focus+(key==38?count-1:1))%count))movie.Invoke(option+".m_AudioManager.playKitFocusSnd",{});
     return true;
 }
 
@@ -469,11 +482,11 @@ bool ProcessNativeOptions(gfx::Movie& movie) {
     const auto option=Option(state);
     if(!state.ready){if(!Capture(movie,state)){native_options::Suspend(state.generation,true);SetPcSettingsSuspended(true);}return false;}
     const auto catalog=GetNativeSavesState();
-    if(Focus(movie,option)==3&&!catalog.pending&&(!catalog.ready||catalog_history_revision!=GetSaveHistory().revision))CaptureSaves(movie,state);
+    if(SavesEnabled(movie,state)&&Focus(movie,option)==3&&!catalog.pending&&(!catalog.ready||catalog_history_revision!=GetSaveHistory().revision))CaptureSaves(movie,state);
     const auto command=native_options::Take(state.generation);if(command.kind==native_options::CommandKind::None)return false;
     if(command.kind==native_options::CommandKind::DeleteSave){
         std::string error;bool writer_ready=false;
-        const bool available=Focus(movie,option)==3&&!save_watch.active&&!load_watch.active&&!NativeArchiveLoadPending()&&!NativeLoadPreparing();
+        const bool available=SavesEnabled(movie,state)&&Focus(movie,option)==3&&!save_watch.active&&!load_watch.active&&!NativeArchiveLoadPending()&&!NativeLoadPreparing();
         const bool ready=available&&NativeProfileSaveReady(movie,writer_ready,error)&&writer_ready;
         const bool deleted=ready&&DeleteHistorySave(command.save_key,command.history_revision,error);
         if(!deleted&&error.empty())error="Saving or loading is still active. Wait, then try deleting again.";
@@ -487,7 +500,7 @@ bool ProcessNativeOptions(gfx::Movie& movie) {
         const bool available=saving?CanSaveNow(movie,state.main_menu):!command.save_key.empty()?
             CanReload(movie,state.main_menu)&&ValidateHistorySave(command.save_key,error):
             Checkpoint(movie,state.main_menu,record,mission,error)&&!record.empty()&&record==command.save_record&&CanReload(movie,state.main_menu);
-        if(Focus(movie,option)!=3||!available){
+        if(!SavesEnabled(movie,state)||Focus(movie,option)!=3||!available){
             native_options::Complete(command,NativeOptionsResult::Failed,state.values,saving?
                 "The game cannot save during this action. Return to gameplay and try again.":
                 error.empty()?"The save changed or is unavailable in this game mode. Reopen Saves and try again.":error);return false;}

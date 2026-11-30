@@ -28,6 +28,7 @@
 #include "save_history.h"
 #include "native_option_shapes.h"
 #include "native_prompts.h"
+#include "controller_prompt_art.h"
 #include "audio/xaudio2.h"
 #include "gpu/hdr.h"
 
@@ -39,7 +40,7 @@ constexpr uint64_t kOpeningDelayMs = 150;
 struct Graphics {
     app::DisplayMode mode;
     uint32_t width, height, scale, cap, aniso, msaa;
-    bool vsync, motion_blur, film_grain, show_fps;
+    bool vsync, motion_blur, film_grain, ragdoll_changes, show_fps;
     bool hdr;
     uint32_t hdr_peak_nits, hdr_paper_white_nits;
     int ambient_occlusion;
@@ -51,7 +52,7 @@ struct Graphics {
 Graphics ReadGraphics() {
     const auto& s = app::Get();
     return {s.display_mode, s.width, s.height, s.render_percent, s.fps_cap, s.aniso, s.msaa,
-            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), gShowFps, s.hdr, s.hdr_peak_nits, s.hdr_paper_white_nits,
+            s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), RagdollChangesEnabled(), gShowFps, s.hdr, s.hdr_peak_nits, s.hdr_paper_white_nits,
             AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences()};
 }
 void WriteGraphics(const Graphics& g) {
@@ -61,6 +62,7 @@ void WriteGraphics(const Graphics& g) {
     s.hdr = g.hdr; s.hdr_peak_nits = g.hdr_peak_nits; s.hdr_paper_white_nits = g.hdr_paper_white_nits;
     SetMotionBlurEnabled(g.motion_blur);
     SetFilmGrainEnabled(g.film_grain);
+    SetRagdollChangesEnabled(g.ragdoll_changes);
     SetAmbientOcclusionQuality(g.ambient_occlusion);
     gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output; s.language = g.language;
     audio::SetOutputMode(g.audio_output);
@@ -273,12 +275,78 @@ void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double
     draw->Flags=flags;
 }
 
+ImFontAtlas* controller_prompt_atlas = nullptr;
+int controller_prompt_rect = -1;
+
+const char* ControllerSelectName(input::PadFamily family) {
+    return family == input::PadFamily::PlayStation ? "Cross" : family == input::PadFamily::Nintendo ? "B" : "A";
+}
+const char* ControllerBackName(input::PadFamily family) {
+    return family == input::PadFamily::PlayStation ? "Circle" : family == input::PadFamily::Nintendo ? "A" : "B";
+}
+
+ImVec2 ControllerSpriteOffset(unsigned index) {
+    return index < 32 ? ImVec2{float(index % 8 * 64), float(index / 8 * 64)}
+                      : ImVec2{float((index - 32) * 128), 256.f};
+}
+
+void InstallControllerPromptArt() {
+    auto* atlas = ImGui::GetIO().Fonts;
+    if (controller_prompt_atlas != atlas || controller_prompt_rect < 0 ||
+        controller_prompt_rect >= atlas->CustomRects.Size) {
+        controller_prompt_atlas = atlas;
+        controller_prompt_rect = atlas->AddCustomRectRegular(512, 320);
+    }
+    // AddCustomRectRegular does not invalidate an already-built ImGui 1.91 atlas.
+    // Rebuild once at startup after the final font and custom rectangle additions.
+    // Packing includes a one-pixel border: a 512-wide custom rectangle cannot
+    // fit the 512-wide texture selected automatically for a small font set.
+    atlas->TexDesiredWidth = std::max(atlas->TexDesiredWidth, 1024);
+    if (!atlas->Build()) return;
+    unsigned char* pixels = nullptr;
+    int width = 0, height = 0;
+    atlas->GetTexDataAsRGBA32(&pixels, &width, &height);
+    const auto* rect = atlas->GetCustomRectByIndex(controller_prompt_rect);
+    if (!pixels || !rect->IsPacked() || rect->X + rect->Width > width || rect->Y + rect->Height > height) return;
+    for (int y = 0; y < rect->Height; ++y)
+        std::memset(pixels + ((rect->Y + y) * width + rect->X) * 4, 0, rect->Width * 4);
+    for (const auto family : {input::PadFamily::PlayStation, input::PadFamily::Nintendo}) {
+        for (unsigned button = 0; button <= unsigned(ControllerPromptButton::BothTriggers); ++button) {
+            const auto sprite = ControllerPromptPixels(ControllerPromptToken(family, ControllerPromptButton(button)));
+            if (!sprite.rgba) continue;
+            const auto at = ControllerSpriteOffset(sprite.index);
+            for (unsigned y = 0; y < sprite.height; ++y)
+                std::memcpy(pixels + ((rect->Y + unsigned(at.y) + y) * width + rect->X + unsigned(at.x)) * 4,
+                            sprite.rgba + y * sprite.width * 4, sprite.width * 4);
+        }
+    }
+    atlas->TexPixelsUseColors = true;
+}
+
+void DrawControllerPrompt(ImDrawList* draw, const NativePrompt& prompt, ImVec2 lo, ImVec2 hi) {
+    auto* atlas = ImGui::GetIO().Fonts;
+    if (controller_prompt_atlas != atlas || controller_prompt_rect < 0 || controller_prompt_rect >= atlas->CustomRects.Size) return;
+    const auto sprite = ControllerPromptPixels(prompt.key);
+    const auto* rect = atlas->GetCustomRectByIndex(controller_prompt_rect);
+    if (!sprite.rgba || !rect->IsPacked() || atlas->TexWidth <= 0 || atlas->TexHeight <= 0) return;
+    const auto offset = ControllerSpriteOffset(sprite.index);
+    const ImVec2 uv0{(rect->X + offset.x) / atlas->TexWidth, (rect->Y + offset.y) / atlas->TexHeight};
+    const ImVec2 uv1{uv0.x + float(sprite.width) / atlas->TexWidth, uv0.y + float(sprite.height) / atlas->TexHeight};
+    const float scale = std::min((hi.x - lo.x) / sprite.width, (hi.y - lo.y) / sprite.height);
+    const ImVec2 size{sprite.width * scale, sprite.height * scale};
+    const ImVec2 at{(lo.x + hi.x - size.x) * .5f, (lo.y + hi.y - size.y) * .5f};
+    draw->AddImage(atlas->TexID, at, {at.x + size.x, at.y + size.y}, uv0, uv1,
+                   IM_COL32(255, 255, 255, int(255.f * prompt.alpha)));
+}
+
 void DrawNativePrompts() {
     std::vector<NativePrompt> prompts;
     { std::lock_guard lock(prompt_lock); prompts.swap(drawing_prompts.prompts); }
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     if (size.x <= 0 || size.y <= 0) return;
-    if ((opened && !pc_suspended) || ActivePromptDevice() != PromptDevice::KeyboardMouse) return;
+    if (opened && !pc_suspended) return;
+    const bool controller = ActivePromptDevice() == PromptDevice::Controller;
+    const auto controller_family = controller ? GetGpsPromptSnapshot().family : input::PadFamily::Xbox;
     // Match D3D12Backend::BlitToSwap, including side/letterbox bars.
     const auto safe = app::GuestViewport(size.x, size.y);
     const float width = safe.width, height = safe.height;
@@ -288,6 +356,14 @@ void DrawNativePrompts() {
     auto* face = font ? font : ImGui::GetFont();
     draw->PushClipRect(origin, {origin.x + width, origin.y + height}, true);
     for (const auto& prompt : prompts) {
+        if (prompt.kind != NativePromptKind::TitleText && (prompt.kind == NativePromptKind::ControllerButton) != controller) continue;
+        if (prompt.kind == NativePromptKind::ControllerButton) {
+            if ((controller_family != input::PadFamily::PlayStation || !prompt.key.starts_with("PS_")) &&
+                (controller_family != input::PadFamily::Nintendo || !prompt.key.starts_with("Switch_"))) continue;
+            const ImVec2 lo{origin.x + prompt.x * sx, origin.y + prompt.y * sy};
+            DrawControllerPrompt(draw, prompt, lo, {lo.x + prompt.width * sx, lo.y + prompt.height * sy});
+            continue;
+        }
         if(prompt.kind==NativePromptKind::TitleText) {
             const float font_size=prompt.height*.8f*std::min(sx,sy);
             const ImVec2 text=face->CalcTextSizeA(font_size,10000.f,0,prompt.key.c_str());
@@ -705,7 +781,7 @@ void NativePercentage(const char* label,double& value,float scale) {
 }
 void ResetGraphicsSection() {
     const ViewPreferences original;
-    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = true; draft.ambient_occlusion = 0; native_draft.gamma=.5; }
+    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = draft.ragdoll_changes = true; draft.ambient_occlusion = 0; native_draft.gamma=.5; }
     else if (graphics_section == 1) {
         draft.view.world_fov_percent = original.world_fov_percent;
         draft.view.weapon_fov_percent = original.weapon_fov_percent;
@@ -749,6 +825,7 @@ void GraphicsPage(float scale) {
         Cycle("Cutscene borders", borders, {"Off", "On"}, scale); draft.view.cutscene_borders = borders != 0;
         ImGui::Spacing(); ImGui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
     } else {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 2 * scale});
     ValueCycle("Render scale", draft.scale, std::array<uint32_t, 7>{50, 75, 100, 125, 150, 175, 200},
                {"50%", "75%", "100%", "125%", "150%", "175%", "200%"}, scale, 30);
     ValueCycle("Texture filtering", draft.aniso, std::array<uint32_t, 5>{0, 2, 4, 8, 16},
@@ -760,8 +837,11 @@ void GraphicsPage(float scale) {
     int grain = draft.film_grain ? 1 : 0;
     Cycle("Film grain", grain, {"Off", "On"}, scale, 30); draft.film_grain = grain != 0;
     Cycle("Ambient occlusion", draft.ambient_occlusion, {"Off", "Low", "Medium", "High"}, scale, 30);
+    int ragdolls = draft.ragdoll_changes;
+    Cycle("Ragdoll changes", ragdolls, {"Off", "On"}, scale, 30); draft.ragdoll_changes = ragdolls != 0;
     NativePercentage("Brightness",native_draft.gamma,scale);
-    ImGui::Spacing(); ImGui::TextWrapped("Render scale sharpens the image. Filtering clears distant textures; AA smooths edges. Ambient occlusion shades where surfaces meet and in corners.");
+    ImGui::TextWrapped("Ragdoll changes add body grabs, walking pushes and weapon contacts. Off restores original interactions.");
+    ImGui::PopStyleVar();
     }
     ImGui::PopStyleVar(2);
 }
@@ -1010,10 +1090,11 @@ void QueueNativePrompt(float x, float y, float width, float height, std::string 
         !std::isfinite(alpha) || width <= 0 || height <= 0 || width > 1280 || height > 720 ||
         x < -1280 || x > 2560 || y < -720 || y > 1440 || alpha <= 0 ||
         (kind!=NativePromptKind::Keycap&&kind!=NativePromptKind::MouseMove&&
-         kind!=NativePromptKind::ResponseKeycap&&kind!=NativePromptKind::InlineKeycap&&kind!=NativePromptKind::TitleText&&kind!=NativePromptKind::MouseButton)||
+         kind!=NativePromptKind::ResponseKeycap&&kind!=NativePromptKind::InlineKeycap&&kind!=NativePromptKind::TitleText&&kind!=NativePromptKind::MouseButton&&kind!=NativePromptKind::ControllerButton)||
         (kind!=NativePromptKind::MouseMove&&key.empty()) || key.size() > 64 ||
         (kind==NativePromptKind::InlineKeycap&&width<=6.f)||
-        (kind==NativePromptKind::MouseButton&&!MousePromptButton(key))) return;
+        (kind==NativePromptKind::MouseButton&&!MousePromptButton(key))||
+        (kind==NativePromptKind::ControllerButton&&!IsControllerPromptToken(key))) return;
     std::lock_guard lock(prompt_lock);
     for (const auto& prompt : pending_prompts)
         if (prompt.x == x && prompt.y == y && prompt.width == width && prompt.height == height && prompt.key == key && prompt.kind == kind) return;
@@ -1172,6 +1253,7 @@ void SettingsWindow(void* window) {
     };
     font=load("MiramontePro.ttf");bold_font=load("MiramonteProBold.ttf");
 #endif
+    InstallControllerPromptArt();
 }
 bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result) {
     bool handled = KeyboardMessage(window, message, key, flags, result);
@@ -1332,9 +1414,11 @@ void DrawSettingsMenu(double fps) {
     if(opened) {
         ImGui::SetCursorScreenPos(point(170,592));
         ImGui::SetWindowFontScale(18*scale/ImGui::GetFont()->FontSize);
-        ImGui::TextUnformatted(ActivePromptDevice()==PromptDevice::Controller?
-            "D-pad / left stick: move or adjust    A: select / edit    B: back":
-            "Arrow keys: move or adjust    Enter: select / edit    Esc: back");
+        if (ActivePromptDevice() == PromptDevice::Controller) {
+            const auto family = GetPromptState().family;
+            ImGui::Text("D-pad / left stick: move or adjust    %s: select / edit    %s: back",
+                        ControllerSelectName(family), ControllerBackName(family));
+        } else ImGui::TextUnformatted("Arrow keys: move or adjust    Enter: select / edit    Esc: back");
         ImGui::SetWindowFontScale(scale);
     }
     const char* hints[] = {"Adjust your graphics settings", "Adjust your controller, keyboard and mouse", "", "Adjust volume and speaker layout", "Choose a save to load"};
@@ -1365,7 +1449,8 @@ void DrawSettingsMenu(double fps) {
             }
         } else if (binding >= 0) {
             ImGui::Text("Bind: %s", InputActionName(InputAction(binding)));
-            ImGui::TextWrapped("Press a key or mouse button. Delete clears this slot. Escape or controller B cancels.");
+            ImGui::TextWrapped("Press a key or mouse button. Delete clears this slot. Escape or controller %s cancels.",
+                               ControllerBackName(GetPromptState().family));
             // Keyboard input belongs to the binding; pointer and controller can use modal actions.
             const bool cancel_pressed=ImGui::Button("Cancel binding", {250 * scale, 42 * scale});
             const bool cancel = (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||

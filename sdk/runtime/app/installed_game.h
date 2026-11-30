@@ -92,7 +92,7 @@ inline bool PackageRoot(const fs::path& executable_directory, fs::path& result) 
     return true;
 }
 
-// The activation record contains only these four unescaped ASCII fields.
+// Legacy records have four fields; transactional updates add a commit identity.
 inline bool Parse(const std::string& text, std::string& game, std::string& hash) {
     static const std::regex object(R"(^\s*\{([\s\S]*)\}\s*$)");
     static const std::regex field(R"json(\s*"([a-z_][a-z_0-9]*)"\s*:\s*("([^"\\]*)"|([0-9]+))\s*)json");
@@ -110,7 +110,9 @@ inline bool Parse(const std::string& text, std::string& game, std::string& hash)
         if (at == body.cend()) break;
         if (*at++ != ',' || at == body.cend()) return false;
     }
-    if (values.size() != 4 || values["schema"] != std::pair{std::string("1"), false} ||
+    const auto commit = values.find("commit_id");
+    if (commit != values.end() && (!commit->second.second || !Hex(commit->second.first, 32))) return false;
+    if (values.size() != (commit == values.end() ? 4u : 5u) || values["schema"] != std::pair{std::string("1"), false} ||
         !values["game"].second || !values["manifest_sha256"].second || !values["title_id"].second) return false;
     game = values["game"].first;
     hash = values["manifest_sha256"].first;

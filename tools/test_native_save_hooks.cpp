@@ -67,9 +67,9 @@ uint64_t CallGuest(PPCContext& ctx,uint32_t function,const uint32_t* args,size_t
     if(function==0x823352B0){Check(count==2&&args[0]==connection&&args[1]==0,"main-menu load uses original SinglePlayer preparation ABI");
         ++session_prepares;if(session_ok)W32(connection+0x298,4);if(replace_connection)W32(0x82938A58,connection+0x1000);return session_ok;}
     if(function==0x822CFE88){Check(count==1&&args[0]==client,"native save resolves original primary local player");return have_player?player:0;}
-    if(function==0x823540F8){Check(count==3&&args[0]==manager&&args[1]==player&&args[2]==1,"native save availability retains original mode1 predicate");return save_allowed;}
+    if(function==0x823540F8){Check(!storage_busy,"multiplayer never enters single-player save predicate");Check(count==3&&args[0]==manager&&args[1]==player&&args[2]==1,"native save availability retains original mode1 predicate");return save_allowed;}
     if(function==0x823544E8){Check(count==1&&args[0]==manager,"selected load retains original native load readiness predicate");return load_allowed;}
-    if(function==0x8232D238){Check(count==0,"save availability retains native busy-storage check");return storage_busy;}
+    if(function==0x8232D238){Check(count==0,"save availability retains native session-mode check");return storage_busy;}
     if(function==0x826AF500){Check(count==0,"failed save diagnoses original authored game-rule predicate");return 1;}
     if(function==0x82307340||function==0x823024A0){Check(count==1&&args[0]==player,"failed save diagnoses original player predicates");return 1;}
     if(function==0x82355D60){Check(count==5&&args[0]==manager&&args[1]==player&&args[2]==1&&args[3]==0&&args[4]==0x82091B4C,"current save uses exact native QuickSave mode/slot/empty-name arguments");++save_requests;return save_queued&&save_allowed&&!storage_busy;}
@@ -202,7 +202,7 @@ int main(){
     have_player=false;Check(!NativeSaveAllowed(movie)&&!BeginNativeSaveCurrent(movie,error)&&save_requests==0,"missing local player never dispatches save");have_player=true;
     Check(NativeSaveAllowed(movie),"native predicate accepts allowed current-world save independent of GFx receiver");
     save_allowed=false;Check(!NativeSaveAllowed(movie)&&!BeginNativeSaveCurrent(movie,error)&&!error.empty(),"native unsafe-state rejection is preserved by preflight and save request");save_allowed=true;
-    storage_busy=true;Check(!NativeSaveAllowed(movie)&&!BeginNativeSaveCurrent(movie,error),"native storage-busy rejection is preserved");storage_busy=false;
+    storage_busy=true;{const auto before=save_requests;Check(!NativeSaveAllowed(movie)&&!BeginNativeSaveCurrent(movie,error)&&save_requests==before,"multiplayer rejects save preview and request before single-player native calls");}storage_busy=false;
     save_queued=false;Check(!BeginNativeSaveCurrent(movie,error)&&!error.empty(),"native Save failure is not mistaken for successful dispatch");save_queued=true;
     Check(BeginNativeSaveCurrent(movie,error)&&error.empty(),"native current save reports accepted request only; persistence remains observer-owned");
     kernel::W32(manager+0x2484,records+0x230);save_record(0,filename,600,1);

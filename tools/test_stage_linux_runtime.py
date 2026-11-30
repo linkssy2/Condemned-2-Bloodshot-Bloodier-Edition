@@ -1,5 +1,6 @@
 """Build-only staging safeguards; all destinations are isolated temporary folders."""
 import importlib.util
+import ctypes
 from pathlib import Path
 import re
 import shutil
@@ -13,6 +14,27 @@ spec.loader.exec_module(stager)
 
 
 class StagingTests(unittest.TestCase):
+    @unittest.skipUnless(stager.CURL.is_file() and all(shutil.which(name) for name in ('strip', 'patchelf', 'ldd', 'dpkg-query')),
+                         'requires Ubuntu native libcurl and ELF staging tools')
+    def test_runtime_loaded_curl_has_portable_dependency_closure_and_notices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = stager.digest(stager.CURL)
+            service = stager.Stager(root, root / 'package', root)
+            service.library(stager.CURL, 'libcurl.so.4')
+            self.assertEqual(stager.digest(stager.CURL), original)
+            staged = service.output / 'lib/libcurl.so.4'
+            loaded = ctypes.CDLL(str(staged))
+            loaded.curl_version.restype = ctypes.c_char_p
+            self.assertTrue(loaded.curl_version().startswith(b'libcurl/'))
+            dependencies = subprocess.check_output(['ldd', str(staged)], text=True)
+            self.assertNotIn('not found', dependencies)
+            for line in dependencies.splitlines():
+                match = re.match(r'\s*(\S+) => (/.+) \(0x[0-9a-f]+\)', line)
+                if match and match[1] not in stager.SYSTEM:
+                    self.assertTrue(Path(match[2]).is_relative_to(service.output), line)
+            self.assertTrue(list((service.output / 'licenses/native').glob('libcurl*.copyright')))
+
     @unittest.skipUnless(all(shutil.which(name) for name in ('cc', 'readelf', 'strip', 'patchelf')),
                          'requires native ELF build and staging tools')
     def test_elf_export_sections_and_original_survive_portable_staging(self):

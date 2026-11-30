@@ -11,9 +11,19 @@
 #include <iterator>
 #include "common/input.h"
 #include "common/gps_prompt_shader.h"
+#include "common/controller_prompt_art.h"
 #include "../src/common/afterimage_shader.cpp"
 
 namespace logx {void Write(Level,const char* f,...){va_list a;va_start(a,f);vfprintf(stderr,f,a);va_end(a);fputs("\n",stderr);}}
+// AO has its own render tests; this fixture verifies the production GPS hooks.
+namespace condemned2 {
+struct AmbientOcclusion::Impl {};
+AmbientOcclusion::AmbientOcclusion(int (*)()) {}
+AmbientOcclusion::~AmbientOcclusion()=default;
+void AmbientOcclusion::Reset(gpu::Context&) {}
+void AmbientOcclusion::Present(gpu::Context&) {}
+void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
+}
 namespace {
 unsigned checks=0,snapshot_reads=0;
 condemned2::GpsPromptSnapshot snapshot;
@@ -36,6 +46,7 @@ void Compile(const std::string& source,const char* stem){
  Check(SUCCEEDED(status),"translated GPS shader compiles with DXC");ComPtr<IDxcBlob> blob;
  Check(SUCCEEDED(result->GetOutput(DXC_OUT_OBJECT,IID_PPV_ARGS(&blob),nullptr)),"DXC bytecode result");
  std::ofstream(path+".dxil",std::ios::binary).write(static_cast<const char*>(blob->GetBufferPointer()),blob->GetBufferSize());
+ printf("DXC %s: %zu source bytes, %zu bytecode bytes\n",stem,source.size(),blob->GetBufferSize());
 }
 }
 namespace condemned2 {
@@ -86,7 +97,7 @@ int main(){
  const auto captured=Read("evidence/windows-native-tool-motion-123/gps/native-program.hlsl");
  std::string captured_text(captured.begin(),captured.end());captured_text.erase(std::remove(captured_text.begin(),captured_text.end(),'\r'),captured_text.end());
  Check(original==captured_text,"unmodified GPS translation equals independently matched captured HLSL");
- Afterimage extension;gpu::g_shader_hooks=extension.Shaders();
+ Afterimage extension{nullptr};gpu::g_shader_hooks=extension.Shaders();
  Check(gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),{},info)==original,"new extension leaves unflagged original GPS HLSL byte-identical");
  Check(extension.Fetched(0,0).empty()&&extension.Fetched(0,0x80).empty(),"unrelated texture flags add no fetch override");
  gpu::ShaderOptions declarations_options;declarations_options.tex_flags[0]=marker;
@@ -119,7 +130,32 @@ int main(){
   for(unsigned i=0;i<9;++i)Check(((uint32_t(ext[i/3])>>(8*(i%3)))&255)==keys[i],"all nine actual bound keys reach shader constants in native control order");
   for(unsigned i=0;i<3;++i)Check(std::isfinite(ext[i])&&ext[i]>=0&&ext[i]<=16777215&&float(uint32_t(ext[i]))==ext[i],"packed keys are exactly representable finite 24-bit floats");
  }
- snapshot.device=condemned2::PromptDevice::Controller;float ext[4]={};extension.Constants(nullptr,ext,nullptr,1);Check(ext[3]==0,"controller activity restores original baked controller legend");
+ snapshot.device=condemned2::PromptDevice::Controller;float ext[4]={};
+ for(auto family:{input::PadFamily::Xbox,input::PadFamily::PlayStation,input::PadFamily::Nintendo,static_cast<input::PadFamily>(255)}) {
+  snapshot.family=family;extension.Constants(nullptr,ext,nullptr,1);
+  const float expected=family==input::PadFamily::PlayStation?2.f:family==input::PadFamily::Nintendo?3.f:0.f;
+  Check(ext[3]==expected,"active controller family selects bitmap legend while Xbox/unknown preserve native artwork");
+  snapshot.device=condemned2::PromptDevice::KeyboardMouse;extension.Constants(nullptr,ext,nullptr,1);
+  Check(ext[3]==1,"keyboard activity overrides connected controller family");snapshot.device=condemned2::PromptDevice::Controller;
+ }
+ for(auto family:{input::PadFamily::PlayStation,input::PadFamily::Nintendo})
+  for(auto button:{condemned2::ControllerPromptButton::StickLeft,condemned2::ControllerPromptButton::StickRight,
+      condemned2::ControllerPromptButton::A,condemned2::ControllerPromptButton::RightShoulder,condemned2::ControllerPromptButton::LeftShoulder}) {
+   const auto token=condemned2::ControllerPromptToken(family,button);
+   Check(token,"each GPS action has a concrete family-specific bitmap token");
+   const auto art=condemned2::ControllerPromptPixels(token);
+   Check(art.rgba&&art.width&&art.height,"each GPS controller bitmap has actual source pixels");
+   unsigned visible=0,transparent=0;for(unsigned p=0;p<unsigned(art.width)*art.height;++p){visible+=art.rgba[p*4+3]>0;transparent+=art.rgba[p*4+3]<255;}
+   Check(visible&&transparent,"controller bitmap preserves both drawn icon and transparent silhouette");
+  }
+ const auto declarations=condemned2::GpsPromptDeclarations();
+ const std::string pixels_name="static const uint c2GpsControllerPixels[";const auto packed_begin=declarations.find(pixels_name);
+ Check(packed_begin!=std::string::npos,"controller art is embedded as bitmap pixels in immutable shader declarations");
+ const auto packed_count=std::stoul(declarations.substr(packed_begin+pixels_name.size()));
+ Check(packed_count>0&&packed_count<=5120,"ten controller bitmaps use no more than 20 KiB packed color data");
+ condemned2::SetGpsPromptSnapshotReader(nullptr);condemned2::FillGpsPromptConstants(ext);
+ Check(ext[3]==0,"shader preparation without a runtime provider always preserves native Xbox art");
+ condemned2::SetGpsPromptSnapshotReader(condemned2::GetGpsPromptSnapshot);
  gpu::ShaderOptions opt;opt.tex_flags[0]=marker;
  const auto replaced=gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),opt,info);
  Check(replaced!=original&&!info.unknown,"flagged GPS source includes supported replacement without changing native instruction coverage");

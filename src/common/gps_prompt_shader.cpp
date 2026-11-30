@@ -1,5 +1,6 @@
 #include "gps_prompt_shader.h"
 #include "gps_prompt_font.h"
+#include "controller_prompt_art.h"
 #include "input.h"
 #include <algorithm>
 #include <array>
@@ -44,7 +45,9 @@ void FillGpsPromptConstants(float* constants) {
         // uint24 is exactly representable; avoid NaN/subnormal bit patterns.
         constants[i] = float(packed);
     }
-    constants[3] = snapshot.device == PromptDevice::KeyboardMouse ? 1.f : 0.f;
+    constants[3] = snapshot.device == PromptDevice::KeyboardMouse ? 1.f :
+        snapshot.family == input::PadFamily::PlayStation ? 2.f :
+        snapshot.family == input::PadFamily::Nintendo ? 3.f : 0.f;
 }
 namespace {
 std::string KeyLabel(uint32_t key) {
@@ -79,10 +82,54 @@ std::string Labels() {
     array("c2GpsLabelOffset", offsets); array("c2GpsLabelLength", lengths); array("c2GpsLetters", letters);
     return code.str();
 }
+std::string ControllerArtwork() {
+    constexpr std::array buttons{ControllerPromptButton::StickLeft, ControllerPromptButton::StickRight,
+        ControllerPromptButton::A, ControllerPromptButton::RightShoulder, ControllerPromptButton::LeftShoulder};
+    std::array<uint32_t,10> offsets{}, sizes{};
+    std::vector<uint32_t> pixels;
+    size_t index=0;
+    for (auto family : {input::PadFamily::PlayStation, input::PadFamily::Nintendo}) {
+        for (auto button : buttons) {
+            const auto art=ControllerPromptPixels(ControllerPromptToken(family,button));
+            offsets[index]=uint32_t(pixels.size());
+            if (!art.rgba || !art.width || !art.height) { ++index; continue; }
+            const float scale=std::min(1.f,32.f/std::max(art.width,art.height));
+            const uint32_t width=std::max(1u,uint32_t(art.width*scale)),height=std::max(1u,uint32_t(art.height*scale));
+            sizes[index++]=width | height<<8;
+            uint32_t word=0;
+            for (uint32_t p=0;p<width*height;++p) {
+                // Four-bit premultiplied color keeps the ten small native
+                // bitmap silhouettes in 20 KiB at most, without GPU resources.
+                const uint32_t x=std::min(uint32_t((p%width+.5f)*art.width/width),uint32_t(art.width-1));
+                const uint32_t y=std::min(uint32_t((p/width+.5f)*art.height/height),uint32_t(art.height-1));
+                const auto* rgba=art.rgba+4*(y*art.width+x);
+                const uint32_t alpha=(rgba[3]+8)/17;
+                uint32_t packed=alpha<<12;
+                for (uint32_t channel=0;channel<3;++channel)
+                    packed|=((uint32_t(rgba[channel])*rgba[3]+2167)/4335)<<(channel*4);
+                word|=packed<<((p%2)*16);
+                if (p%2 || p+1==width*height) { pixels.push_back(word); word=0; }
+            }
+        }
+    }
+    if(pixels.empty()) pixels.push_back(0);
+    std::ostringstream code;
+    auto array=[&](const char* name,const auto& values) {
+        code<<"static const uint "<<name<<'['<<values.size()<<"]={";
+        for(size_t i=0;i<values.size();++i)code<<(i?",":"")<<values[i]<<'u';
+        code<<"};\n";
+    };
+    array("c2GpsControllerOffset",offsets); array("c2GpsControllerSize",sizes); array("c2GpsControllerPixels",pixels);
+    uint32_t available=0;
+    for(size_t family=0;family<2;++family)
+        if(std::all_of(sizes.begin()+family*5,sizes.begin()+(family+1)*5,[](uint32_t size){return size!=0;})) available|=1u<<family;
+    code<<"static const uint c2GpsControllerAvailable="<<available<<"u;\n";
+    return code.str();
+}
 }
 std::string GpsPromptDeclarations() {
     // Immutable shader text: use the same face and key names as native PC prompts.
-    static const std::string source = GpsPromptFontHlsl() + Labels() + R"(
+    static const std::string source = GpsPromptFontHlsl() + Labels() + ControllerArtwork() + R"(
 uint c2GpsKey(uint action) {
     uint packed = uint(g_ext[action / 3]);
     return (packed >> ((action % 3) * 8)) & 255;
@@ -105,6 +152,28 @@ float c2GpsText(uint key, float2 position, float2 center, float2 available) {
 bool c2GpsInside(float2 p, float4 box) {
     return all(p >= box.xy) && all(p < box.zw);
 }
+float4 c2GpsControllerPixel(uint icon, int2 p) {
+    uint packedSize=c2GpsControllerSize[icon];
+    int2 size=int2(packedSize&255,packedSize>>8);
+    if (any(p<0) || any(p>=size)) return 0;
+    uint pixel=uint(p.y*size.x+p.x);
+    uint packed=c2GpsControllerPixels[c2GpsControllerOffset[icon]+pixel/2]>>((pixel%2)*16);
+    return float4(packed&15,(packed>>4)&15,(packed>>8)&15,(packed>>12)&15)/15.0;
+}
+float4 c2GpsControllerIcon(float4 background, float2 p, float4 box, uint action) {
+    if (!c2GpsInside(p,box)) return background;
+    uint icon=(uint(g_ext.w)-2)*5+action;
+    uint packedSize=c2GpsControllerSize[icon];
+    float2 size=float2(packedSize&255,packedSize>>8);
+    if (any(size==0)) return background;
+    float scale=min((box.z-box.x)/size.x,(box.w-box.y)/size.y);
+    float2 pixel=(p-(box.xy+box.zw)*0.5)/scale+size*0.5-0.5;
+    int2 whole=int2(floor(pixel));float2 blend=frac(pixel);
+    float4 top=lerp(c2GpsControllerPixel(icon,whole),c2GpsControllerPixel(icon,whole+int2(1,0)),blend.x);
+    float4 bottom=lerp(c2GpsControllerPixel(icon,whole+int2(0,1)),c2GpsControllerPixel(icon,whole+int2(1,1)),blend.x);
+    float4 color=lerp(top,bottom,blend.y);
+    return float4(color.rgb+background.rgb*(1-color.a),color.a+background.a*(1-color.a));
+}
 float4 c2GpsCap(float4 background, float2 p, float2 center, float2 halfSize, uint action) {
     float2 distance = abs(p - center) - halfSize;
     float edge = max(distance.x, distance.y);
@@ -124,7 +193,8 @@ std::string GpsPromptShader(uint32_t texture) {
     // Only the baked controller glyphs change. The cyan arrows, waypoint/floor
     // icons, border and native material operations after this fetch stay intact.
     std::string source = R"(
-if (g_ext.w == 1.0) {
+if (g_ext.w == 1.0 || (g_ext.w == 2.0 && (c2GpsControllerAvailable & 1u)) ||
+    (g_ext.w == 3.0 && (c2GpsControllerAvailable & 2u))) {
     float2 c2GpsPoint = uv * float2(256,512);
     bool c2GpsErase = c2GpsInside(c2GpsPoint,float4(80,46,174,125)) ||
         c2GpsInside(c2GpsPoint,float4(82,157,175,234)) ||
@@ -137,6 +207,7 @@ if (g_ext.w == 1.0) {
         ",float2(20.0/256.0,uv.y),0);\n";
     source += R"(
     }
+    if (g_ext.w == 1.0) {
     ft = c2GpsCap(ft,c2GpsPoint,float2(126,60),float2(15,13),0);
     ft = c2GpsCap(ft,c2GpsPoint,float2(126,109),float2(15,13),1);
     ft = c2GpsCap(ft,c2GpsPoint,float2(97,85),float2(14,13),2);
@@ -146,6 +217,13 @@ if (g_ext.w == 1.0) {
     ft = c2GpsCap(ft,c2GpsPoint,float2(88,285),float2(38,29),6);
     ft = c2GpsCap(ft,c2GpsPoint,float2(86,369),float2(56,23),7);
     ft = c2GpsCap(ft,c2GpsPoint,float2(86,457),float2(56,23),8);
+    } else {
+        ft = c2GpsControllerIcon(ft,c2GpsPoint,float4(80,46,174,125),0);
+        ft = c2GpsControllerIcon(ft,c2GpsPoint,float4(82,157,175,234),1);
+        ft = c2GpsControllerIcon(ft,c2GpsPoint,float4(46,246,132,324),2);
+        ft = c2GpsControllerIcon(ft,c2GpsPoint,float4(25,343,148,396),3);
+        ft = c2GpsControllerIcon(ft,c2GpsPoint,float4(25,430,148,484),4);
+    }
 }
 )";
     return source;

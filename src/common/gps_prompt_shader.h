@@ -10,7 +10,8 @@ namespace condemned2 {
 inline constexpr uint8_t kGpsPromptTexture = 1;
 using GpsSnapshotReader = GpsPromptSnapshot (*)();
 // Configured before renderer/translation workers start; shader preparation has
-// no live input provider and retains the original controller texture.
+// no live input provider and retains the original Xbox controller texture.
+// Runtime snapshots select keyboard bindings or matching controller bitmap art.
 void SetGpsPromptSnapshotReader(GpsSnapshotReader reader);
 bool GpsPromptProgram(const uint32_t* code, size_t dwords);
 bool GpsPromptTexture(const xenos::TextureFetch& texture);

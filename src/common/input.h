@@ -62,6 +62,7 @@ struct PromptState {
     PromptDevice device = PromptDevice::KeyboardMouse;
     bool gameplay = false, melee = true;
     InputPreferences preferences;
+    input::PadFamily family = input::PadFamily::Xbox;
 };
 PromptDevice ActivePromptDevice();
 PromptState GetPromptState();
@@ -71,6 +72,7 @@ PromptState GetPromptState();
 struct GpsPromptSnapshot {
     std::array<uint32_t,9> keys{};
     PromptDevice device = PromptDevice::KeyboardMouse;
+    input::PadFamily family = input::PadFamily::Xbox;
 };
 GpsPromptSnapshot GetGpsPromptSnapshot();
 InputPreferences DefaultInputPreferences();
@@ -96,6 +98,7 @@ const char* InputActionKey(InputAction action);
 std::string InputKeyName(uint32_t key);
 bool IsBindableKey(uint32_t key);
 void SetSettingsMenuOpen(bool open);
+void SetGuideInputOpen(bool open);
 // Pointer-only feed for the title's visible native category list. Guest pad,
 // keyboard and gameplay input remain blocked; the bridge must filter targets.
 void SetSettingsMenuMousePassthrough(bool enabled);
@@ -114,7 +117,7 @@ void SetMeleeInput(bool melee);
 // Native attack-component readiness and actual Fire-dispatch completion for
 // the dedicated gun-melee request; identity must match the local held weapon.
 void ObserveGunMelee(uint32_t player, uint32_t weapon, bool ready);
-void CompleteGunMelee(uint32_t player, uint32_t weapon);
+bool CompleteGunMelee(uint32_t player, uint32_t weapon);
 MouseDelta ConsumeMouseDelta();
 float MouseRadiansPerCount();
 bool InvertMouseY();

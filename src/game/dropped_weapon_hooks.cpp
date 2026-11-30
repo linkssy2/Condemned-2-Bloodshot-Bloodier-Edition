@@ -81,6 +81,9 @@ bool SyncDroppedWeaponPose(PPCContext& ctx,uint8_t*) {
         const bool changed=old.body==current.body&&old.raw==current.raw&&old.values!=current.values;
         old=current;return changed;
     }
+    // A weapon created while the feature was off starts observing on re-enable.
+    for(auto& old:poses)if(old.state&&!IsRegisteredCorpseWeapon(old.state,kind))old={};
+    for(auto& old:poses)if(!old.state){old=current;break;}
     return false;
 }
 bool KeepDroppedWeaponSupported(PPCContext& ctx,uint8_t*) {

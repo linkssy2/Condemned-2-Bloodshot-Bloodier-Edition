@@ -20,6 +20,22 @@ std::mutex g_lock;
 bool g_sdl = false;
 SDL_Gamepad* g_pads[4] = {};
 
+PadFamily Family(SDL_GamepadType type) {
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        return PadFamily::PlayStation;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return PadFamily::Nintendo;
+    default:
+        return PadFamily::Xbox;
+    }
+}
+
 void AddPad(SDL_JoystickID id) {
     for (SDL_Gamepad* pad : g_pads)
         if (pad && SDL_GetGamepadID(pad) == id) return;
@@ -98,13 +114,14 @@ void Init() {
     }
 }
 
-Pad Poll(int port) {
+Pad PollController(int port) {
     Pad p;
     {
         std::lock_guard lock(g_lock);
         UpdatePads();
         if (SDL_Gamepad* pad = PadOn(port)) {
             p.connected = true;
+            p.family = Family(SDL_GetGamepadType(pad));
             constexpr std::pair<SDL_GamepadButton, uint16_t> kButtons[] = {
                 {SDL_GAMEPAD_BUTTON_DPAD_UP, kDpadUp},
                 {SDL_GAMEPAD_BUTTON_DPAD_DOWN, kDpadDown},
@@ -112,6 +129,7 @@ Pad Poll(int port) {
                 {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, kDpadRight},
                 {SDL_GAMEPAD_BUTTON_START, kStart},
                 {SDL_GAMEPAD_BUTTON_BACK, kBack},
+                {SDL_GAMEPAD_BUTTON_GUIDE, kGuide},
                 {SDL_GAMEPAD_BUTTON_LEFT_STICK, kLeftThumb},
                 {SDL_GAMEPAD_BUTTON_RIGHT_STICK, kRightThumb},
                 {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, kLeftShoulder},
@@ -134,7 +152,13 @@ Pad Poll(int port) {
             p.ry = int16_t(-1 - axis(SDL_GAMEPAD_AXIS_RIGHTY));
         }
     }
+    return p;
+}
+
+Pad Poll(int port) {
+    Pad p = PollController(port);
     if (app::kGame.pad) app::kGame.pad(port, p);
+    p.buttons &= ~kGuide; // The Guide button belongs to the host overlay.
     return p;
 }
 

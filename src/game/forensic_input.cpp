@@ -7,6 +7,9 @@ constexpr const char* player = "_root.player";
 const std::string evidence = std::string(player) + ".c_PlayerEvidence";
 const std::string list = evidence + ".EvidenceList_m";
 const std::string choices = list + ".EVDLIST_List_mc";
+const std::string decision = std::string(player) + ".c_PlayerDecision";
+const std::string decision_list = decision + ".DecisionList_m";
+const std::string decision_choices = decision_list + ".DECLIST_List_mc";
 
 bool Shown(gfx::Movie& movie, const std::string& path) {
     double alpha;
@@ -48,6 +51,12 @@ bool PresentationVisible(gfx::Movie& movie, const std::string& clip) {
 bool ForensicPromptsVisible(gfx::Movie& movie) {
     return forensic_input::PresentationVisible(movie, forensic_input::evidence);
 }
+bool DecisionPromptsVisible(gfx::Movie& movie) {
+    return forensic_input::PresentationVisible(movie, forensic_input::decision);
+}
+bool ChallengePromptsVisible(gfx::Movie& movie) {
+    return forensic_input::PresentationVisible(movie, "_root.player.c_PlayerChallenge");
+}
 bool CameraPromptsVisible(gfx::Movie& movie) {
     return forensic_input::PresentationVisible(movie, "_root.player.c_PlayerCameraHUD");
 }
@@ -58,23 +67,49 @@ ForensicQuestionState ReadForensicQuestionState(gfx::Movie& movie) {
     gfx::Value owner;
     if (!movie || !movie.LiveClip("_root") || !movie.Get(player, owner) || owner.type != 4) return state;
     state.owned = true;
-    double hud, mode, first, last, focus;
-    if (!NativeStage() || !movie.Number(std::string(player) + ".current_Hudstate", hud) || hud != 9 ||
-        !Shown(movie, "_root") || !Shown(movie, evidence) || !Shown(movie, list) ||
-        !Shown(movie, choices) || !Shown(movie, choices + ".evd_items") ||
+    double mode, first, last, focus;
+    const std::string tutorial = std::string(player) + ".c_PlayerTutorialScreen";
+    // Native PlayingKeyDown checks evidence selection before the decision list.
+    if (DecisionPromptsVisible(movie) && movie.LiveClip(evidence) &&
+        movie.Number(evidence + ".SelectionMode", mode) && mode == 0 &&
+        TrueFlag(movie, decision + ".Enabled") && Shown(movie, decision_list) &&
+        Shown(movie, decision_choices) && Shown(movie, decision_choices + ".EVD_Select") &&
+        movie.Number(std::string(player) + ".objMonolithPlayer.DecisionListCount", last) &&
+        last >= 1 && last <= 6 && std::floor(last) == last &&
+        movie.Number(decision + ".ChoiceSelected", focus) &&
+        focus >= 0 && focus < last && std::floor(focus) == focus &&
+        FalseFlag(movie, std::string(player) + ".objGlobalEvents.m_bMessageBoxEnabled") &&
+        !(Shown(movie, tutorial) && Shown(movie, tutorial + ".tutorial_m_cont")) &&
+        Shown(movie, decision_choices + ".DECLIST_Item" + std::to_string(unsigned(focus) + 1) + "_mc")) {
+        state.active = true;
+        state.decision = true;
+        return state;
+    }
+    if (!ForensicPromptsVisible(movie) || !Shown(movie, list) ||
+        !Shown(movie, choices) ||
         !Shown(movie, choices + ".EVD_Select") ||
-        !movie.Number(evidence + ".SelectionMode", mode) || mode != 1 ||
+        !movie.Number(evidence + ".SelectionMode", mode) || (mode != 1 && mode != 2) ||
         !movie.Number(std::string(player) + ".MinIndex", first) || first != 0 ||
-        !movie.Number(std::string(player) + ".MaxIndex", last) || last < 0 || last > 4 || std::floor(last) != last ||
+        !movie.Number(std::string(player) + ".MaxIndex", last) || last < 0 || last > (mode == 1 ? 4 : 5) || std::floor(last) != last ||
         !movie.Number(std::string(player) + ".FocusIndex", focus) || focus < first || focus > last || std::floor(focus) != focus)
         return state;
-    // Original sprite113 contains only item1..item5; mode2 is notebook replacement.
     // HideEvidenceItem clears mode before fading, and UpdateEvidence owns focus.
-    const std::string tutorial = std::string(player) + ".c_PlayerTutorialScreen";
     if (!FalseFlag(movie, evidence + ".b_isSubmittingEvidence") ||
         !FalseFlag(movie, std::string(player) + ".objGlobalEvents.m_bMessageBoxEnabled") ||
         (Shown(movie, tutorial) && Shown(movie, tutorial + ".tutorial_m_cont"))) return state;
-    if (!Shown(movie, choices + ".evd_items.item" + std::to_string(unsigned(focus) + 1))) return state;
+    if (mode == 1) {
+        // Original sprite113 contains only item1..item5.
+        if (!Shown(movie, choices + ".evd_items") ||
+            !Shown(movie, choices + ".evd_items.item" + std::to_string(unsigned(focus) + 1))) return state;
+    } else {
+        // SetNotebookControl uses EvidenceNoteCount and mode2. The same native
+        // D-pad list now targets one of the six authored notebook entries.
+        double count;
+        const std::string notebook = evidence + ".Notepad_m";
+        if (!movie.Number(std::string(player) + ".objMonolithPlayer.EvidenceNoteCount", count) || count != last + 1 ||
+            !Shown(movie, notebook) ||
+            !Shown(movie, notebook + ".NOTEBOOK_Item" + std::to_string(unsigned(focus) + 1) + "_mc")) return state;
+    }
     state.active = true;
     return state;
 }

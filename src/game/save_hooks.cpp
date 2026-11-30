@@ -268,12 +268,18 @@ bool BeginNativeLatestLoad(gfx::Movie& movie,std::string& error) {
     return BeginSelectedLoad(movie,latest,error);
 }
 bool NativeSaveAllowed(gfx::Movie& movie) {
+    // Multiplayer has no single-player save context; its mode1 predicate can
+    // dereference absent mission data even when a local player exists.
+    if(uint8_t(movie.Native(0x8232D238,{})))return false;
     const uint32_t manager=Manager(),player=LocalPlayer(movie);
     if(!manager||!player)return false;
     if(!uint8_t(movie.Native(0x823540F8,{manager,player,1}))){TraceSaveFailure(movie,manager,player);return false;}
-    return !uint8_t(movie.Native(0x8232D238,{}));
+    return true;
 }
 bool BeginNativeSaveCurrent(gfx::Movie& movie,std::string& error) {
+    if(uint8_t(movie.Native(0x8232D238,{}))){
+        error="Saving is unavailable in this session.";return false;
+    }
     const uint32_t manager=Manager(),player=LocalPlayer(movie);
     // Same mode1, slot0 and empty native UTF16 name as QuickSave82426940.
     if(!manager||!player||!Range(0x82091B4C,2)||kernel::R16(0x82091B4C)||

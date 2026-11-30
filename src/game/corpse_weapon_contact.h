@@ -97,6 +97,7 @@ bool RetainWeaponBody(Native& n,const WeaponContactRecord& record,WeaponBodyRefe
     reference.body=record.body;return true;
 }
 int WeaponCorpsePair(uint32_t a,uint32_t b) {
+    if(!condemned2::RagdollChangesEnabled())return -1;
     if(a==b||a<16||b<16||!Range(a,32)||!Range(b,32))return -1;
     const uint32_t fa=kernel::R32(a+28),fb=kernel::R32(b+28);
     // Native system-ID and pinned-vs-pinned vetoes remain authoritative.
@@ -121,7 +122,7 @@ void PrepareWeaponCorpseTracking(Native& n,uint32_t world) {
 }
 bool RefreshWeaponContact(Native& n,const WeaponContactRecord& record) {
     if(!WeaponIdentity(record)||!Range(record.world,0x88)||kernel::R32(record.world+0x84))return false;
-    PrepareWeaponCorpseTracking(n,record.world);
+    if(condemned2::RagdollChangesEnabled())PrepareWeaponCorpseTracking(n,record.world);
     WeaponBodyReference retained{n};if(!RetainWeaponBody(n,record,retained))return false;
     struct RefreshScope {
         const WeaponContactRecord& record;bool finished=false;

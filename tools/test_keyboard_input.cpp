@@ -25,6 +25,7 @@ std::atomic<unsigned> ui_lock_calls{0};
 DWORD thread_id = 1;
 uint64_t clock_ms = 100;
 HCURSOR cursor = reinterpret_cast<HCURSOR>(2);
+POINT host_cursor_position{500,500};
 RECT clip_rect{};
 RAWINPUT packet{};
 std::vector<UINT> posted;
@@ -44,7 +45,7 @@ BOOL TestRegister(const RAWINPUTDEVICE* d, UINT n, UINT size) {
 BOOL TestRect(HWND, RECT* r) { *r = {0,0,800,600}; return rect_ok; }
 BOOL TestScreen(HWND, POINT* p) { p->x += 100; p->y += 200; return screen_ok; }
 BOOL TestClient(HWND, POINT* p) { p->x -= 100; p->y -= 200; return screen_ok; }
-BOOL TestPosition(POINT* p) { *p = {500,500}; return TRUE; }
+BOOL TestPosition(POINT* p) { *p = host_cursor_position; return TRUE; }
 BOOL TestClip(const RECT* r) { if (r && !clip_ok) return FALSE; clipped = r != nullptr; if (r) clip_rect = *r; return TRUE; }
 HCURSOR TestCursor(HCURSOR c) { auto old = cursor; cursor = c; return old; }
 HCURSOR TestLoadCursor(HINSTANCE, LPCWSTR) { return reinterpret_cast<HCURSOR>(2); }
@@ -111,12 +112,14 @@ void Pump() { thread_id = 1; auto q = posted; posted.clear(); for (auto m : q) M
 void Reset(bool active = false) {
     condemned2::PublishSaveNotice(condemned2::SaveNoticeKind::None,{});
     native_tutorial=-1;tutorial_refreshes=0;native_video=false;
-    thread_id = 1; condemned2::SetSettingsMenuOpen(false); Message(WM_KILLFOCUS); condemned2::SetGameplayInput(false);
+    thread_id = 1; condemned2::SetGuideInputOpen(false); condemned2::SetSettingsMenuOpen(false); Message(WM_KILLFOCUS); condemned2::SetGameplayInput(false);
     condemned2::SetTutorialInput(false);
     foreground = reinterpret_cast<HWND>(1); minimized = false; visible = true;
     clip_ok = rect_ok = screen_ok = register_ok = true; raw_error = false;
     crow_ready = true;
+    host_cursor_position = {500,500};
     condemned2::prompt_device = condemned2::PromptDevice::KeyboardMouse;
+    condemned2::prompt_family = input::PadFamily::Xbox;
     ImGui::test_io = {}; clock_ms += 1000; posted.clear();
     for (auto& p : app::Get().players) p.keyboard = false;
     app::Get().players[0].keyboard = true;
@@ -946,6 +949,23 @@ int main() {
     condemned2::SetSettingsMenuOpen(true);
     Check(cursor==reinterpret_cast<HCURSOR>(3),"host settings retain mouse interaction over a movie");
     condemned2::SetSettingsMenuOpen(false);Check(!cursor,"closing host settings returns FMV cursor suppression");
+    thread_id=2;condemned2::SetGuideInputOpen(true);Pump();
+    Check(cursor==reinterpret_cast<HCURSOR>(3),"Guide opens over FMV with the host menu cursor");
+    Message(WM_LBUTTONDOWN);Message(WM_LBUTTONUP);
+    // ImGui's capture handoff may leave a queued leave observation, while
+    // GetCursorPos already reports the pointer back inside the client.
+    Message(WM_MOUSELEAVE);
+    Check(cursor==reinterpret_cast<HCURSOR>(2),"queued leave relinquishes the Guide cursor");
+    thread_id=2;condemned2::SetGuideInputOpen(false);
+    Check(cursor==reinterpret_cast<HCURSOR>(2),"Guide close leaves cursor APIs on the window thread");
+    Pump();
+    Check(!cursor&&(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+          "Guide close refreshes cursor location and restores FMV hiding without another mouse move");
+    condemned2::SetGuideInputOpen(true);host_cursor_position={10,10};Message(WM_MOUSELEAVE);
+    thread_id=2;condemned2::SetGuideInputOpen(false);Pump();
+    Check(cursor==reinterpret_cast<HCURSOR>(2)&&!(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
+          "Guide close keeps desktop cursor visible when the pointer really is outside the client");
+    host_cursor_position={500,500};Message(WM_MOUSEMOVE,0,MAKELPARAM(22,20));
     foreground=nullptr;Message(WM_KILLFOCUS);
     Check(cursor==reinterpret_cast<HCURSOR>(2)&&!(ImGui::test_io.ConfigFlags&ImGuiConfigFlags_NoMouseCursorChange),
         "Alt-Tab during FMV restores desktop cursor and releases ImGui ownership");
@@ -967,6 +987,48 @@ int main() {
     Check(!cursor&&posted.size()==1,"render-thread FMV end queues cursor restore");
     Pump();Check(cursor==reinterpret_cast<HCURSOR>(3),"window thread restores pointer after FMV end");
     Reset(); Key('E',true); Check(device()==PromptDevice::KeyboardMouse,"fresh keyboard selects keyboard prompts");
+    {
+        using input::PadFamily;
+        auto sample=[](PadFamily family,uint16_t buttons=0,int port=0,bool connected=true){
+            input::Pad pad{connected,buttons};pad.family=family;condemned2::KeyboardPad(port,pad);return pad;
+        };
+        auto family=[](){return condemned2::GetPromptState().family;};
+        auto gps=[](){return condemned2::GetGpsPromptSnapshot();};
+        sample(PadFamily::PlayStation);
+        Check(device()==PromptDevice::KeyboardMouse&&family()==PadFamily::Xbox,
+              "idle PlayStation connection does not replace active keyboard prompts");
+        sample(PadFamily::Nintendo,input::kA,1);
+        Check(family()==PadFamily::Xbox,"secondary controller cannot change active family");
+        const auto native=sample(PadFamily::PlayStation,input::kA);
+        Check(native.buttons==input::kA&&native.family==PadFamily::PlayStation&&
+              device()==PromptDevice::Controller&&family()==PadFamily::PlayStation&&
+              gps().device==PromptDevice::Controller&&gps().family==PadFamily::PlayStation,
+              "fresh primary PlayStation input publishes its family without changing the guest button");
+        Key('E',false);Key('F',true);
+        sample(PadFamily::PlayStation,input::kA);
+        Check(device()==PromptDevice::KeyboardMouse&&family()==PadFamily::PlayStation&&
+              gps().device==PromptDevice::KeyboardMouse&&gps().family==PadFamily::PlayStation,
+              "held controller cannot steal keyboard ownership and retained family remains coherent");
+        input::Pad drift{true,0,5,5,7999,-7999,20,-20};drift.family=PadFamily::Nintendo;
+        condemned2::KeyboardPad(0,drift);
+        Check(device()==PromptDevice::KeyboardMouse&&family()==PadFamily::PlayStation,
+              "controller stick and trigger drift cannot change the active family");
+        sample(PadFamily::Xbox,0,0,false);
+        sample(PadFamily::Nintendo);
+        Check(device()==PromptDevice::KeyboardMouse&&family()==PadFamily::PlayStation,
+              "disconnect and idle reconnect do not select a new prompt family");
+        sample(PadFamily::Nintendo,input::kX);
+        Check(device()==PromptDevice::Controller&&family()==PadFamily::Nintendo&&gps().family==PadFamily::Nintendo,
+              "fresh reconnected Switch input selects Nintendo prompts");
+        foreground=nullptr;sample(PadFamily::Xbox,input::kY);
+        Check(family()==PadFamily::Nintendo,"background controller input cannot change family");
+        foreground=reinterpret_cast<HWND>(1);sample(PadFamily::Xbox,input::kY);
+        Check(family()==PadFamily::Nintendo,"focus gain with unchanged controller input cannot change family");
+        sample(PadFamily::Xbox);sample(PadFamily::Xbox,input::kB);
+        Check(family()==PadFamily::Xbox&&gps().family==PadFamily::Xbox,
+              "fresh Xbox or unknown-family input restores Xbox prompts");
+        Reset();Key('E',true);
+    }
     p={true,input::kA}; condemned2::KeyboardPad(1,p);
     Check(device()==PromptDevice::KeyboardMouse,"secondary physical pad cannot change player-one prompts");
     p={true,input::kA}; condemned2::KeyboardPad(0,p);
@@ -1425,11 +1487,18 @@ int main() {
     // Fire consumption completes the paired trigger pulse.
     gun();condemned2::ObserveGunMelee(301,401,true);Key('V',true);Key('V',false);gun_hook();
     clock_ms+=150;gun_hook();condemned2::ObserveGunMelee(301,401,false);gun_hook();
-    condemned2::CompleteGunMelee(301,401);gun_hook();
-    condemned2::ObserveGunMelee(301,401,true);condemned2::CompleteGunMelee(301,401);gun_strike();
-    condemned2::CompleteGunMelee(302,401);condemned2::CompleteGunMelee(301,402);gun_strike();
+    Check(!condemned2::CompleteGunMelee(301,401),"Hook alone cannot authorize standing bash");gun_hook();
+    condemned2::ObserveGunMelee(301,401,true);Check(!condemned2::CompleteGunMelee(301,401),"unreported Strike cannot authorize standing bash");gun_strike();
+    Check(!condemned2::CompleteGunMelee(302,401)&&!condemned2::CompleteGunMelee(301,402),"mismatched player or weapon cannot authorize standing bash");gun_strike();
     condemned2::ObserveGunMelee(301,401,true);gun_strike();
-    condemned2::CompleteGunMelee(301,401);gun_quiet();
+    Check(condemned2::CompleteGunMelee(301,401),"reported dedicated Strike authorizes one standing bash");gun_quiet();
+    Check(!condemned2::CompleteGunMelee(301,401),"consumed dedicated Strike cannot authorize ordinary fire");
+    gun();Key('V',true);gun_hook();condemned2::ObserveGunMelee(301,401,true);gun_strike();clock_ms+=501;
+    Check(!condemned2::CompleteGunMelee(301,401),"expired Strike cannot authorize standing bash even before another poll");
+    gun();Key('V',true);gun_hook();condemned2::ObserveGunMelee(301,401,true);gun_strike();
+    condemned2::SetGameplayInput(false,false);
+    Check(!condemned2::CompleteGunMelee(301,401),"menu transition cancels standing bash authorization");
+    gun();
     condemned2::ObserveGunMelee(301,401,true);gun_quiet();
     Key('V',true);gun_press();
     gun();condemned2::ObserveGunMelee(0,0,false);Key('V',true);gun_quiet();

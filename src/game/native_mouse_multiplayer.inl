@@ -44,20 +44,25 @@ Target JoinServerRows(Movie& movie, Point point) {
     return {};
 }
 
+Target FilterRows(Movie& movie, Point point, const std::string& owner, unsigned parent) {
+    static constexpr Item rows[] = {{"gameMode","gameMode_txt"},{"mapName","mapName_txt"},{"ranked","ranked_txt"},
+                                   {"gameMode","",36},{"mapName","",35},{"ranked","rankedLabel_Txt"}};
+    // Instant Action sprite522 also has selectable labels beside its current-value summary.
+    Target target=Items(movie,point,owner,owner + ".m_mcMenu",rows,parent==522 ? 6 : 3,{},"main",parent);
+    // The exact CFilterScreen key37/39 handlers update native filters then
+    // UpdateFields. Labels removed from runtime m_FrameLabels stay inaccessible.
+    // Clicking a value advances it; hovered wheel preserves native left/right.
+    if (target) { target.key=39;target.slider=true; }
+    return target;
+}
+
 Target JoinFilters(Movie& movie, Point point) {
     // CJoinMenu.SetState66C83 creates this static CFilterScreen only in FILTERS2;
     // leaving FILTERS calls Term and clears the object (66A30..66A43).
     double state;
     if (!movie.Number("_global.CJoinMenu.m_State",state) || state != 2 ||
         Flag(movie,"_global.CJoinMenu.m_bDialogActive") || Flag(movie,"_global.CJoinMenu.m_bIsFailedDialogUp")) return {};
-    const std::string owner="_global.CJoinMenu.m_FilterScreen";
-    static constexpr Item rows[] = {{"gameMode","gameMode_txt"},{"mapName","mapName_txt"},{"ranked","ranked_txt"}};
-    Target target=Items(movie,point,owner,owner + ".m_mcMenu",rows,{},"main",892);
-    // The exact CFilterScreen key37/39 handlers update native filters then
-    // UpdateFields. Labels removed from runtime m_FrameLabels stay inaccessible.
-    // Clicking a value advances it; hovered wheel preserves native left/right.
-    if (target) { target.key=39;target.slider=true; }
-    return target;
+    return FilterRows(movie,point,"_global.CJoinMenu.m_FilterScreen",892);
 }
 
 Target MultiplayerSelection(Movie& movie, Point point, Context context) {
@@ -121,7 +126,7 @@ Target LobbyOrdinaryRows(Movie& movie, Point point, int lobby_type) {
     const std::string owner = lobby_type == 1 ? "_root.player.g_PostGameLobbyMenu" : "_root.player.g_LobbyMenu";
     double native_type, native_state;
     if (!movie.Number(owner + ".m_LobbyType", native_type) || native_type != lobby_type ||
-        !movie.Number(owner + ".m_LobbyState", native_state) || native_state != 0) return {};
+        !movie.Number(owner + ".m_LobbyState", native_state) || (native_state != 0 && native_state != 1)) return {};
     for (const char* flag : {"m_bSettingsScreenEnabled", "m_bIsConfirmBoxEnabled", "m_bNotEnoughPlayersMessageBoxActive",
                              "isSelectingModel", "isSelectingWeapon", "isSelectingMap", "isExiting"})
         if (Flag(movie, owner + "." + flag)) return {};
@@ -142,8 +147,10 @@ Target LobbyOrdinaryRows(Movie& movie, Point point, int lobby_type) {
     }
     // CLobbyMenu.UpdateFocus4AB3F delegates CMenu in SELECT. The base calls the
     // virtual RespondToInput, so do not call it again or bypass its side effects.
-    return Items(movie, point, owner, owner + ".m_mcMenu", enabled.data(), enabled.size(), {},
-                 "player_menus", lobby_type == 0 ? 777 : lobby_type == 1 ? 692 : 706);
+    Target target = Items(movie, point, owner, owner + ".m_mcMenu", enabled.data(), enabled.size(), {},
+                          "player_menus", lobby_type == 0 ? 777 : lobby_type == 1 ? 692 : 706);
+    if (target) target.lobby_selection = true;
+    return target;
 }
 
 bool FocusLobby(Movie& movie, const Target& target) {
@@ -275,7 +282,7 @@ Target LobbyRows(Movie& movie, Point point, int lobby_type) {
     if (Flag(movie,owner + ".isSelectingModel") || Flag(movie,owner + ".isSelectingWeapon") || Flag(movie,owner + ".isSelectingMap"))
         return state == 0 ? LobbyCycles(movie,point,owner,lobby_type) : Target{};
     if (auto target = LobbyPlayers(movie,point,owner)) return target;
-    return state == 0 ? LobbyOrdinaryRows(movie,point,lobby_type) : Target{};
+    return LobbyOrdinaryRows(movie,point,lobby_type);
 }
 
 // CMultiCreateMenu is the authored root17/frame142 screen, not the legacy
@@ -322,7 +329,8 @@ Target CreateRows(Movie& movie, Point point) {
     const std::string owner = "_root.g_CreateMenu", menu = owner + ".m_mcMenu";
     if (Flag(movie, owner + ".m_bIsSaving")) return {};
     std::string mode;
-    if (!movie.Text(owner + ".menuState", mode) || (mode != "Modes" && mode != "Settings") || !Shown(movie, menu)) return {};
+    if (!movie.Text(owner + ".menuState", mode) || (mode != "Modes" && mode != "Settings") ||
+        !movie.LiveClip(menu) || !Shown(movie, menu)) return {};
     static constexpr const char* modes[] = {"crimescene_txt", "bumrush_txt", "deathmatch_txt", "teamdeathmatch_txt"};
     for (int i = 0; i < 4; ++i) {
         if (Hit(movie, menu + "." + modes[i], point) || AuthoredText(movie, point, menu, "main", 982, modes[i])) {
@@ -335,7 +343,9 @@ Target CreateRows(Movie& movie, Point point) {
     if (!movie.Number(owner + ".numOptions", count) || count < 1 || count > 64 || count != std::floor(count)) return {};
     for (int i = 0; i < int(count); ++i) {
         const std::string row = owner + ".optionsStack.m_MC." + std::to_string(i);
-        if (!Shown(movie, row)) continue;
+        // Back removes the rows before clearing the retained options stack.
+        // Resolving _target on one of those dead MovieClips crashes native GFx.
+        if (!movie.LiveClip(row) || !Shown(movie, row)) continue;
         for (const char* part : {"arrow_l", "arrow_r", "name_txf", "value_txf"}) {
             if (Hit(movie, row + "." + part, point) ||
                 ((std::string_view(part) == "name_txf" || std::string_view(part) == "value_txf") &&

@@ -24,7 +24,7 @@ bool WeaponNativeCall(PPCContext&,uint32_t fn,const uint32_t* a,size_t count,uin
         Check(count==4&&a[0]==serverworld&&a[1]==weapon_raw&&a[2]==0&&a[3]==1,"refresh only registered native weapon entity, original native filter update arguments");
         ++weapon_refreshes;
         Check(!IsRegisteredCorpseWeapon(WeaponOwner(),weapon_kind),"fallback remains enabled until targeted filter refresh completes");
-        Check(WeaponCorpsePair(weapon_raw+16,serverraws[0]+16)==(fail_bounds?-1:1),"filter refresh reenters pure admission without physics lock recursion");
+        Check(WeaponCorpsePair(weapon_raw+16,serverraws[0]+16)==(fail_bounds||!condemned2::RagdollChangesEnabled()?-1:1),"filter refresh reenters pure admission without physics lock recursion");
         if(weapon_refresh_critical)W32(serverworld+0x84,1);
         if(weapon_forget_refresh)ForgetCorpseWeaponBody(WeaponOwner(),weapon_kind);
         if(weapon_throw_refresh)throw std::runtime_error("native refresh fixture unwind");

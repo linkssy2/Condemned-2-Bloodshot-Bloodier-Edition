@@ -16,8 +16,15 @@ bool IsCommitted(uint32_t p) { return p > 0 && p < 256; }
 }
 namespace audio {
 struct XmaDecoder::Impl {};
+unsigned probe_packets = 0, probe_flushes = 0;
+XmaDecoder::XmaDecoder(uint32_t, uint32_t) : impl_(std::make_unique<Impl>()) {}
 XmaDecoder::~XmaDecoder() = default;
+void XmaDecoder::Packet(const uint8_t*, std::vector<float>& pcm) {
+    ++probe_packets; pcm.insert(pcm.end(), {1.25f, -.25f});
 }
+void XmaDecoder::Flush(std::vector<float>& pcm) { ++probe_flushes; pcm.push_back(.125f); }
+}
+namespace logx { void Write(Level, const char*, ...) {} }
 
 struct ReverbProbe final : audio::Reverb {
     unsigned native_calls = 0, i3dl2_calls = 0;
@@ -40,6 +47,47 @@ int main() {
     std::puts("PASS: device-loss pacing advances one silent frame without stale-deadline catch-up");
     std::array<uint8_t, 256> memory;
     kernel::g_base = memory.data();
+    // The last decoded samples must play before a whole-buffer XMA loop resets.
+    // A queued continuation without a loop must keep the decoder's held samples.
+    for (const uint32_t loops : {0u, 1u, xaudio::kLoopForever}) {
+        for (bool queued : {false, true}) {
+            xaudio::Voice looping;
+            looping.type = xaudio::kTypeXma; looping.channels = 1;
+            looping.xma = std::make_unique<audio::XmaDecoder>(44100, 1);
+            looping.xma_budget = 1;
+            looping.done_callback = 123; looping.done_context = 456;
+            xaudio::Packet packet{};
+            packet.buffer = 32; packet.bytes = xaudio::kXmaPacketBytes;
+            packet.loops = loops; packet.context = 789;
+            looping.packets.push_back(packet);
+            if (queued) { packet.loops = 0; looping.packets.push_back(packet); }
+            audio::probe_packets = audio::probe_flushes = 0;
+            xaudio::g_done.clear();
+            const bool drains = loops || !queued;
+            assert(xaudio::XmaReady(looping, 2) == drains);
+            assert(audio::probe_packets == 1 && audio::probe_flushes == unsigned(drains));
+            assert(looping.pcm.size() == (drains ? 3u : 2u) && looping.pcm[0] == 1.25f);
+            assert(looping.xma_flushed == drains);
+            assert(!xaudio::XmaReady(looping, 3));
+            assert(audio::probe_flushes == unsigned(drains)); // drain only once
+            assert(xaudio::NextPacket(looping) == bool(loops || queued));
+            assert(looping.pcm.empty() && !looping.xma_flushed && looping.xma_packet == 0);
+            assert(xaudio::g_done.size() == (loops ? 0u : 1u));
+            if (!loops) continue;
+            assert(looping.packets.front().loops == (loops == xaudio::kLoopForever ? loops : 0));
+            looping.xma_budget = 1;
+            const bool drains_again = loops == xaudio::kLoopForever || !queued;
+            assert(xaudio::XmaReady(looping, 2) == drains_again);
+            assert(audio::probe_packets == 2 && audio::probe_flushes == unsigned(drains) + unsigned(drains_again));
+            // Ending an infinite loop must finish the current buffer and then advance normally.
+            looping.packets.front().loops = 0;
+            assert(xaudio::NextPacket(looping) == queued);
+            assert(xaudio::g_done.size() == 1 && xaudio::g_done[0].context == 456 &&
+                   xaudio::g_done[0].packet == 789);
+        }
+    }
+    xaudio::g_done.clear();
+    std::puts("PASS: XMA loop tail drain, finite/infinite repeats, queued continuation, callback and float headroom");
     constexpr uint32_t handle = 0x1000;
     constexpr uint32_t out = 16;
     struct Case { bool source; uint8_t type; uint32_t channels; uint32_t rate; };

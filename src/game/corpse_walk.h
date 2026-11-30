@@ -46,7 +46,7 @@ uint32_t WalkRawOwner(uint32_t raw) {
 int WalkPair(uint32_t a,uint32_t b) {
     const uint32_t helper=walk_raw.load(std::memory_order_acquire);
     if(!helper||(a!=helper+16&&b!=helper+16))return -1;
-    if(a==b||!walk_enabled.load(std::memory_order_relaxed)||!Range(a,32)||!Range(b,32))return 0;
+    if(a==b||!condemned2::RagdollChangesEnabled()||!walk_enabled.load(std::memory_order_relaxed)||!Range(a,32)||!Range(b,32))return 0;
     const uint32_t world=walk_world.load(std::memory_order_relaxed),other=(a==helper+16?b:a)-16;
     if(!world||ServerWorld()!=world||!Range(helper,0x1C0)||kernel::R32(helper+8)!=world||
        !Range(other,0x1C0)||kernel::R32(other+8)!=world)return 0;
@@ -113,6 +113,7 @@ void WalkPose(uint32_t data,Vec position) {
 }
 void TickWalk(Native& n,uint32_t player,bool active) {
     std::lock_guard physics_lock(physics_mutex);
+    active=active&&condemned2::RagdollChangesEnabled();
     if(walk_body.body&&!walk_enabled&&!ReleaseWalk(n))return;
     const uint32_t world=ServerWorld(),client_world=World();uint32_t model=0;Vec position,half;
     if(!active||!world||!client_world||!Range(world,0x88)||!WalkHull(player,model,position,half)) {

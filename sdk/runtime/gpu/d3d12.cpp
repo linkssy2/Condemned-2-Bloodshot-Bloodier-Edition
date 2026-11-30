@@ -82,6 +82,11 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 constexpr int kFrames = 3;  // frames in flight, one more queued than the GPU runs
+constexpr uint32_t kUiTextures = 4096; // descriptor zero is ImGui's font atlas
+constexpr uint64_t kUiTextureBudget = 256ull << 20;
+class D3D12Backend;
+thread_local D3D12Backend* g_ui_frame_backend = nullptr;
+D3D12Backend* g_ui_backend = nullptr; // guarded by app::UiLock
 constexpr uint64_t kUploadSize = 96ull << 20;  // per frame, more chunks while a frame needs them
 constexpr uint64_t kDrawUploads = 16ull << 20;  // a draw's indices, vertices and constants, at most
 constexpr uint64_t kTexelChunk = 32ull << 20;  // texture data per frame, more chunks while a burst lasts
@@ -330,6 +335,7 @@ struct Frame {
     uint32_t views = 0;
     uint64_t fence = 0;
     std::vector<ComPtr<ID3D12Resource>> garbage;
+    std::vector<uint32_t> retired_ui_slots;
 };
 
 // a draw's render targets as OMSetRenderTargets takes them, 0 for none
@@ -610,6 +616,8 @@ public:
     // Called on the render thread after its queued draws. Hash-ahead workers
     // also read guest texture memory and must finish before resource teardown.
     void DrainGuestReads() override;
+    uint64_t MakeUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba);
+    void QueueUiTextureDelete(uint64_t texture) { ui_delete_.push_back(texture); }
     void BeginQuery(uint32_t query) override;
     void EndQuery(uint32_t query) override;
     bool QueryResult(uint32_t query, uint32_t& samples) override;
@@ -653,6 +661,8 @@ private:
     bool CreateDevice();
     bool CreateSwapChain();
     void CreateHeaps();
+    void RetireUiTextures();
+    void RecycleUiSlots(Frame& frame);
     bool CreateRootSignature();
     void CreateFrames();
     void LoadPipelineCache();
@@ -807,6 +817,12 @@ private:
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Resource> bb_[kFrames];
     ComPtr<ID3D12DescriptorHeap> view_heap_, sampler_heap_, rtv_heap_, dsv_heap_, ui_heap_;
+    struct UiTexture { ComPtr<ID3D12Resource> resource; uint32_t slot; uint64_t bytes; };
+    std::unordered_map<uint64_t, UiTexture> ui_textures_;
+    std::vector<uint32_t> ui_free_slots_;
+    std::vector<uint64_t> ui_delete_;
+    uint32_t ui_next_slot_ = 1;
+    uint64_t ui_texture_bytes_ = 0;
     uint32_t view_inc_ = 0, sampler_inc_ = 0, rtv_inc_ = 0, dsv_inc_ = 0;
     ComPtr<ID3D12DescriptorHeap> copy_heap_;  // copied into tables: kPsTextures null views, then each frame's raw ring
     ComPtr<ID3D12DescriptorHeap> texture_view_heap_;
@@ -918,6 +934,8 @@ private:
 };
 
 D3D12Backend::~D3D12Backend() {
+    std::lock_guard lock(app::UiLock());
+    if (g_ui_backend == this) g_ui_backend = nullptr;
     g_hdr_state.store(HdrState::Unsupported, std::memory_order_relaxed);
     if (!dev_) return;
     if (cl_ && fence_) Submit(true);
@@ -940,6 +958,7 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     ui_initialized_ = ImGui_ImplDX12_Init(dev_.Get(), kFrames, kSwapFormat, ui_heap_.Get(),
                         ui_heap_->GetCPUDescriptorHandleForHeapStart(), ui_heap_->GetGPUDescriptorHandleForHeapStart());
     if (!ui_initialized_) return false;
+    { std::lock_guard lock(app::UiLock()); g_ui_backend = this; }
     scale_ = app::RenderScale(guest_h_);
     msaa_set_ = app::Get().msaa;
     msaa_ = Samples(msaa_set_);
@@ -1047,7 +1066,7 @@ void D3D12Backend::CreateHeaps() {
     sampler_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, kSamplerCount, true, sampler_heap_);
     rtv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kHdrUiRtv + 1, false, rtv_heap_);
     dsv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvCount, false, dsv_heap_);
-    make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true, ui_heap_);
+    make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kUiTextures, true, ui_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kPsTextures + kFrames, false, copy_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kTextureViews, false, texture_view_heap_);
     D3D12_SHADER_RESOURCE_VIEW_DESC nv{};
@@ -1253,6 +1272,7 @@ void D3D12Backend::Submit(bool wait, PresentTrace::Sample* timing) {
     WaitFence(fence_value_);
     f.alloc->Reset();
     f.garbage.clear();
+    RecycleUiSlots(f);
     Recycle(f.ring);
     Recycle(f.texels);
     upload_epoch_++;
@@ -3383,8 +3403,81 @@ void D3D12Backend::CompositeHdrUi() {
     FullScreen(hdr_ui_pso_.Get(), views, p);
 }
 
+uint64_t D3D12Backend::MakeUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba) {
+    if (!rgba || !width || !height || width > 4096 || height > 4096) return 0;
+    const uint64_t bytes = uint64_t(width) * height * 4;
+    if (bytes > kUiTextureBudget - ui_texture_bytes_ ||
+        (ui_free_slots_.empty() && ui_next_slot_ == kUiTextures)) return 0;
+    const auto desc = TextureDesc(DXGI_FORMAT_R8G8B8A8_UNORM, width, height);
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    ComPtr<ID3D12Resource> texture, upload;
+    if (FAILED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)))) return 0;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    uint64_t upload_bytes = 0;
+    dev_->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr, nullptr, &upload_bytes);
+    const auto buffer = BufferDesc(upload_bytes);
+    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    if (FAILED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
+        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) return 0;
+    uint8_t* mapped = nullptr;
+    D3D12_RANGE no_read{0, 0};
+    if (FAILED(upload->Map(0, &no_read, reinterpret_cast<void**>(&mapped)))) return 0;
+    for (uint32_t y = 0; y < height; ++y)
+        std::memcpy(mapped + footprint.Offset + size_t(y) * footprint.Footprint.RowPitch,
+                    rgba + size_t(y) * width * 4, size_t(width) * 4);
+    upload->Unmap(0, nullptr);
+    D3D12_TEXTURE_COPY_LOCATION from{}, to{};
+    from.pResource = upload.Get();
+    from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    from.PlacedFootprint = footprint;
+    to.pResource = texture.Get();
+    to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    cl_->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+    auto state = D3D12_RESOURCE_STATE_COPY_DEST;
+    Transition(texture.Get(), state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    CurrentFrame().garbage.push_back(std::move(upload));
+    const uint32_t slot = ui_free_slots_.empty() ? ui_next_slot_++ : ui_free_slots_.back();
+    if (!ui_free_slots_.empty()) ui_free_slots_.pop_back();
+    auto cpu = ui_heap_->GetCPUDescriptorHandleForHeapStart();
+    auto gpu = ui_heap_->GetGPUDescriptorHandleForHeapStart();
+    const auto increment = dev_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    cpu.ptr += size_t(slot) * increment;
+    gpu.ptr += uint64_t(slot) * increment;
+    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+    view.Format = desc.Format;
+    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    view.Texture2D.MipLevels = 1;
+    dev_->CreateShaderResourceView(texture.Get(), &view, cpu);
+    ui_textures_.emplace(gpu.ptr, UiTexture{std::move(texture), slot, bytes});
+    ui_texture_bytes_ += bytes;
+    return gpu.ptr;
+}
+
+void D3D12Backend::RetireUiTextures() {
+    for (const uint64_t texture : ui_delete_) {
+        const auto found = ui_textures_.find(texture);
+        if (found == ui_textures_.end()) continue;
+        CurrentFrame().garbage.push_back(std::move(found->second.resource));
+        CurrentFrame().retired_ui_slots.push_back(found->second.slot);
+        ui_texture_bytes_ -= found->second.bytes;
+        ui_textures_.erase(found);
+    }
+    ui_delete_.clear();
+}
+
+void D3D12Backend::RecycleUiSlots(Frame& frame) {
+    // Called only after this frame's fence completes. An in-flight ImGui list
+    // may still refer to its old descriptor until then.
+    ui_free_slots_.insert(ui_free_slots_.end(), frame.retired_ui_slots.begin(), frame.retired_ui_slots.end());
+    frame.retired_ui_slots.clear();
+}
+
 void D3D12Backend::RenderUi() {
     std::lock_guard lock(app::UiLock());
+    RetireUiTextures();
     ImGui_ImplDX12_NewFrame();
 #ifdef _WIN32
     ImGui_ImplWin32_NewFrame();
@@ -3394,7 +3487,9 @@ void D3D12Backend::RenderUi() {
     ImGui::NewFrame();
     // A neutral black dimmer darkens scRGB without adding reference-white light.
     if (hdr_active_) ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0, 0, 0, 0.55f));
+    g_ui_frame_backend = this;
     if (app::kGame.ui) app::kGame.ui(fps_);
+    g_ui_frame_backend = nullptr;
     if (hdr_active_) ImGui::PopStyleColor();
     ImGui::Render();
     ID3D12DescriptorHeap* uh[] = {ui_heap_.Get()};
@@ -3515,6 +3610,7 @@ void D3D12Backend::Present(const uint32_t front[6], uint64_t ui_frame) {
     if (tracing) sample.at[11] = PresentTrace::Now();
     next.alloc->Reset();
     next.garbage.clear();
+    RecycleUiSlots(next);
     Recycle(next.ring);
     Recycle(next.texels);
     if (texturedumper::Update()) ReleasePackTextures();
@@ -4139,5 +4235,15 @@ bool D3D12Backend::QueryResult(uint32_t q, uint32_t& samples) {
 }  // namespace
 
 std::unique_ptr<Backend> CreateBackend() { return std::make_unique<D3D12Backend>(); }
+
+uint64_t CreateUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba) {
+    return g_ui_frame_backend ? g_ui_frame_backend->MakeUiTexture(width, height, rgba) : 0;
+}
+
+void DestroyUiTexture(uint64_t texture) {
+    if (!texture) return;
+    std::lock_guard lock(app::UiLock());
+    if (g_ui_backend) g_ui_backend->QueueUiTextureDelete(texture);
+}
 
 }  // namespace gpu

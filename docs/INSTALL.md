@@ -1,6 +1,6 @@
 # Installation and saves
 
-[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.2.1.md)
+[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.3.md)
 
 ## Windows requirements
 
@@ -49,35 +49,40 @@ Move the **whole folder** together. Leave the installation-state folders in plac
 The native Linux package keeps **Condemned2**, **hdd**, and **settings.toml** directly in the package root, alongside **BloodierEdition.sh**. Its **assets** and **launcher** folders serve the same purposes as on Windows. Keep its bundled **lib**, **compiler**, **payload**, and other support folders together.
 
 <a id="upgrading-to-02"></a>
+<a id="upgrading-to-021"></a>
 
-## Upgrading to 0.2.1
+## Upgrading to 0.3
 
-Launchers distributed with **0.1 and 0.2 only link to downloads**. Use the manual steps below once to receive the new **Install update** feature. Later compatible releases can be installed from the updated launcher.
+From **0.2.1 or later**, use **Check for updates**, then **Install update** when a newer compatible release is available. Follow [the launcher update steps](#updates-from-the-launcher) below. Back up saves and settings first.
+
+Launchers distributed with **0.1 and 0.2 only link to downloads**. Use the manual steps below once to receive **Install update**. These steps also allow a manual upgrade from a newer version.
 
 1. Quit the game normally and close the launcher. Back up the complete save folder and settings file listed below.
-2. Download the **0.2.1 package for the same platform** as your installation. Open the archive's top-level folder and extract its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
+2. Download the **0.3 package for the same platform** as your installation. Open the archive's top-level folder and extract its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
 3. Leave **assets**, the installation state, saves, and settings in place. Your original ISO and title update remain in **assets**; select their existing locations if needed. They do not need to be downloaded or dumped again if they still pass verification.
-4. Open the updated launcher and choose **Prepare game**. It verifies the sources, prepares the new game data, shaders, and code, then activates the verified installation. This step needs temporary free space for the new prepared data while the previous generation remains available for recovery.
+4. Open the updated launcher and choose **Prepare game**. For a runtime update, setup verifies and reuses your installed game data in place, then rebuilds the shaders and game code. It does not extract a second copy of unchanged game data. Keep temporary space for the download, recovery copies, shaders and code. Missing or damaged installed files, or selecting different source files, require the normal source verification and extraction process.
 5. After successful preparation, setup removes superseded **installer-owned** game-data generations. Saves, settings, original ISO/title update, and unknown user files are preserved. There is no need to keep a second full installation folder. Launch the game and check your checkpoint before removing your save/settings backup.
 
 On Linux, this command strips the archive's versioned top folder while extracting into an existing installation. Replace the destination with your game folder, and run it only after closing the game and launcher:
 
 ```sh
-tar -xzf Condemned2-BloodierEdition-0.2.1-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
+tar -xzf Condemned2-BloodierEdition-0.3-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
 ```
 
 If replacement was interrupted or a package file is missing, close the game and launcher and extract the complete package contents over the same folder again. If preparation fails, resolve the reported error and use **Try again**; do not manually delete installation state or prepared data. Replacing package files is a manual operation and is not automatically rolled back. Cleanup deliberately leaves unknown files and folders untouched.
 
 Existing brightness settings are retained. If upgrading from 0.1, the gamma correction introduced in 0.2 can change the picture: check **Video Options** and readjust the slider if needed.
 
-### Later updates from the launcher
+<a id="later-updates-from-the-launcher"></a>
+
+### Updates from the launcher
 
 1. Quit the game normally and back up your saves and settings.
 2. Choose **Check for updates**. Read the release notes through **View release** if needed.
 3. If a newer compatible package is offered, choose **Install update**. The launcher downloads and checks the package, then restarts to replace its files and prepare the new game.
 4. Wait for preparation to finish, then choose **Play** and check your checkpoint.
 
-Downloads can be cancelled before installation is handed off. A failed download leaves the existing installation available. If package replacement is interrupted, reopen the launcher for recovery; leave **launcher/update** and its recovery files in place until it finishes. Modified package files are reported instead of overwritten. Saves, settings, original sources, prepared game data and unrelated files stay in place. Temporary space is required for the download, recovery copies and preparation; old installer-owned game-data generations are removed only after successful preparation.
+Downloads can be cancelled before installation is handed off. A failed download leaves the existing installation available. If package replacement is interrupted, reopen the launcher for recovery; leave **launcher/update** and its recovery files in place until it finishes. Modified package files are reported instead of overwritten. Saves, settings, original sources, prepared game data and unrelated files stay in place. Runtime updates reuse verified installed game files and rebuild shaders/code; they do not need to re-extract unchanged game data. Temporary space is still required for the download, recovery copies and preparation. Old installer-owned game-data generations are removed only after successful preparation.
 
 ## Saves and settings
 
@@ -155,7 +160,7 @@ Release packages contain no recorded logs, captures, crash dumps, or test output
 
 ## Experimental native Linux
 
-Download **Condemned2-BloodierEdition-0.2.1-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
+Download **Condemned2-BloodierEdition-0.3-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
 
 1. Extract the `.tar.gz` **on Linux** into a new, empty, writable folder on a native Linux filesystem such as ext4. Keep executable permissions and the complete folder structure. Do not install or run from WSL's Windows-mounted filesystem.
 2. Create an **assets** folder inside the extracted package if it is absent. Copy your original supported ISO and matching title update there, or select their existing locations in the launcher. Do not copy old prepared data or installation metadata.
@@ -172,4 +177,4 @@ The launcher bundles Python, GTK and the compilation tools; you do not need to i
 
 **Steam Deck:** perform these steps in Desktop Mode on the internal Linux filesystem or an ext4-formatted card. Add **BloodierEdition.sh** as a non-Steam shortcut, set the shortcut's working directory to the extracted folder, and leave forced Proton compatibility disabled. This native package does not require Wine or Proton. Steam Deck performance, controls, audio and suspend/resume remain unverified on hardware.
 
-This is a native Linux path, without Wine or Proton. The experimental 0.2.1 build includes the launcher updater, AO/HDR settings and FMV cursor changes alongside the retained 0.2 fixes. Native compilation and focused component tests passed; HDR output on native Linux hardware remains unverified. Earlier Linux builds have been exercised under WSLg, but broad Linux and Steam Deck hardware, performance, controls, audio, and suspend/resume testing remains outstanding. Follow the notes for the specific Linux package you download.
+This is a native Linux path, without Wine or Proton. The experimental 0.3 build includes the new investigation prompts and controller families alongside the launcher updater, AO/HDR settings and earlier fixes. AO and HDR default to Off. Native compilation and focused component tests passed; physical-controller acceptance of the new prompts and HDR output on native Linux hardware remain unverified. Earlier Linux builds have been exercised under WSLg, but broad Linux and Steam Deck hardware, performance, controls, audio, and suspend/resume testing remains outstanding. Follow the notes for the specific Linux package you download.

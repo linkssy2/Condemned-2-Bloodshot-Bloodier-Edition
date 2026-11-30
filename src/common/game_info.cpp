@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "input.h"
 #include "settings_menu.h"
+#include "rexliveless.h"
 #include "graphics_settings.h"
 #include "afterimage_shader.h"
 #include "pc_save.h"
@@ -18,8 +19,8 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xex with its folders beside it.",
     .images = {{"default.xex", "Condemned2"}},  // each recompiled xex and its exe, for title launches
-    .options = {{"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}},
-    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); },
+    .options = {{"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}},
+    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); condemned2::SetRagdollChangesEnabled(condemned2::gRagdollChanges); },
     .save = [](void* table) { condemned2::SaveInputSettings(table); condemned2::SaveViewSettings(table); },
     // This TU keeps its camera and GFx stage at 16:9 even in SD video mode.
     // Preserve its proportions on every display, including legacy aspect=4:3 settings.
@@ -30,18 +31,20 @@ const app::GameInfo app::kGame = {
         condemned2::InstallSaveStorageObservers();
     },
     .loaded = nullptr,                    // image in memory, before its entry point runs
-    .window = condemned2::SettingsWindow,
-    .message = condemned2::SettingsMessage,
-    .ui = condemned2::DrawSettingsMenu,
-    .pad = condemned2::KeyboardPad,        // keyboard merged with the configured controller
+    .window = condemned2::RexLivelessWindow,
+    .message = condemned2::RexLivelessMessage,
+    .ui = condemned2::DrawRexLiveless,
+    .pad = condemned2::RexLivelessPad,        // keyboard merged with the configured controller
     .rumble = nullptr,                    // changes a rumble before it is set
     .compiler_colours = {},               // first start compiler window, 0xFFRRGGBB as the F10 menu; 0 the default
     .languages = {app::kEnglish, app::kSpanish},
     .data_dir = [](const std::filesystem::path& portable,std::filesystem::path& selected,std::string& error) {
         if(!condemned2::SelectPcSaveDirectory(portable,selected,error))return false;
         condemned2::InitializeSaveHistory(selected,condemned2::GetPcSaveInfo().save_folder);
+        condemned2::InitializeRexLiveless(selected);
         return true;
     },
     .capture_ui_frame = condemned2::CaptureNativePromptFrame,
     .begin_ui_frame = condemned2::BeginNativePromptFrame,
+    .shutdown = condemned2::ShutdownRexLiveless,
 };

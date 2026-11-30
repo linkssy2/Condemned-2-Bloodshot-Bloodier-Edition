@@ -1,6 +1,7 @@
 #include "xdk/hle.h"
 #include "common/input.h"
 #include "input_hooks.h"
+#include "app/host_window.h"
 
 #include <atomic>
 #include <bit>
@@ -9,10 +10,15 @@
 PPC_EXTERN_FUNC(__imp__sub_82306DD8);
 PPC_EXTERN_FUNC(__imp__sub_822D3038);
 PPC_EXTERN_FUNC(__imp__sub_82302DB0);
+PPC_EXTERN_FUNC(__imp__sub_826B74B8);
+PPC_EXTERN_FUNC(__imp__sub_823B0468);
 
 namespace {
 std::atomic<bool> simulation_paused{false};
+std::atomic<uint32_t> player_menu_owner{0};
+std::atomic<uint64_t> player_menu_until{0};
 std::atomic<uint64_t> gun_melee_firearm{0};
+thread_local uint32_t pending_gun_bash=0, active_gun_bash=0;
 enum class SavePause { None, Paused, Resuming };
 std::atomic<SavePause> save_pause{SavePause::None};
 bool TraceInput() {
@@ -22,7 +28,8 @@ bool TraceInput() {
 
 bool Gameplay() {
     return kernel::R32(0x82936328) == 2 && kernel::R8(0x829363E4) == 0 &&
-           !simulation_paused.load(std::memory_order_relaxed);
+           !simulation_paused.load(std::memory_order_relaxed) &&
+           app::HostTicks() >= player_menu_until.load(std::memory_order_relaxed);
 }
 bool InputRange(uint32_t address,uint32_t size) {
     if(!kernel::g_base||!address||address>UINT32_MAX-size)return false;
@@ -127,15 +134,38 @@ void C2ObserveGunMelee(PPCContext& ctx,uint8_t*) {
     if(!LocalInputPlayer(player))return;
     const uint32_t weapon=GunMeleeWeapon(player);
     if(!weapon||kernel::R32(player+216)!=component) {condemned2::ObserveGunMelee(0,0,false);return;}
-    condemned2::ObserveGunMelee(player,weapon,kernel::R32(component+1584)==12);
+    const uint32_t modifier=kernel::R32(component+1584);
+    condemned2::ObserveGunMelee(player,weapon,modifier==11||modifier==12);
 }
 
 // This site is reached only when native Fire dispatches to the current weapon.
 void C2CompleteGunMelee(PPCContext& ctx,uint8_t*) {
+    pending_gun_bash=0;
     if(!ClientInputContext())return;
     const uint32_t player=uint32_t(ctx.r[30]),weapon=uint32_t(ctx.r[28]);
-    if(LocalInputPlayer(player)&&weapon&&GunMeleeWeapon(player)==weapon)
-        condemned2::CompleteGunMelee(player,weapon);
+    if(LocalInputPlayer(player)&&weapon&&GunMeleeWeapon(player)==weapon&&
+       condemned2::CompleteGunMelee(player,weapon)) pending_gun_bash=weapon;
+}
+
+// The dispatch hook above immediately precedes this call; scope its one-shot
+// authorization to this weapon invocation, including early exits and nesting.
+PPC_FUNC(sub_823B0468) {
+    const uint32_t request=pending_gun_bash;
+    pending_gun_bash=0;
+    struct Restore { uint32_t prior; ~Restore(){active_gun_bash=prior;} } restore{active_gun_bash};
+    active_gun_bash=request==uint32_t(ctx.r[3])?request:0;
+    __imp__sub_823B0468(ctx,base);
+}
+
+PPC_FUNC(sub_826B74B8) {
+    const bool standing_bash=active_gun_bash&&uint32_t(ctx.lr)==0x823B0610&&ClientInputContext();
+    __imp__sub_826B74B8(ctx,base);
+    // Only the hook-attack restriction changes; native CS_Attack still owns
+    // animation, damage and replication. All other mode queries stay native.
+    if(standing_bash) {
+        if(ctx.r[3]&&TraceInput())LOGR("gun melee: dedicated standing attack accepted weapon=%08X",active_gun_bash);
+        ctx.r[3]=0;
+    }
 }
 
 // 822D1620: r29 is native paused; r11 is the packet's non-save pause bit.
@@ -156,6 +186,17 @@ bool C2SkipCheckpointLoadingFlag(PPCContext& ctx, uint8_t*) {
 }
 
 namespace condemned2 {
+void ObservePlayerMenu(uint32_t movie, bool active) {
+    if (active) {
+        player_menu_owner.store(movie);
+        // Multiplayer menus leave the simulation running. Expire ownership if
+        // their movie disappears without another display callback.
+        player_menu_until.store(app::HostTicks()+250);
+    } else if (player_menu_owner.load()==movie) {
+        player_menu_until.store(0);
+        player_menu_owner.store(0);
+    }
+}
 bool FullscreenVideoActive() {
     // Attract keeps its menu timeline alive; gameplay movies use the separate
     // fullscreen handle tested by 82327CE8, not camera/input suppression.

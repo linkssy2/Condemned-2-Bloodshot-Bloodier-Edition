@@ -44,7 +44,7 @@ void TitleSave(void* value) {
     table.insert_or_assign("input_bindings", toml::table{{"move_forward", toml::array{87, 0}}});
     condemned2::SaveViewSettings(value);
 }
-void TitleLoad(const void* value) { ++loads; condemned2::LoadViewSettings(value); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); }
+void TitleLoad(const void* value) { ++loads; condemned2::LoadViewSettings(value); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); condemned2::SetRagdollChangesEnabled(condemned2::gRagdollChanges); }
 std::string Read(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -55,7 +55,7 @@ void Write(const std::filesystem::path& file, const std::string& contents) {
 }
 }
 namespace app {
-const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
+const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
 std::filesystem::path ExeDir() { return test_root; }
 void* Window() { return nullptr; }
 #ifndef _WIN32
@@ -100,16 +100,21 @@ int main() {
     Check(!std::filesystem::exists(temporary), "success leaves no temporary file");
     Check(parsed["motion_blur"].value<bool>() == true, "title option defaults to saved motion blur on");
     Check(parsed["film_grain"].value<bool>() == true, "film grain defaults to saved on");
+    Check(parsed["ragdoll_changes"].value<bool>() == true && condemned2::RagdollChangesEnabled(),"ragdoll changes default On persists");
+    condemned2::SetRagdollChangesEnabled(false);
     motion_blur = film_grain = false;
     Check(app::Save(&error) && toml::parse_file(file.string())["motion_blur"].value<bool>() == false,
           "motion blur off persisted by production option serializer");
     Check(toml::parse_file(file.string())["film_grain"].value<bool>() == false,"film grain off persisted");
+    Check(toml::parse_file(file.string())["ragdoll_changes"].value<bool>() == false,"ragdoll changes Off persists");condemned2::SetRagdollChangesEnabled(true);
     motion_blur = film_grain = true; app::Load();
     Check(!motion_blur, "motion blur off restored through production Load");
     Check(!film_grain,"film grain off restored through production Load");
+    Check(!condemned2::RagdollChangesEnabled(),"ragdoll Off reload reaches live atomic gate");condemned2::SetRagdollChangesEnabled(true);
     motion_blur = film_grain = true;
     Check(app::Save(&error), "motion blur on saved after off");
     motion_blur = film_grain = false; app::Load();
+    Check(condemned2::RagdollChangesEnabled(),"ragdoll On reload reaches live atomic gate");
     Check(motion_blur, "motion blur on round trips through production Load");
     Check(film_grain,"film grain on round trips through production Load");
     const condemned2::ViewPreferences custom_view{135, 110, false, 125, 0xDA1234, true, false, 125};
@@ -269,6 +274,10 @@ int main() {
     Check(!app::Save(&error) && error.find("callback failed") != std::string::npos, "title callback failure observable");
     Check(Read(file) == original, "callback failure preserves old file");
     fail_callback = false;
+    condemned2::SetRagdollChangesEnabled(false);Write(file,"ragdoll_changes = 'false'\n");app::Load();
+    Check(!condemned2::RagdollChangesEnabled(),"malformed ragdoll setting preserves current valid preference");
+    condemned2::SetRagdollChangesEnabled(true);Write(file,"unknown_root = true\n");app::Load();
+    Check(condemned2::RagdollChangesEnabled(),"older settings without ragdoll option retain default On");
     Write(file, "invalid = [\n"); original = Read(file);
     Check(!app::Save(&error), "malformed original rejected without overwriting it");
     Check(Read(file) == original && !std::filesystem::exists(temporary), "malformed original unchanged and no temporary remains");

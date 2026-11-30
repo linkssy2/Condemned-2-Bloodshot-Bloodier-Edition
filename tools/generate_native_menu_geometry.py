@@ -12,7 +12,7 @@ spec = importlib.util.spec_from_file_location("gfx_geometry", ROOT / "evidence/p
 geometry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(geometry)
 SELECTED = {
-    "main": [312, 342, 372, 403, 430, 579, 595, 634, 641, 892, 907, 982, 997, 1030, 1035, 1076],
+    "main": [312, 342, 372, 403, 430, 522, 579, 595, 634, 641, 892, 907, 982, 997, 1030, 1035, 1076],
     "menuitems": [18],
     "player_menus": [195, 424, 492, 499, 505, 518, 552, 645, 667, 692, 706, 777, 796, 805, 810, 815],
     "player_tutorialscreen": [125],

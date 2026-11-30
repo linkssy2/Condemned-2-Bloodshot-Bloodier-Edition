@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "codegen_io.h"
 
 #include <algorithm>
 #include <cctype>
@@ -9,16 +10,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// rewriting identical files would force a full rebuild of the generated code
-void WriteIfChanged(const fs::path& p, const std::string& text) {
-    std::ifstream in(p, std::ios::binary);
-    if (in) {
-        std::string old((std::istreambuf_iterator<char>(in)), {});
-        if (old == text) return;
-    }
-    std::ofstream out(p, std::ios::binary);
-    out << text;
-}
+using codegen_io::WriteIfChanged;
 
 // a symbol missing from this image gets a placeholder address whose body traps, so a host override still links
 constexpr uint32_t kAbsentBase = 0xFFFF0000;

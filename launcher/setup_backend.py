@@ -42,10 +42,11 @@ CODE_FILES = (GAME_CODE, "compiler/work/Condemned2/built.txt",
 
 
 def child_environment(root):
-    """Native helpers must not inherit the launcher's private Python/GTK libraries."""
+    """Keep native launches free of inherited test modes and launcher libraries."""
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(("XEX_TRACE", "C2_"))
-           and key.upper() not in {"XEX_PERF", "XEX_CAPTURE_DIR"}}
+           and key.upper() not in {"XEX_PERF", "XEX_CAPTURE_DIR", "REXLIVELESS_MOCK",
+                                   "REXLIVELESS_FORCE_RELAY", "REXGLUE_GUIDE_DATA"}}
     if LINUX:
         for key in ("PYTHONHOME", "PYTHONPATH", "GI_TYPELIB_PATH", "GDK_PIXBUF_MODULE_FILE",
                     "GSETTINGS_SCHEMA_DIR", "FONTCONFIG_FILE", "FONTCONFIG_PATH"):
@@ -680,7 +681,7 @@ class Backend:
         except (OSError, ValueError, KeyError) as error:
             return dict(path=str(selected or ""), valid=False, message=str(error))
 
-    def install_state(self, deep=False):
+    def install_state(self, deep=False, *, game_only=False):
         active_path = inside(self.state, "active.json")
         if LINUX:
             try:
@@ -711,7 +712,7 @@ class Backend:
                 require(path.is_file() and path.stat().st_size == item.get("size"), f"Installed file is missing or changed: {item['path']}")
                 if key != "default.xex":
                     require(item["size"] == expected[key]["size"], "Invalid installed file size.")
-                if deep or path.stat().st_mtime_ns != item.get("mtime_ns"):
+                if deep or game_only or path.stat().st_mtime_ns != item.get("mtime_ns"):
                     self.progress("checking", f"Checking {item['path']}", index / len(listed))
                     require(verify_file(path, item["sha256"], self.cancelled), f"Installed file failed verification: {item['path']}")
             prepared = manifest.get("prepared", [])
@@ -719,6 +720,10 @@ class Backend:
                     all(isinstance(item, dict) for item in prepared) and
                     {item.get("path") for item in prepared} == {self.runtime_path, self.game_code_path, self.cache_path},
                     "Installation preparation is incomplete.")
+            require(manifest.get("schema") == 1 and manifest.get("title_id") == "534507EF",
+                    "Installation preparation is incomplete.")
+            if game_only:
+                return dict(ready=True, game=active["game"], message="Installed game data verified.")
             for item in prepared:
                 path = inside(self.root, item["path"])
                 if item["path"] == self.cache_path:
@@ -728,7 +733,6 @@ class Backend:
                 require(verify_file(path, item["sha256"], self.cancelled), f"Prepared file changed: {item['path']}")
                 if LINUX:
                     native_binary(path, shared=item["path"] == self.game_code_path)
-            require(manifest.get("schema") == 1, "Installation preparation is incomplete.")
             return dict(ready=True, game=active["game"], message="Ready to play.")
         except Cancelled:
             raise
@@ -955,8 +959,11 @@ class Backend:
         cache = inside(self.root, self.cache_path)
         backup = inside(stage, ".setup/previous-shaders.bin")
         active = self.state / "active.json"
-        if active.exists() and read_json(active).get("game") == relative:
+        if self.transaction_committed(record):
             require(shader_cache_ready(cache), "Committed shader cache is invalid; repair is required.")
+            if "new_manifest" in record:
+                require(verify_file(stage / ".setup-manifest.json", record["new_manifest"]),
+                        "Committed installation manifest changed.")
             atomic_json(path, dict(schema=1, game=relative, phase="complete"))
             return
         require(verify_file(active, record.get("previous_active")) if active.exists() else record.get("previous_active") is None,
@@ -964,6 +971,20 @@ class Backend:
         current = next((expected for expected in (record.get("new_cache"), record.get("old_cache"))
                         if expected is not None and verify_file(cache, expected)), None) if cache.exists() else None
         require(not cache.exists() or current is not None, "Shader cache changed during recovery; nothing was overwritten.")
+        # A runtime update retains the game directory, but its manifest still
+        # changes atomically with the active pointer. Restore it before code.
+        if "previous_manifest" in record:
+            manifest = inside(stage, ".setup-manifest.json")
+            saved = inside(stage, ".setup/previous-manifest.json")
+            require(not manifest.exists() or any(verify_file(manifest, value) for value in
+                    (record["previous_manifest"], record.get("new_manifest"))),
+                    "Installation manifest changed during recovery; nothing was overwritten.")
+            if saved.exists():
+                require(verify_file(saved, record["previous_manifest"]), "Manifest backup changed during recovery.")
+                os.replace(saved, manifest)
+            else:
+                require(verify_file(manifest, record["previous_manifest"]),
+                        "Previous installation manifest is missing; recovery stopped safely.")
         if backup.exists():
             require(verify_file(backup, record.get("old_cache")), "Shader backup changed during recovery.")
             os.replace(backup, cache)
@@ -971,16 +992,45 @@ class Backend:
             require(current == record["old_cache"], "The previous shader cache is missing; recovery stopped safely.")
         elif cache.exists():
             cache.unlink()
-        atomic_json(path, dict(schema=1, game=relative, phase="extracting"))
+        atomic_json(path, dict(schema=1, game=relative,
+                              phase="complete" if "previous_manifest" in record else "extracting"))
+
+    def transaction_committed(self, record):
+        active = self.state / "active.json"
+        if not active.exists():
+            return False
+        value = read_json(active)
+        if value.get("game") != record["game"]:
+            return False
+        if "commit_id" not in record:
+            require(not any(name in record for name in ("new_manifest", "previous_manifest", "staged_manifest", "scratch")),
+                    "Installation commit identity is missing; recovery stopped safely.")
+            return True  # Recovery of older, separate-generation installs.
+        identity = record["commit_id"]
+        require(isinstance(identity, str) and re.fullmatch(r"[0-9a-f]{32}", identity),
+                "Invalid installation commit identity.")
+        return value.get("commit_id") == identity
 
     def commit(self, stage, relative, cache_source, manifest_path):
         cache = inside(self.root, self.cache_path); cache.parent.mkdir(parents=True, exist_ok=True)
         backup = inside(stage, ".setup/previous-shaders.bin")
         require(not backup.exists(), "An earlier shader backup still needs recovery.")
         active = self.state / "active.json"
+        code_record = read_json(self.state / "code.json")
+        require(code_record.get("game") == relative, "Code and installation transactions differ.")
         record = dict(schema=1, game=relative, phase="committing", cache=self.cache_path, new_cache=file_hash(cache_source, self.cancelled),
                       old_cache=file_hash(cache, self.cancelled) if cache.exists() else None,
-                      previous_active=file_hash(active, self.cancelled) if active.exists() else None)
+                      previous_active=file_hash(active, self.cancelled) if active.exists() else None,
+                      commit_id=code_record["commit_id"], new_manifest=file_hash(manifest_path, self.cancelled))
+        reuse = manifest_path != stage / ".setup-manifest.json"
+        if reuse:
+            require(active.exists() and read_json(active).get("game") == relative,
+                    "Runtime update installation changed.")
+            record["previous_manifest"] = read_json(active).get("manifest_sha256")
+            require(verify_file(stage / ".setup-manifest.json", record["previous_manifest"], self.cancelled),
+                    "Previous installation manifest changed.")
+            require(not inside(stage, ".setup/previous-manifest.json").exists(),
+                    "An earlier manifest backup still needs recovery.")
         self.cancelled()
         atomic_json(self.state / "pending.json", record)
         try:
@@ -988,8 +1038,11 @@ class Backend:
             if cache.exists():
                 os.replace(cache, backup)
             os.replace(cache_source, cache)
+            if reuse:
+                os.replace(stage / ".setup-manifest.json", stage / ".setup/previous-manifest.json")
+                os.replace(manifest_path, stage / ".setup-manifest.json")
             atomic_json(active, dict(schema=1, title_id="534507EF", game=relative,
-                                     manifest_sha256=file_hash(manifest_path)))
+                                     manifest_sha256=record["new_manifest"], commit_id=record["commit_id"]))
             atomic_json(self.state / "pending.json", dict(schema=1, game=relative, phase="complete"))
         except BaseException:
             self.recover_commit()
@@ -1006,7 +1059,7 @@ class Backend:
         require(read_json(stage / ".setup-owner.json") == dict(schema=1, product="Condemned2", transaction=stage.name),
                 "Unowned code recovery folder.")
         active = self.state / "active.json"
-        if active.exists() and read_json(active).get("game") == relative:
+        if self.transaction_committed(record):
             journal.unlink()  # The new code and installation were committed together.
             return
         require(verify_file(active, record.get("previous_active")) if active.exists() else record.get("previous_active") is None,
@@ -1015,47 +1068,107 @@ class Backend:
         require(isinstance(entries, list) and len(entries) == len(self.code_files) and
                 all(isinstance(item, dict) for item in entries) and
                 [item.get("path") for item in entries] == list(self.code_files), "Invalid code recovery file list.")
-        # Validate every backup before restoring any file. Copies keep recovery repeatable after interruption.
-        for index, item in enumerate(entries):
-            if item.get("sha256") is not None:
-                require(verify_file(inside(stage, f".setup/code-backup/{index}"), item["sha256"]), "Code backup changed.")
-        for index, item in enumerate(entries):
-            target = inside(self.root, item["path"])
-            if item.get("sha256") is None:
-                target.unlink(missing_ok=True)
-            else:
-                backup = inside(stage, f".setup/code-backup/{index}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temporary = target.with_name(target.name + ".restore-" + uuid.uuid4().hex)
-                try:
-                    shutil.copy2(backup, temporary)
-                    require(verify_file(temporary, item["sha256"]), "Restored code failed readback verification; recovery can be retried.")
-                    os.replace(temporary, target)
-                finally:
-                    temporary.unlink(missing_ok=True)
+        staged_manifest = inside(stage, ".setup/runtime-manifest.json")
+        if "staged_manifest" in record and staged_manifest.exists():
+            require(verify_file(staged_manifest, record["staged_manifest"]),
+                    "Staged runtime manifest changed during recovery.")
+        scratch = record.get("scratch", {})
+        require(isinstance(scratch, dict) and len(scratch) <= 2 and
+                all(isinstance(name, str) and re.fullmatch(r"\.setup/shaders-[0-9a-f]{32}/(?:shader-preparation\.json|cache/shaders\.bin)", name)
+                    and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in scratch.items()),
+                "Invalid runtime preparation scratch record.")
+        for name, sha in scratch.items():
+            target = inside(stage, name)
+            require(not target.exists() or verify_file(target, sha), "Runtime preparation scratch file changed.")
+        if record.get("restored") is True:
+            for item in entries:
+                target = inside(self.root, item["path"])
+                require(not target.exists() if item.get("sha256") is None else verify_file(target, item["sha256"]),
+                        "Restored code changed before recovery cleanup.")
+        else:
+            # Validate every backup before restoring any file. Copies keep recovery repeatable after interruption.
+            for index, item in enumerate(entries):
+                if item.get("sha256") is not None:
+                    require(verify_file(inside(stage, f".setup/code-backup/{index}"), item["sha256"]), "Code backup changed.")
+            for index, item in enumerate(entries):
+                target = inside(self.root, item["path"])
+                if item.get("sha256") is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    backup = inside(stage, f".setup/code-backup/{index}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    temporary = target.with_name(target.name + ".restore-" + uuid.uuid4().hex)
+                    try:
+                        shutil.copy2(backup, temporary)
+                        require(verify_file(temporary, item["sha256"]), "Restored code failed readback verification; recovery can be retried.")
+                        os.replace(temporary, target)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            if scratch:
+                record["restored"] = True
+                atomic_json(journal, record)
+        if "staged_manifest" in record:
+            staged_manifest.unlink(missing_ok=True)
+        for name in scratch:
+            inside(stage, name).unlink(missing_ok=True)
+        for name in sorted({parent.as_posix() for name in scratch for parent in Path(name).parents
+                            if parent.as_posix() not in (".", ".setup")}, key=len, reverse=True):
+            folder = inside(stage, name)
+            if folder.exists() and not any(folder.iterdir()): folder.rmdir()
+        if scratch:
+            for index, item in enumerate(entries):
+                if item.get("sha256") is not None:
+                    backup = inside(stage, f".setup/code-backup/{index}")
+                    if backup.exists():
+                        require(verify_file(backup, item["sha256"]), "Code backup changed before cleanup.")
+                        backup.unlink()
+            folder = inside(stage, ".setup/code-backup")
+            if folder.exists() and not any(folder.iterdir()): folder.rmdir()
         journal.unlink()
 
     @contextmanager
-    def code_transaction(self, stage, relative):
-        entries = []
-        for index, name in enumerate(self.code_files):
-            source = inside(self.root, name)
-            sha = None
-            if source.exists():
-                backup = inside(stage, f".setup/code-backup/{index}")
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                copied = hashlib.sha256()
-                with source_file(source) as stream, backup.open("wb") as target:
-                    while chunk := stream.read(CHUNK):
-                        self.cancelled(); target.write(chunk); copied.update(chunk)
-                    target.flush(); os.fsync(target.fileno())
-                shutil.copystat(source, backup)
-                sha = copied.hexdigest()
-                require(verify_file(backup, sha, self.cancelled), "Code backup failed readback verification.")
-            entries.append(dict(path=name, sha256=sha))
-        active = self.state / "active.json"
-        atomic_json(self.state / "code.json", dict(schema=1, game=relative, files=entries,
-                    previous_active=file_hash(active, self.cancelled) if active.exists() else None))
+    def code_transaction(self, stage, relative, *, scratch=None):
+        entries, created = [], []
+        active, journal = self.state / "active.json", self.state / "code.json"
+        previous_active = file_hash(active, self.cancelled) if active.exists() else None
+        commit_id = uuid.uuid4().hex
+        require(not journal.exists(), "Code recovery is still pending.")
+        try:
+            for index, name in enumerate(self.code_files):
+                source = inside(self.root, name)
+                sha = None
+                if source.exists():
+                    backup = inside(stage, f".setup/code-backup/{index}")
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    copied = hashlib.sha256()
+                    with source_file(source) as stream, backup.open("xb" if scratch else "wb") as target:
+                        if scratch: created.append((backup, copied))
+                        while chunk := stream.read(CHUNK):
+                            self.cancelled(); target.write(chunk); copied.update(chunk)
+                        target.flush(); os.fsync(target.fileno())
+                    shutil.copystat(source, backup)
+                    sha = copied.hexdigest()
+                    require(verify_file(backup, sha, self.cancelled), "Code backup failed readback verification.")
+                entries.append(dict(path=name, sha256=sha))
+            atomic_json(journal, dict(schema=1, game=relative, files=entries, commit_id=commit_id,
+                                      scratch=scratch or {}, previous_active=previous_active))
+        except BaseException:
+            # Publication may have succeeded immediately before an I/O error.
+            # In that case use the journal, never discard its backup authority.
+            if journal.exists():
+                require(read_json(journal).get("commit_id") == commit_id, "Code recovery transaction changed.")
+                self.recover_code()
+                raise
+            # A cancelled backup has no recovery authority yet. Remove only
+            # bytes this call exclusively created and can still identify.
+            for backup, copied in created:
+                try:
+                    if verify_file(backup, copied.hexdigest()): backup.unlink()
+                except (OSError, ValueError):
+                    pass
+            folder = inside(stage, ".setup/code-backup")
+            if scratch and folder.is_dir() and not any(folder.iterdir()): folder.rmdir()
+            raise
         try:
             yield
         finally:
@@ -1168,7 +1281,7 @@ class Backend:
                     require(isinstance(temporary, dict) and len(temporary) <= 128, "Invalid temporary file record.")
                     for name, sha in temporary.items():
                         require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) and
-                                (name in (".setup/base/default.xex", ".setup/update/default.xexp", ".setup/previous-shaders.bin") or
+                                (name in (".setup/base/default.xex", ".setup/update/default.xexp", ".setup/previous-shaders.bin", ".setup/previous-manifest.json") or
                                  re.fullmatch(r"\.setup/code-backup/[0-2]", name) or
                                  re.fullmatch(r"\.setup/shaders-[0-9a-f]{32}/(?:shader-preparation\.json|cache/shaders\.bin)", name)) and
                                 (name not in allowed or allowed[name] == sha), "Invalid temporary file path or hash.")
@@ -1242,6 +1355,78 @@ class Backend:
             message += " Unrecognized files were preserved. Play retries cleanup."
         return message
 
+    def runtime_update_source(self, iso=None, tu=None):
+        """Use only verified installed bytes when the bundled runtime changed.
+
+        Frontends pass auto-detected source paths back to prepare. Matching the
+        manifest's imported paths preserves that flow; a different chosen source
+        always takes the normal source-validation and installation path.
+        """
+        pending = self.state / "pending.json"
+        if pending.exists() and read_json(pending).get("phase") != "complete":
+            return None
+        result = self.install_state(deep=True, game_only=True)
+        if not result["ready"]:
+            return None
+        stage = inside(self.root, result["game"])
+        active = read_json(self.state / "active.json")
+        manifest_path = inside(stage, ".setup-manifest.json")
+        require(verify_file(manifest_path, active.get("manifest_sha256"), self.cancelled),
+                "Installed manifest changed during verification.")
+        manifest = read_json(manifest_path)
+        runtime = next(item for item in manifest["prepared"] if item["path"] == self.runtime_path)
+        if verify_file(inside(self.root, self.runtime_path), runtime.get("sha256"), self.cancelled):
+            return None
+        for selected, kind in ((iso, "iso"), (tu, "tu")):
+            name = manifest.get(kind)
+            if not isinstance(name, str) or not name.startswith("assets/"):
+                return None
+            original = inside(self.root, name)
+            if original.parent != self.assets or selected and no_links(selected) != original:
+                return None
+        require(read_json(stage / ".setup-owner.json") ==
+                dict(schema=1, product="Condemned2", transaction=stage.name),
+                "Runtime update folder is not owned by this installer.")
+        # A prior successful commit may have been interrupted during cleanup.
+        # Only its recorded, hash-verified scratch is eligible for removal.
+        self.cleanup_installed()
+        self.cancelled()
+        reserved = [inside(stage, name) for name in (".setup/previous-shaders.bin", ".setup/previous-manifest.json",
+                                                     ".setup/runtime-manifest.json")]
+        backups = inside(stage, ".setup/code-backup")
+        if any(path.exists() for path in reserved) or backups.exists() and (not backups.is_dir() or any(backups.iterdir())):
+            return None  # Repair in a new generation; never overwrite uncertain backups.
+        return result["game"], stage, manifest
+
+    def discard_shader_work(self, stage, output):
+        """Best-effort cleanup of the two outputs in this call's fresh directory.
+
+        Unknown/linked files are retained. A hard termination before the code
+        journal exists may leave scratch behind; it is never guessed at later.
+        """
+        try:
+            require(re.fullmatch(r"\.setup/shaders-[0-9a-f]{32}", output.relative_to(stage).as_posix()),
+                    "Invalid shader scratch directory.")
+            known = []
+            for name in ("shader-preparation.json", "cache/shaders.bin"):
+                path = inside(output, name)
+                if path.exists():
+                    with source_file(path) as stream:
+                        require(os.fstat(stream.fileno()).st_nlink == 1, "Linked scratch file was preserved.")
+                        identity = fingerprint(stream)
+                        sha = digest(stream)
+                        require(fingerprint(stream) == identity, "Scratch file changed.")
+                    known.append((path, identity, sha))
+            for path, identity, sha in known:
+                with source_file(path) as stream:
+                    require(fingerprint(stream) == identity and digest(stream) == sha, "Scratch file changed.")
+                path.unlink()
+            for folder in (output / "cache", output, stage / ".setup"):
+                no_links(folder)
+                if folder.is_dir() and not any(folder.iterdir()): folder.rmdir()
+        except (OSError, ValueError):
+            pass  # Preserve uncertain output; do not mask the original failure.
+
     def prepare(self, iso=None, tu=None):
         with self.lock(), ExitStack() as held:
             self.cancelled()
@@ -1261,6 +1446,15 @@ class Backend:
                 native_dependencies(self.root, [runtime, shader, patcher, *(
                     inside(self.root, "compiler/" + name) for name in ("xex_recomp", "clang++", "ld.lld"))])
                 self.check_publication()
+            reused = self.runtime_update_source(iso, tu)
+            if reused:
+                relative, stage, manifest = reused
+                require(shutil.disk_usage(self.root).free >= 1024 ** 3,
+                        "Not enough free space to prepare the updated runtime.")
+                self.progress("checking", "Reusing verified installed game data", force=True)
+                log_dir = inside(self.state, "logs"); log_dir.mkdir(parents=True, exist_ok=True)
+                return self.prepare_runtime(stage, relative, manifest["files"], manifest["iso"], manifest["tu"],
+                                            log_dir / (uuid.uuid4().hex + ".log"), reuse=True)
             iso_path, tu_path = self.discover("iso", iso), self.discover("tu", tu)
             require(iso_path and tu_path, "Select the disc ISO and the supported title update first.")
             iso_stream = held.enter_context(iso_source(iso_path, self.cancelled))
@@ -1314,14 +1508,28 @@ class Backend:
             require(self.verify_staged(stage, stage / "default.xex", UPDATED_SHA), "Updated executable failed verification.")
             installed.append(dict(path="default.xex", size=(stage / "default.xex").stat().st_size,
                                   sha256=UPDATED_SHA, mtime_ns=(stage / "default.xex").stat().st_mtime_ns))
-            shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
+            return self.prepare_runtime(stage, relative, installed, "assets/" + imported_iso.name,
+                                        "assets/" + imported_tu.name, log)
+
+    def prepare_runtime(self, stage, relative, installed, iso, tu, log, *, reuse=False):
+        runtime = inside(self.root, self.runtime_path)
+        shader = inside(self.root, self.shader_path)
+        shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
+        require(not shader_output.exists(), "Shader preparation folder already exists.")
+        try:
             self.run_helper([shader, "--assets", stage, "--output", shader_output], "shaders", log)
             shader_info = read_json(shader_output / "shader-preparation.json")
             require(shader_info.get("schema") == 1 and shader_info.get("scope") == "guest-dxil", "Shader preparation returned invalid metadata.")
             shader_cache = shader_output / "cache/shaders.bin"
             require(shader_cache_ready(shader_cache), "Shader preparation did not produce a valid cache.")
             require(not game_running(runtime), "Close this copy of Condemned 2 before preparing its code.")
-            with self.code_transaction(stage, relative):
+            scratch = {path.relative_to(stage).as_posix(): file_hash(path, self.cancelled)
+                       for path in (shader_output / "shader-preparation.json", shader_cache)} if reuse else None
+        except BaseException:
+            if reuse: self.discard_shader_work(stage, shader_output)
+            raise
+        try:
+            with self.code_transaction(stage, relative, scratch=scratch):
                 self.run_helper([runtime, "--prepare-only", "--assets", stage], "compiling", log)
                 code = inside(self.root, self.game_code_path)
                 require(code.is_file() and code.stat().st_size > 0, "Game code preparation is incomplete.")
@@ -1331,19 +1539,32 @@ class Backend:
                 for index, item in enumerate(installed):
                     self.progress("checking", f"Verifying installed {item['path']}", index / len(installed))
                     target = inside(stage, item["path"])
-                    require(self.verify_staged(stage, target, item["sha256"]),
-                            f"Installed file failed verification: {item['path']}. Retry to replace its staged copy.")
+                    check = verify_file(target, item["sha256"], self.cancelled) if reuse else self.verify_staged(stage, target, item["sha256"])
+                    require(check,
+                            f"Installed file failed verification: {item['path']}. " +
+                            ("Reinstall from your ISO to repair game data." if reuse else "Retry to replace its staged copy."))
                     item["mtime_ns"] = target.stat().st_mtime_ns
                 prepared = [dict(path=str(path.relative_to(self.root)).replace("\\", "/"), size=path.stat().st_size,
                                  sha256=file_hash(path, self.cancelled)) for path in (runtime, code)]
                 prepared.append(dict(path=self.cache_path, size=shader_cache.stat().st_size, sha256=file_hash(shader_cache, self.cancelled)))
-                manifest_path = stage / ".setup-manifest.json"
-                atomic_json(manifest_path, dict(schema=1, title_id="534507EF", files=installed, prepared=prepared,
-                                               temporary=self.temporary_files(stage, shader_output),
-                                               iso="assets/" + imported_iso.name, tu="assets/" + imported_tu.name))
+                temporary = self.temporary_files(stage, shader_output)
+                if reuse:
+                    temporary[".setup/previous-manifest.json"] = file_hash(stage / ".setup-manifest.json", self.cancelled)
+                manifest_path = stage / ".setup/runtime-manifest.json" if reuse else stage / ".setup-manifest.json"
+                manifest = dict(schema=1, title_id="534507EF", files=installed, prepared=prepared,
+                                temporary=temporary, iso=iso, tu=tu)
+                if reuse:
+                    require(not manifest_path.exists(), "A staged runtime manifest still needs recovery.")
+                    code_record = read_json(self.state / "code.json")
+                    code_record["staged_manifest"] = hashlib.sha256((json.dumps(manifest, indent=2) + "\n").encode("utf-8")).hexdigest()
+                    atomic_json(self.state / "code.json", code_record)
+                atomic_json(manifest_path, manifest)
                 self.cancelled()
                 self.commit(stage, relative, shader_cache, manifest_path)
-            return dict(ready=True, message=self.cleanup_message("Installation complete. Ready to play."))
+        except BaseException:
+            if reuse and not (self.state / "code.json").exists(): self.discard_shader_work(stage, shader_output)
+            raise
+        return dict(ready=True, message=self.cleanup_message("Installation complete. Ready to play."))
 
     def launch(self, diagnostics=False):
         with self.lock():
