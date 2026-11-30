@@ -174,13 +174,13 @@ void WideCase(const Layout& l,float aspect,unsigned sw,unsigned sh,bool fill,uns
     if(fill)Check(bar_draws.empty()&&bar_calls.empty(),"Fill draws no black covering geometry");
     else {
         Check(bar_draws.size()==2&&bar_calls==std::vector<unsigned>({2,60,60,3}),
-              "Fit draws both untextured bars before native film and subsequent subtitles, then restores mode3");
+              "Fit draws both untextured bars after native film and before subsequent subtitles, then restores mode3");
         if(x>.001)Check(Near(bar_draws[0][2],ReadFloat(q))&&Near(bar_draws[1][0],ReadFloat(q+24)),
             "pillarbar inner edges exactly match movie with native halfpixel correction");
         else Check(Near(bar_draws[0][3],ReadFloat(q+4))&&Near(bar_draws[1][1],ReadFloat(q+52)),
             "letterbar inner edges exactly match movie with native halfpixel correction");
         const auto count=bar_calls.size();DrawMovieBars(ctx,l.quad);
-        Check(bar_calls.size()==count,"pre-video handoff consumed exactly once");
+        Check(bar_calls.size()==count,"post-video handoff consumed exactly once");
     }
     presentation_aspect=16.f/9.f;
 }
@@ -235,6 +235,8 @@ void ExactImage() {
         {0x8236793C,0x81630000},{0x823679A4,0x38810070},
         {0x8236799C,0x81630000},{0x82367978,0x38800003},{0x823679A8,0x816B0040},
         {0x82328078,0x81630000},{0x82328054,0x38800003},{0x82328084,0x816B0040},
+        {0x823679B0,0x4E800421},{0x823679C4,0x4E800421},{0x823679C8,0x81630000},
+        {0x8232808C,0x4E800421},{0x823280A0,0x4E800421},{0x823280A4,0x81630000},
         {0x8235082C,0x38800002},{0x82350830,0x816B0028},{0x8235085C,0x816B003C},
         {0x820921F8+32,0x82126108},{0x820921F8+40,0x82125FB0},{0x820921F8+60,0x82126470},{0x820921F8+64,0x82126408},
         {0x82350658,0x7D8802A6},{0x82350684,0x38ABB7F0},{0x82350748,0xEC0D0032},
@@ -243,8 +245,9 @@ void ExactImage() {
     char name[17]{};f.seekg(8ull+0x8201B7F0-0x82000000);f.read(name,16);Check(std::strcmp(name,"LetterBoxPercent")==0,"two-quad routine uses native LetterBoxPercent");
     std::ifstream cfg("config/native_cinematics.toml");std::string text((std::istreambuf_iterator<char>(cfg)),{});
     Check(text.find("0x8236793C")!=std::string::npos && text.find("0x82327FA0")!=std::string::npos && text.find("regs = [\"r1\"]")!=std::string::npos,"hook config synchronizes exact native stack pointer");
-    Check(text.find("0x8236799C")!=std::string::npos&&text.find("0x82328078")!=std::string::npos&&
-          text.find("regs = [\"r1\", \"r3\"]")!=std::string::npos,"pre-video hooks receive exact native stack and primitive interface");
+    Check(text.find("0x823679C8")!=std::string::npos&&text.find("0x823280A4")!=std::string::npos&&
+          text.find("0x8236799C")==std::string::npos&&text.find("0x82328078")==std::string::npos&&
+          text.find("regs = [\"r1\", \"r3\"]")!=std::string::npos,"post-video hooks receive reacquired primitive, preserving film material until its draw");
 }
 void FrontendCoverage() {
     // F3 frame3500: video0..1280/720, native raster offset(+0.5,+0.5).

@@ -54,7 +54,9 @@ void DrawMovieBars(PPCContext& ctx,unsigned quad_offset) {
     else if(top+correction>.001f)
         rectangles={{{-10,-10,float(bars.width)+10,top},{-10,bottom,float(bars.width)+10,float(bars.height)+10}}};
     else return;
-    // Both exact hook sites have already entered2D and selected textured mode3.
+    // Both exact hook sites have already drawn the film in textured mode3.
+    // Switching modes clears the material at primitive+12 (82125FB0), so this
+    // must run after the film draw, never between texture setup and that draw.
     // The native black-bar routine proves mode2/+60 uses XY,Z,ARGB (no UVs).
     // Its default sampler differs from the three retained film-plane samplers.
     struct RestoreMode {

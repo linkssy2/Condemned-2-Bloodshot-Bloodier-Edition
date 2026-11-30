@@ -93,8 +93,8 @@
     {
       "category": "source",
       "path": "config/native_cinematics.toml",
-      "sha256": "480f7a8ddac45a0f293495d84798f2ff18893cc635a39d2c55ba7d45536c4605",
-      "size": 636
+      "sha256": "67d860417d2f144756d660d72ab849144eb9429ae416c602d14b50cc03768109",
+      "size": 709
     },
     {
       "category": "source",
@@ -267,8 +267,8 @@
     {
       "category": "source",
       "path": "docs/RELEASE_NOTES_0.3.1.md",
-      "sha256": "72db957d99a92531c12ceb6c976cd048462ee67631c446eadcf99ef7dcfa42c2",
-      "size": 2999
+      "sha256": "6c6c4a29ff44d89527bdffc4c1e5c1e3100cb392675f8ab96cbd852748baa8a4",
+      "size": 3334
     },
     {
       "category": "source",
@@ -1953,8 +1953,8 @@
     {
       "category": "source",
       "path": "src/game/prompt_hooks.cpp",
-      "sha256": "5686863a6a230c93d9ffbb422b122faf57011794bea6e660da792e25a9742416",
-      "size": 64396
+      "sha256": "a1ad7d6f2fdc14754bb59270b8ecfc85216af3fe898315ec65a7d570d13aad06",
+      "size": 65467
     },
     {
       "category": "source",
@@ -2098,8 +2098,8 @@
     {
       "category": "source",
       "path": "src/game/view_cinematic_hooks.cpp",
-      "sha256": "30d75a3aa3e90f48f109802dfdb1abe56cafe412003f250206153658ce363f86",
-      "size": 9696
+      "sha256": "ed9ceb477c99a624105d7394943fd76a4b2cb2e1d9c87ec844fbd808e0796cea",
+      "size": 9850
     },
     {
       "category": "source",
@@ -3905,8 +3905,8 @@
     {
       "category": "source",
       "path": "tools/test_native_prompts.cpp",
-      "sha256": "c9bccbb6b7615c99c5a0dcf6be7809aea975f63c1c1fbdacae8e66fdb211fa7a",
-      "size": 210502
+      "sha256": "d64b924cd8e57268b6317f63d41b32a5370bb8c4165dcac646a9ae7069304104",
+      "size": 212106
     },
     {
       "category": "source",
@@ -4133,8 +4133,8 @@
     {
       "category": "source",
       "path": "tools/test_view_cinematics.cpp",
-      "sha256": "3fde916bfa044d74ea1baab6a86be46a25851ee8f0bc97bb5c96e80851a874a1",
-      "size": 19597
+      "sha256": "8800e2bf93e1dc9511c75d959214c13fdb22f38656bc1ddfca0c57595ad0b69c",
+      "size": 19885
     },
     {
       "category": "source",

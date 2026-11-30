@@ -8,14 +8,15 @@ at = 0x8236793C
 call = "ApplyFrontendMovieFill"
 regs = ["r1"]
 
-# Exact2D primitive interface after mode3/texture setup, before the movie quad.
+# Exact primitive interface reacquired AFTER the movie quad, before native
+# mode restoration. Changing modes clears the active movie material/samplers.
 [[hook]]
-at = 0x8236799C
+at = 0x823679C8
 call = "DrawFrontendMovieBars"
 regs = ["r1", "r3"]
 
 [[hook]]
-at = 0x82328078
+at = 0x823280A4
 call = "DrawIngameMovieBars"
 regs = ["r1", "r3"]
 

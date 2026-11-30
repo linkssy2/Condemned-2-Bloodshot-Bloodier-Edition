@@ -51,6 +51,7 @@ struct PresentationDraw {
     Movie& movie;
     double x=0,scale=100;
     bool changed=false;
+    std::vector<std::string> parked_markers;
     static inline thread_local std::vector<uint32_t> active;
     explicit PresentationDraw(Movie& target):movie(target) {
         const double aspect=app::PresentationAspect(),base=16.0/9.0;
@@ -66,9 +67,23 @@ struct PresentationDraw {
             movie.Set("_root._xscale",Value::Number(scale));return;
         }
         changed=true;active.push_back(movie.Object());
+        // player_hud.gfx parks these two distance-counter placeholders beyond
+        // its 1280-wide stage. Root compression otherwise exposes their "00"
+        // frames. Hide only the authored parking positions for this draw;
+        // gameplay-owned markers moved elsewhere retain native visibility.
+        for(const char* root:{"_root.HUD_Container","_root.player.c_PlayerHUD.m_Root"})
+            for(unsigned i=0;i<2;++i) {
+                const std::string path=std::string(root)+".navMarker"+std::to_string(i);
+                double mx,my;
+                if(movie.LiveClip(path)&&movie.Visible(path)&&movie.Number(path+"._x",mx)&&movie.Number(path+"._y",my)&&
+                   std::abs(mx-(i?1402.9:1403.75))<0.02&&std::abs(my-(i?217.25:290.05))<0.02&&
+                   movie.Set(path+"._visible",Value::Bool(false)))parked_markers.push_back(path);
+            }
     }
     ~PresentationDraw() {
         if(!changed)return;
+        for(const auto& path:parked_markers)
+            if(movie.LiveClip(path))movie.Set(path+"._visible",Value::Bool(true));
         movie.Set("_root._x",Value::Number(x));
         movie.Set("_root._xscale",Value::Number(scale));
         active.pop_back();

@@ -83,6 +83,7 @@ bool NativeProfileSaveReady(gfx::Movie&,bool&,std::string&) { Check(false,"promp
 bool DeleteHistorySave(const std::string&,uint64_t,std::string&) { Check(false,"prompt cases must not delete saves");return false; }
 void CancelNativeOptionsLoadExit() {}
 void ProcessMenuMouse(gfx::Movie&) { if (during_mouse) during_mouse(); }
+void RefreshPlayerMenuInput(gfx::Movie&) {}
 bool CanActivateMainMenu(gfx::Movie&) { return main_menu_active; }
 bool CanActivateMultiplayerMenu(gfx::Movie&) { return false; }
 bool SettingsMenuDrawReady() { return settings_draw_ready; }
@@ -498,6 +499,28 @@ int main() {
             "native mouse queries see restored uncompressed coordinates");};
         Run();Check(PresentationDraw::active.empty(),"draw owner released after native Display");
     }
+    for(const char* root:{"_root.HUD_Container","_root.player.c_PlayerHUD.m_Root"})
+        for(float aspect:{16.f/9.f,7.f/3.f,3440.f/1440.f,32.f/9.f})
+            for(int state=0;state<4;++state) {
+                Reset();Clip("_root");presentation_aspect=aspect;
+                const std::string a=std::string(root)+".navMarker0",b=std::string(root)+".navMarker1";
+                Clip(a);Clip(b);
+                properties[a+"._x"]=Value::Number(state==1?800:1403.75);
+                properties[a+"._y"]=Value::Number(290.05);
+                properties[b+"._x"]=Value::Number(1402.9);
+                properties[b+"._y"]=Value::Number(state==1?300:217.25);
+                if(state==2)properties[a+"._visible"]=properties[b+"._visible"]=Value::Bool(false);
+                if(state==3){dead_clips.insert(a);dead_clips.insert(b);}
+                const auto original_a=properties[a+"._visible"].number,original_b=properties[b+"._visible"].number;
+                during_draw=[&] {
+                    const bool hidden=state==2||(aspect>1.8f&&state==0);
+                    Check(properties[a+"._visible"].number==!hidden&&properties[b+"._visible"].number==!hidden,
+                          "only parked live ultrawide navigation placeholders are suppressed; active and hidden markers preserved");
+                };
+                Run();
+                Check(properties[a+"._visible"].number==original_a&&properties[b+"._visible"].number==original_b,
+                      "native navigation marker visibility restored after Display");
+            }
     for(int rejection=0;rejection<5;++rejection) {
         Reset();Clip("_root");presentation_aspect=32.f/9.f;
         if(rejection==0)rejected_set="_root._xscale";
