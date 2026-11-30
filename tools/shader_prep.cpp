@@ -45,10 +45,28 @@ void Progress(const char* status,size_t done,size_t total,const std::string& mes
                 status,done,total,Escape(message).c_str());std::fflush(stdout);
 }
 std::string Utf8(const std::filesystem::path& path){auto s=path.u8string();return {s.begin(),s.end()};}
+std::filesystem::path NativePath(const std::filesystem::path& path) {
+#ifdef _WIN32
+    // Both traversal and raw Win32 inspection need the extended prefix;
+    // the helper must not depend on the machine's long-path policy.
+    auto native=std::filesystem::absolute(path).lexically_normal().wstring();
+    if(native.rfind(L"\\\\?\\",0)!=0) {
+        if(native.rfind(L"\\\\",0)==0) native=L"\\\\?\\UNC\\"+native.substr(2);
+        else native=L"\\\\?\\"+native;
+    }
+    return native;
+#else
+    return path;
+#endif
+}
 bool Reparse(const std::filesystem::path& path) {
 #ifdef _WIN32
-    const DWORD flags=GetFileAttributesW(path.c_str());
-    c2shader::Require(flags!=INVALID_FILE_ATTRIBUTES,"Could not inspect shader source path");
+    const DWORD flags=GetFileAttributesW(NativePath(path).c_str());
+    if(flags==INVALID_FILE_ATTRIBUTES) {
+        const auto error=GetLastError();
+        throw std::runtime_error("Could not inspect shader source path: "+Utf8(path)+
+                                 " (Windows error "+std::to_string(error)+")");
+    }
     return flags&FILE_ATTRIBUTE_REPARSE_POINT;
 #else
     const auto status=std::filesystem::symlink_status(path);
@@ -112,7 +130,8 @@ int main(int argc,char** argv) {
             } else throw std::runtime_error("Usage: Condemned2ShaderPrep.exe --assets <original game folder> --output <fresh staging folder>");
         }
         c2shader::Require(!assets.empty()&&!output.empty(),"Both --assets and --output are required");
-        assets=std::filesystem::canonical(assets);output=std::filesystem::absolute(output);
+        assets=NativePath(std::filesystem::canonical(NativePath(assets)));
+        output=NativePath(std::filesystem::absolute(output));
         c2shader::Require(std::filesystem::is_directory(assets)&&!Reparse(assets),"Invalid original assets folder");
         std::filesystem::create_directories(output);
         c2shader::Require(!Reparse(output)&&!std::filesystem::exists(output/"cache"),"Output must have no existing cache; use a fresh staging folder");

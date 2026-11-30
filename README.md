@@ -2,14 +2,18 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.3 release notes](docs/RELEASE_NOTES_0.3.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.3.1 release notes](docs/RELEASE_NOTES_0.3.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.3 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.3.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.3
+## New in 0.3.1
+
+Save-list pagination, the empty-firearm HUD correction, cancelled XMA voice reuse fixes, and opt-in performance summaries. See the [0.3.1 release notes](docs/RELEASE_NOTES_0.3.1.md).
+
+## Included from 0.3
 
 - **RexLiveless Guide:** an Xbox 360-style Guide connects account, profile and online-service pages to the existing PC runtime. Xbox Live and Instant Action become available only while an online account is signed in and connected; offline profiles and saves keep their existing identity.
 - **Player Match matchmaking:** two Windows game instances found and joined a match through Instant Action, shared their Ready state and entered Burnback Alley gameplay against a local mock directory. Internet play, production services, ranked matches and voice chat remain unverified.
@@ -52,9 +56,9 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.3-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.3-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.3-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.3.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.3.1-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.3.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The release includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation.
 

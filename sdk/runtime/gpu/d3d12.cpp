@@ -472,9 +472,18 @@ struct Perf {
     uint64_t upload_bytes = 0;
     uint32_t shaders = 0;
     uint32_t pipelines = 0;
+    double draw_ms = 0, texture_ms = 0, shader_ms = 0, pipeline_ms = 0;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 };
 Perf g_perf;
+
+struct PerfScope {
+    double& total;
+    bool enabled=diag::Enabled();
+    std::chrono::steady_clock::time_point start{};
+    explicit PerfScope(double& value):total(value) { if(enabled) start=std::chrono::steady_clock::now(); }
+    ~PerfScope() { if(enabled) total+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count(); }
+};
 
 void LogPerf() {
     Perf& p = g_perf;
@@ -487,6 +496,8 @@ void LogPerf() {
          "%.2f MB, %.2f MB upload ring | %u shaders, %u pipelines made",
          n / secs, secs * 1000 / n, p.draws / n, p.resolves / n, p.clears / n, p.tex_uploads / n,
          p.tex_bytes / n / kMb, p.upload_bytes / n / kMb, p.shaders, p.pipelines);
+    LOGR("render CPU avg ms: draw=%.3f texture_upload=%.3f shader_lookup_build=%.3f pipeline_lookup_build=%.3f (inclusive/nested; async worker and GPU execution excluded)",
+         p.draw_ms/n,p.texture_ms/n,p.shader_ms/n,p.pipeline_ms/n);
     p = Perf{};
 }
 
@@ -1588,6 +1599,7 @@ void BuildVariant(Variant& v, const std::string& hlsl, const wchar_t* profile) {
 }
 
 Variant* D3D12Backend::FindVariant(Shader* s, const ShaderOptions& opt) {
+    PerfScope timing(g_perf.shader_ms);
     uint64_t key = Hash64(&opt, sizeof(opt), s->hash);
     auto& v = s->variants[key];
     if (v) return v.get();
@@ -1686,6 +1698,7 @@ ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PipelineKey& k, const Va
 }
 
 ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Variant& vs, const Variant* ps) {
+    PerfScope timing(g_perf.pipeline_ms);
     if (built_ready_.load(std::memory_order_acquire)) TakeBuilt();
     uint64_t key = Hash64(&k, sizeof(k));
     auto it = pipelines_.find(key);
@@ -2034,6 +2047,7 @@ void CopyRows(const std::vector<uint8_t>& rows, uint32_t pitch, const D3D12_PLAC
 
 // each level of each face or array slice is a subresource; a volume's slices are planes of one
 void D3D12Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
+    PerfScope timing(g_perf.texture_ms);
     std::vector<xenos::Level> levels = xenos::Levels(t);
     bool volume = t.dimension == xenos::Dimension::D3;
     uint32_t faces = volume ? 1 : t.depth;
@@ -2701,6 +2715,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType(D3D12_PRIMITIVE_TOPOLOGY topo) {
 }
 
 void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
+    PerfScope timing(g_perf.draw_ms);
     if (!s.vs || !s.consts || !s.fetch || !a.count) return;
     // a cull of both faces draws nothing
     if (Bits(s.Reg(kPaSuScModeCntl), 0, 2) == 3) return;
@@ -3628,7 +3643,7 @@ void D3D12Backend::Present(const uint32_t front[6], uint64_t ui_frame) {
         fps_frames_ = 0;
         fps_start_ = now;
     }
-    if (diag::Perf()) LogPerf();
+    if (diag::Enabled()) LogPerf();
     if (float scale = app::RenderScale(guest_h_); scale != scale_) {
         Submit(true);
         DropTargets();

@@ -35,8 +35,8 @@ int main(int argc, char** argv) {
     require(debug==int(enabled&&logx::kVerbose)&&info==debug&&warning==debug&&first==debug,
             "verbose arguments and counters require diagnostics and debug build");
     require(error==1,"errors must remain available without diagnostics");
-    require(gpu::PresentTrace::Enabled()==tracing,"present timing needs master opt-in");
-    require(d3d::FramePacingTrace::Enabled()==tracing,"guest pacing timing needs master opt-in");
+    require(gpu::PresentTrace::Enabled()==enabled,"present timing follows master opt-in without debug switches");
+    require(d3d::FramePacingTrace::Enabled()==enabled,"guest pacing timing follows master opt-in without debug switches");
     require(xaudio::AudioGraphTrace::Enabled()==tracing,"audio graph observations need master opt-in");
     require(xaudio::AudioGlitchTrace::Enabled()==tracing,"audio glitch observations need master opt-in");
     require(audio::XmaDecodeTrace::Enabled()==tracing,"decoder observations need master opt-in");

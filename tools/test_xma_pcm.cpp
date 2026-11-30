@@ -43,7 +43,7 @@ int Receive(AVCodecContext*,AVFrame* frame) {
     if(!pending)return AVERROR(EAGAIN);
     --pending;*frame=decoded;return 0;
 }
-void Flush(AVCodecContext*) { ++flushes; }
+void Flush(AVCodecContext*) { ++flushes; pending=0; }
 }
 
 int main() {
@@ -91,6 +91,15 @@ int main() {
     Check(mono.size()==mono_size,"unsupported decoded format appends nothing");
     allocation_failure=true;const auto before_send=sends,before_unref=unrefs;decoder.Packet(input.data(),mono);
     Check(sends==before_send&&unrefs==before_unref&&mono.size()==mono_size,"packet allocation failure preserves recovery path and output");
+    pending=1;d.draining=true;const auto reset_sends=sends,reset_receives=receives,reset_flushes=flushes;
+    decoder.Reset();
+    Check(!pending&&!d.draining&&!d.last_input&&flushes==reset_flushes+1,
+          "cancellation discards pending decoder state and clears stream metadata");
+    Check(sends==reset_sends&&receives==reset_receives&&mono.size()==mono_size,
+          "cancellation does not drain or append cancelled audio");
+    allocation_failure=false;decoded.format=AV_SAMPLE_FMT_FLTP;
+    const auto replaced=floating.size();decoder.Packet(input.data(),floating);decoder.Flush(floating);
+    Check(floating.size()==replaced+20,"replacement stream decodes and drains after cancellation");
     d.av=nullptr;d.frame=nullptr;d.packet=nullptr;
     std::vector<float> silent{9.f};std::vector<int16_t> silent16{9};
     decoder.Packet(input.data(),silent);decoder.Packet(input.data(),silent16);
@@ -98,6 +107,7 @@ int main() {
     Check(silent.front()==9&&silent16.front()==9&&std::all_of(silent.begin()+1,silent.end(),[](float x){return x==0;})&&
           std::all_of(silent16.begin()+1,silent16.end(),[](int16_t x){return x==0;}),"both missing-codec paths append only silence");
     decoder.Flush(silent);decoder.Flush(silent16);
+    decoder.Reset();
     Check(silent.size()==2049&&silent16.size()==2049,"missing-codec Flush remains a no-op");
     std::printf("PASS: %u production XMA float/legacy packet, drain and recovery checks; no audio device or game mutation\n",checks);
 }

@@ -34,7 +34,7 @@ int main() {
         const double t = 20.0 + i * 2.0;
         trace.Record({t, t, t, t, t, t + 1.0}, 0, true);
     }
-    Check(logs == 120, "diagnostic output bounded to 120 lines per swapping thread");
+    Check(logs == 181, "one-second pacing summaries continue beyond the first two minutes");
     logs = 0;
     gpu::PresentTrace present;
     gpu::PresentTrace::Sample sample;
@@ -57,6 +57,9 @@ int main() {
         for (size_t j = 0; j < sample.at.size(); ++j) sample.at[j] = 20.0 + i * 2.0 + j * .1;
         present.Record(sample);
     }
-    Check(logs == 120, "backend trace output bounded");
+    Check(logs == 181, "one-second backend summaries continue beyond the first two minutes");
+    sample.at[2]=0;
+    present.Record(sample);
+    Check(logs==181,"incomplete presentation samples do not emit negative phase timings");
     std::printf("PASS: %u production frame-pacing diagnostic checks\n", checks);
 }

@@ -19,6 +19,8 @@ public:
     // the samples the decoder holds back, once the input has run dry; the next packet starts a new stream
     void Flush(std::vector<int16_t>& pcm);
     void Flush(std::vector<float>& pcm);
+    // Cancel the stream without emitting its delayed samples; retain the codec allocation.
+    void Reset();
 
 private:
     struct Impl;

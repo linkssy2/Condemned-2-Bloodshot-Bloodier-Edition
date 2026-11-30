@@ -10,6 +10,7 @@ PPC_EXTERN_FUNC(__imp__sub_823549D0);
 PPC_EXTERN_FUNC(__imp__sub_8232B198);
 PPC_EXTERN_FUNC(__imp__sub_823000B8);
 PPC_EXTERN_FUNC(__imp__sub_82326D08);
+PPC_EXTERN_FUNC(__imp__sub_82709480);
 
 namespace {
 constexpr uint32_t kSaveManager=0x82938FF8, kSaveVtable=0x8201BF78;
@@ -326,4 +327,52 @@ PPC_FUNC(sub_823000B8) {
 PPC_FUNC(sub_82326D08) {
     RefreshSelectedLoadArtwork(ctx);
     __imp__sub_82326D08(ctx,base);
+}
+
+PPC_FUNC(sub_82709480) {
+    const uint32_t object=uint32_t(ctx.r[3]),device=uint32_t(ctx.r[4]),list=uint32_t(ctx.r[5]);
+    const uint32_t sp=uint32_t(ctx.r[1]);
+    if(!Range(object,9304)||!Range(device,8)||!Range(list,4)||sp<0x6000||!Range(sp-0x6000,0x6000)){
+        __imp__sub_82709480(ctx,base);return;
+    }
+    const uint32_t scratch=(sp-0x4000)&~15u,temporary=scratch+9248;
+    const uint32_t handle_at=temporary+64,count_at=temporary+68,size_at=temporary+72;
+    const auto call=[&](uint32_t function,std::initializer_list<uint32_t> args) {
+        PPCContext query=ctx;query.r[1]=(sp-0x5000)&~15u;
+        kernel::W32(uint32_t(query.r[1]),sp);
+        return uint32_t(kernel::CallGuest(query,function,args.begin(),args.size()));
+    };
+    if(call(0x82709850,{object,device,0})==1){ctx.r[3]=0;return;}
+    call(0x822F9930,{list});
+    kernel::W32(object+9300,0);kernel::W32(handle_at,UINT32_MAX);kernel::W32(size_at,0);
+    if(call(0x826508B8,{kernel::R32(device),kernel::R32(device+4),1,0,30,size_at,handle_at})!=0){
+        ctx.r[3]=1;return; // Preserve the native creation-failure convention.
+    }
+    const uint32_t handle=kernel::R32(handle_at);
+    uint32_t total=0;bool failed=false;
+    // The native fixed buffer holds 30 entries, not the entire PC save history.
+    // Keep its first page intact while appending further pages to the native list.
+    for(;;){
+        const uint32_t buffer=total? scratch:object+60;
+        kernel::W32(count_at,0);
+        const uint32_t status=call(0x82651108,{handle,buffer,9240,count_at,0});
+        if(status==18)break; // ERROR_NO_MORE_FILES
+        const uint32_t count=kernel::R32(count_at);
+        if(status!=0||count>30||total>65536-count){failed=true;break;}
+        if(!count)break;
+        if(!total)kernel::W32(object+9300,count);
+        for(uint32_t i=0;i<count;++i){
+            const uint32_t name=buffer+i*308+264;
+            if(!std::memchr(base+name,0,42)){failed=true;break;}
+            call(0x821104B0,{temporary,name});
+            call(0x822F9A20,{temporary+32,list,temporary});
+            call(0x821103E8,{temporary});
+        }
+        if(failed)break;
+        total+=count;
+    }
+    call(0x8264FEE0,{handle});
+    if(failed){call(0x822F9930,{list});kernel::W32(object+9300,0);total=0;}
+    LOGR("native saves: enumerated %u content entries%s",total,failed?" (failed)":"");
+    ctx.r[3]=total;
 }

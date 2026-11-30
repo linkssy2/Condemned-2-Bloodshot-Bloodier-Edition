@@ -12,15 +12,16 @@ struct PresentTrace {
         uint32_t sync = 0, flags = 0, result = 0;
     };
     static bool Enabled() {
-        static const bool on = diag::Requested("XEX_TRACE_FRAME_PACING");
+        static const bool on = diag::Enabled();
         return on;
     }
     static double Now() {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
-    bool Active() const { return Enabled() && lines < 120; }
+    bool Active() const { return Enabled(); }
     void Record(const Sample& sample) {
-        if (lines >= 120) return;
+        // A missing/minimized swap can leave phases unset; don't report negative timings.
+        for (size_t i=1;i<sample.at.size();++i) if(sample.at[i]<sample.at[i-1]) return;
         if (!frames) start = sample.at[0];
         for (size_t i = 0; i < phases.size(); ++i) phases[i] += sample.at[i + 1] - sample.at[i];
         ++frames;
@@ -31,10 +32,10 @@ struct PresentTrace {
              phases[0] * ms, phases[1] * ms, phases[2] * ms, phases[3] * ms,
              phases[4] * ms, phases[5] * ms, phases[6] * ms, phases[7] * ms,
              phases[8] * ms, phases[9] * ms, phases[10] * ms, phases[11] * ms, phases[12] * ms);
-        ++lines; frames = 0; phases = {};
+        frames = 0; phases = {};
     }
 private:
-    uint32_t frames = 0, lines = 0;
+    uint32_t frames = 0;
     double start = 0;
     std::array<double, 13> phases{};
 };

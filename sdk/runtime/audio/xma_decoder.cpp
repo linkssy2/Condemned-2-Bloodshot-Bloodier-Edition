@@ -251,5 +251,10 @@ void XmaDecoder::Packet(const uint8_t* data, std::vector<int16_t>& pcm) { impl_-
 void XmaDecoder::Packet(const uint8_t* data, std::vector<float>& pcm) { impl_->Packet(data, pcm); }
 void XmaDecoder::Flush(std::vector<int16_t>& pcm) { impl_->Flush(pcm); }
 void XmaDecoder::Flush(std::vector<float>& pcm) { impl_->Flush(pcm); }
+void XmaDecoder::Reset() {
+    if (impl_->av) impl_->av->avcodec_flush_buffers(impl_->ctx);
+    impl_->draining = false;
+    impl_->last_input = nullptr;
+}
 
 }  // namespace audio

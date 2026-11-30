@@ -29,12 +29,16 @@ bool bundle_ok=true,resolver_ok=true,resolver_malformed=false,replace_bundle=fal
 bool replace_bundle_owner=false;
 PPCContext original_bundle_context{};
 int mission_result=3;
+unsigned catalog_size=0,catalog_offset=0,catalog_closed=0,catalog_fail_at=UINT32_MAX;
+bool catalog_create_fail=false;
+std::vector<std::string> catalog_names;
 void Check(bool value,const char* message){++checks;if(!value){std::fprintf(stderr,"FAIL %u: %s\n",checks,message);std::exit(1);}}
 void Commit(uint32_t at,size_t size){Check(VirtualAlloc(kernel::g_base+at,size,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit isolated fixture");}
 }
 PPC_FUNC(__imp__sub_823549D0){++original_select;ctx.r[3]=0x77;}
 PPC_FUNC(__imp__sub_8232B198){++original_error;ctx.r[3]=0x99;}
 PPC_FUNC(__imp__sub_823000B8){ctx.r[3]=world_ok;}
+PPC_FUNC(__imp__sub_82709480){Check(false,"valid catalog does not fall back to single-page routine");}
 PPC_FUNC(__imp__sub_82326D08){
     ++bundle_requests;original_bundle_context=ctx;
     if(!kernel::R32(interface+0x3A4)&&bundle_ok){
@@ -44,6 +48,24 @@ PPC_FUNC(__imp__sub_82326D08){
 }
 namespace kernel {
 uint64_t CallGuest(PPCContext& ctx,uint32_t function,const uint32_t* args,size_t count){
+    if(ctx.r[1]==stack-0x5000){
+        if(function==0x82709850)return 0;
+        if(function==0x822F9930){catalog_names.clear();return 0;}
+        if(function==0x826508B8){Check(count==7&&args[4]==30,"catalog retains 30-item capacity");catalog_offset=0;W32(args[6],123);return catalog_create_fail?5:0;}
+        if(function==0x82651108){
+            Check(count==5&&args[0]==123&&args[2]==9240&&args[4]==0,"bounded synchronous catalog page");
+            if(catalog_offset>=catalog_fail_at)return 5;
+            if(catalog_offset==catalog_size)return 18;
+            const auto n=std::min(30u,catalog_size-catalog_offset);W32(args[3],n);
+            for(unsigned i=0;i<n;++i)std::snprintf(reinterpret_cast<char*>(g_base+args[1]+i*308+264),42,"Save%u",catalog_offset++);
+            return 0;
+        }
+        if(function==0x821104B0){W32(args[0],args[1]);return args[0];}
+        if(function==0x822F9A20){catalog_names.emplace_back(reinterpret_cast<char*>(g_base+R32(args[2])));return args[0];}
+        if(function==0x821103E8)return 0;
+        if(function==0x8264FEE0){++catalog_closed;return 0;}
+        Check(false,"unexpected catalog native API");return 0;
+    }
     Check(ctx.r[1]==stack-0x4000,"native query uses copied private guest stack");ctx.r[9]=0xBAD;ctx.lr=0xBAD;
     if(function==0x82325C08){
         Check(count==3&&args[0]==interface&&args[1]==3&&args[2]==0,"artwork target uses original mission-bundle filename resolver");
@@ -263,5 +285,19 @@ int main(){
     Check(bundle_releases==checkpoint_releases+1&&cached_bundle()==desired_bundle,"native checkpoint selection receives same narrowly scoped cross-chapter artwork refresh");
     Check(select(0x823545C0)==1&&!NativeArchiveLoadPending(),"refreshed checkpoint still completes original selected-save flow");
     Check(std::memcmp(&caller,&original,sizeof(caller))==0,"native calls preserve original caller PPC context");
+    for(unsigned size:{0u,1u,30u,31u,60u,64u,128u}){
+        catalog_size=size;auto c=caller;c.r[3]=manager;c.r[4]=wrapper;c.r[5]=output;
+        const auto closed=catalog_closed;sub_82709480(c,kernel::g_base);
+        Check(c.r[3]==size&&catalog_names.size()==size,"all catalog pages reach native filename list");
+        Check(catalog_closed==closed+1,"catalog handle closed exactly once");
+        for(unsigned i=0;i<size;++i)Check(catalog_names[i]=="Save"+std::to_string(i),"catalog preserves order without duplicates");
+        Check(kernel::R32(manager+9300)==std::min(30u,size),"fixed object buffer count remains bounded");
+        Check(c.r[1]==caller.r[1]&&c.lr==caller.lr&&c.r[9]==caller.r[9],"catalog preserves caller context");
+    }
+    catalog_fail_at=30;auto c=caller;c.r[3]=manager;c.r[4]=wrapper;c.r[5]=output;
+    auto closed=catalog_closed;sub_82709480(c,kernel::g_base);
+    Check(c.r[3]==0&&catalog_names.empty()&&catalog_closed==closed+1,"later-page failure clears partial catalog and closes handle");
+    catalog_create_fail=true;c.r[3]=manager;closed=catalog_closed;sub_82709480(c,kernel::g_base);
+    Check(c.r[3]==1&&catalog_names.empty()&&catalog_closed==closed,"creation failure preserves native result without closing invalid handle");
     std::printf("PASS: %u native save lifecycle and exact ABI checks\n",checks);VirtualFree(kernel::g_base,0,MEM_RELEASE);
 }

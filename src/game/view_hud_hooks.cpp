@@ -19,6 +19,45 @@ bool VisibleClip(Movie& movie, const std::string& path) {
     return ObjectExists(movie,path) && movie.Visible(path);
 }
 
+void RepairEmptyFirearmHud(Movie& movie) {
+    Value weapon;
+    const std::string owner = hud;
+    if (!movie.Get(owner+".currentlyEquippedFirearm",weapon) || weapon.type!=4) return;
+    // Authored WeaponAcquire searches for lowercase "_melee" in mixed-case
+    // record names; AmmoCountChanged also leaves the previous gun's count.
+    struct Entry { const char* record; const char* icon; const char* ammo; };
+    static constexpr Entry entries[] = {
+        {"Handgun_22_Melee","HandGun_22","22ammo"},
+        {"Handgun_38_Melee","HandGun_38","38ammo"},
+        {"Handgun_44_Melee","HandGun_44","44ammo"},
+        {"Handgun_9mm_Melee","HandGun_9mm","subgunammo"},
+        {"Shotgun_Double_Melee","Shotgun_Double","shotgunammo"},
+        {"Shotgun_Pump_Melee","Shotgun_Pump","shotgunammo"},
+        {"Shotgun_Riot_Melee","Shotgun_Riot","shotgunammo"},
+        {"Rifle_Assault_Melee","Rifle_Assault","rifleammo"},
+        {"Rifle_Lever_Melee","Rifle_Lever","rifleammo"},
+        {"Subgun_Street_Melee","SubGun_Street","subgunammo"},
+        {"SubGun_Street_Melee","SubGun_Street","subgunammo"},
+    };
+    const Entry* entry=nullptr;
+    for (const auto& candidate:entries) if(weapon.text==candidate.record) {entry=&candidate;break;}
+    const std::string stamp=owner+"._c2EmptyFirearmHud";
+    Value previous;
+    const bool stamped=movie.Get(stamp,previous)&&previous.type==4&&!previous.text.empty();
+    if (!entry) {if(stamped)movie.Set(stamp,Value::String(""));return;}
+    double count=0;
+    if(stamped&&previous.text==weapon.text&&movie.Number(owner+".n_AmmoCount",count)&&count==0)return;
+    const std::string ammo=owner+".ammo";
+    if(!ObjectExists(movie,ammo)||!ObjectExists(movie,ammo+".weaponSelector")||
+       !ObjectExists(movie,ammo+".ammoSelector")||!ObjectExists(movie,ammo+".ammoCount"))return;
+    if(!movie.Invoke(ammo+".weaponSelector.gotoAndStop",{Value::String(entry->icon)})||
+       !movie.Invoke(ammo+".ammoSelector.gotoAndStop",{Value::String(entry->ammo)})||
+       !ObjectExists(movie,ammo+".ammoSelector.ammocounter")||
+       !movie.Set(owner+".n_AmmoCount",Value::Number(0))||
+       !movie.Invoke(owner+".UpdateAmmoDisplay",{}))return;
+    movie.Set(stamp,weapon);
+}
+
 bool Readable(uint32_t address, uint32_t bytes) {
     return address && bytes && address <= UINT32_MAX-bytes &&
         mem::IsCommitted(address) && mem::IsCommitted(address+bytes-1);
@@ -92,13 +131,15 @@ bool ViewHudDraw::Tint(const PPCContext& context, uint32_t rgb) {
 
 ViewHudDraw::ViewHudDraw(const PPCContext& context, gfx::Movie& target) : movie(target) {
     const auto preferences = GetViewPreferences();
-    if (!movie || (preferences.show_hud && preferences.reticle_percent == 100 &&
-                   preferences.reticle_color == kOriginalReticleColor)) return;
+    if (!movie) return;
     if (!Readable(0x82936328,4) || kernel::R32(0x82936328) != 2 ||
         !Readable(0x829363E4,1) || kernel::R8(0x829363E4) ||
         // Root AS0x7C1 creates player_all with NewObject; only its attached HUD
         // is a MovieClip. The plain player owner has no _visible property.
         !ObjectExists(movie,"_root.player") || !VisibleClip(movie,hud)) return;
+    RepairEmptyFirearmHud(movie);
+    if (preferences.show_hud && preferences.reticle_percent == 100 &&
+        preferences.reticle_color == kOriginalReticleColor) return;
     const bool native_reticle = VisibleClip(movie,reticle);
     bool scaled = false, tinted = false;
     if (!preferences.show_hud) {

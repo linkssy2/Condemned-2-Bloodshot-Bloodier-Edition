@@ -37,6 +37,7 @@ using condemned2::ViewHudDraw;
 namespace {
 const std::string hud="_root.player.c_PlayerHUD",reticle=hud+".hud_crosshair";
 std::map<std::string,Value> properties;
+std::vector<std::string> invoked;
 std::string ReadString(uint32_t p){return static_cast<const char*>(kernel::HostPtr(p));}
 Value Decode(uint32_t p){
     Value value;value.type=kernel::R32(p);
@@ -56,7 +57,7 @@ PPCContext Context(){PPCContext context{};context.r[1]=stack_top;context.r[3]=wr
 float Color(unsigned index){return std::bit_cast<float>(kernel::R32(character+44+index*4));}
 std::array<uint32_t,8> Colors(){std::array<uint32_t,8> result;for(unsigned i=0;i<8;++i)result[i]=kernel::R32(character+44+i*4);return result;}
 void Reset(){
-    preferences={};properties.clear();failed_set.clear();missing_clip.clear();bad_stack=bad_character=false;resolve_ok=true;
+    preferences={};properties.clear();invoked.clear();failed_set.clear();missing_clip.clear();bad_stack=bad_character=false;resolve_ok=true;
     calls=retains=releases=invalidates=destructs=0;refs=1;
     std::memset(kernel::HostPtr(wrapper),0,0x60000);
     kernel::W32(wrapper,0x8200B5A0);kernel::W32(wrapper+4,view);kernel::W32(view+36,root);
@@ -92,10 +93,23 @@ uint64_t CallGuest(PPCContext& context,uint32_t function,const uint32_t* args,si
         Abi(path!="_root.player._visible","plain player_all owner is never queried as a MovieClip");
         Abi(missing_clip.empty() || !path.starts_with(missing_clip+'.'),"never traverse a missing intermediate MovieClip");
         auto it=properties.find(path);
+        if(it==properties.end()&&function==0x8221A288&&path==hud+"._c2EmptyFirearmHud")it=properties.emplace(path,Value::String("")).first;
         if(it==properties.end())return 0;
         if(function==0x8221A2A0){const auto conversion=R32(args[2]);Abi(!conversion||conversion==it->second.type+16,"typed public property conversion");Encode(args[2],it->second);return 1;}
         if(path==failed_set){failed_set.clear();return 0;}
         it->second=Decode(args[2]);return 1;
+    }
+    if(function==0x8221A8E0){
+        Abi(count==5&&args[0]==wrapper,"HUD repair Invoke ABI");
+        const auto path=ReadString(args[1]);invoked.push_back(path);
+        if(path==hud+".UpdateAmmoDisplay"){
+            Abi(args[4]==0,"ammo display takes no parameters");
+            properties[hud+".ammo.ammoCount._currentframe"]=Value::Number(properties[hud+".n_AmmoCount"].number+1);
+        } else {
+            Abi(args[4]==1,"selector takes one frame label");
+            properties[path]=Decode(args[3]);
+        }
+        return 1;
     }
     if(function==get_environment){Abi(count==1&&args[0]==root,"root virtual GetEnvironment ABI");return environment;}
     if(function==0x822775E8){Abi(count==2&&args[0]==manager+532&&ReadString(args[1])==reticle,"intern only exact reticle path");return node;}
@@ -118,7 +132,30 @@ int main(){
     Check(VirtualAlloc(kernel::g_base+0x10000,0x60000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit isolated fixtures");
     Check(VirtualAlloc(kernel::g_base+0x82936000,0x1000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit exact title state page");
     Reset();auto context=Context();const auto original_context=context;Movie movie(context,wrapper);
-    {ViewHudDraw draw(context,movie);}Check(calls==0,"default preferences leave native HUD completely untouched");
+    auto defaults=properties;
+    {ViewHudDraw draw(context,movie);}Check(Same(defaults)&&invoked.empty(),"default preferences preserve unaffected native HUD");
+
+    for(const char* record:{"Shotgun_Pump_Melee","Shotgun_Riot_Melee","Subgun_Street_Melee"}){
+        Reset();properties[hud+".currentlyEquippedFirearm"]=Value::String(record);
+        properties[hud+".n_AmmoCount"]=Value::Number(6);
+        for(const char* clip:{"weaponSelector","ammoSelector","ammoCount","ammoSelector.ammocounter"})Visible(hud+".ammo."+clip);
+        {ViewHudDraw draw(context,movie);}
+        Check(properties[hud+".n_AmmoCount"].number==0&&properties[hud+".ammo.ammoCount._currentframe"].number==1,"empty firearm clears stale previous ammo count");
+        Check(properties[hud+".ammo.weaponSelector.gotoAndStop"].text==(std::string(record)=="Subgun_Street_Melee"?"SubGun_Street":std::string(record).substr(0,std::string(record).size()-6)),"empty firearm uses its own native icon");
+        const auto repaired=properties;const auto invocation_count=invoked.size();
+        {ViewHudDraw draw(context,movie);}Check(Same(repaired)&&invoked.size()==invocation_count,"stable empty gun does not restart HUD timelines each frame");
+        properties[hud+".currentlyEquippedFirearm"]=Value::String("Shotgun_Pump");properties[hud+".n_AmmoCount"]=Value::Number(4);
+        {ViewHudDraw draw(context,movie);}Check(properties[hud+".n_AmmoCount"].number==4&&invoked.size()==invocation_count,"loaded gun ammo and display remain native");
+        properties[hud+".currentlyEquippedFirearm"]=Value::String(record);
+        {ViewHudDraw draw(context,movie);}Check(properties[hud+".n_AmmoCount"].number==0&&invoked.size()>invocation_count,"reacquiring same empty gun repairs again");
+    }
+    Reset();properties[hud+".currentlyEquippedFirearm"]=Value::String("Shotgun_Pump_Melee");
+    properties[hud+".n_AmmoCount"]=Value::Number(6);
+    {ViewHudDraw draw(context,movie);}Check(invoked.empty()&&properties[hud+".n_AmmoCount"].number==6,"incomplete HUD is not traversed or marked repaired");
+    for(const char* clip:{"weaponSelector","ammoSelector","ammoCount","ammoSelector.ammocounter"})Visible(hud+".ammo."+clip);
+    failed_set=hud+".n_AmmoCount";
+    {ViewHudDraw draw(context,movie);}Check(!properties.contains(hud+"._c2EmptyFirearmHud"),"failed update is not marked repaired");
+    {ViewHudDraw draw(context,movie);}Check(properties[hud+".n_AmmoCount"].number==0,"failed update retries on the next valid frame");
 
     Reset();preferences.show_hud=false;auto before=properties;
     {ViewHudDraw draw(context,movie);

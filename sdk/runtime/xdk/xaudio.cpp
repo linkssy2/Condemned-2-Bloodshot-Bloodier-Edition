@@ -1425,6 +1425,9 @@ HLE_FUNC(XAudioSourceVoice_FlushPackets) {
         DropPackets(v, kAborted, done);
         v.frame = 0;
         v.xma_packet = 0;
+        v.xma_flushed = false;
+        // Cancellation starts a new compressed stream, unlike Stop/Start or queued continuation.
+        if (v.xma) v.xma->Reset();
         v.pcm.clear();
         return kOk;
     });

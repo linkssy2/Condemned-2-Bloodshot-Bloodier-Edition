@@ -23,6 +23,7 @@ void XmaDecoder::Packet(const uint8_t*, std::vector<float>& pcm) {
     ++probe_packets; pcm.insert(pcm.end(), {1.25f, -.25f});
 }
 void XmaDecoder::Flush(std::vector<float>& pcm) { ++probe_flushes; pcm.push_back(.125f); }
+void XmaDecoder::Reset() {}
 }
 namespace logx { void Write(Level, const char*, ...) {} }
 

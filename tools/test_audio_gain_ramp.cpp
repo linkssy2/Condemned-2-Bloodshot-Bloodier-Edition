@@ -16,6 +16,7 @@ void XmaDecoder::Packet(const uint8_t*,std::vector<int16_t>&){std::abort();}
 void XmaDecoder::Flush(std::vector<int16_t>&){std::abort();}
 void XmaDecoder::Packet(const uint8_t*,std::vector<float>&){std::abort();}
 void XmaDecoder::Flush(std::vector<float>&){std::abort();}
+void XmaDecoder::Reset(){std::abort();}
 }
 namespace {
 unsigned checks=0;

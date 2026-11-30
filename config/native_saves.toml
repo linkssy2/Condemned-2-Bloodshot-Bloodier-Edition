@@ -5,3 +5,4 @@ Save_SelectMostRecent = 0x823549D0
 Save_LoadFailed = 0x8232B198
 Save_LoadMostRecentWorld = 0x823000B8
 Save_LoadInterfaceBundle = 0x82326D08
+Save_EnumerateContent = 0x82709480

@@ -154,6 +154,8 @@ These modes are **experimental**, and physical ultrawide hardware acceptance is 
 
 A diagnostic launch records runtime output and enables frame captures and crash dumps. Press **F3** in the game when a frame capture is requested. Each run gets its own folder under **launcher/diagnostics**, containing **runtime.log**, **engine.log**, and any captures or crash dumps produced during that run. Older installations using **.launcher** keep their diagnostics there instead.
 
+From 0.3.1, diagnostic runs also record roughly one-second performance summaries and active graphics settings whenever they change. These are UI frame intervals, not GPU timings, and work with the FPS overlay hidden. For a performance report, reproduce the slowdown, close the game, and attach both logs with the location and approximate time it occurred. Mention external frame limiters or overlays; the game cannot read their settings.
+
 Uncheck the option before the next launch, or restart the launcher, to return to normal play. Existing diagnostic files remain available for your report. Review them for personal paths before sharing them.
 
 Release packages contain no recorded logs, captures, crash dumps, or test output. Normal gameplay does not record diagnostic output. Setup and error-recovery logs remain available when needed to explain an installation failure; the checkbox controls gameplay diagnostics, not source verification or setup recovery.

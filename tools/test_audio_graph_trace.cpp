@@ -22,11 +22,15 @@ namespace logx {
 void Write(Level,const char* fmt,...){char b[8192];va_list a;va_start(a,fmt);std::vsnprintf(b,sizeof b,fmt,a);va_end(a);records.emplace_back(b);}
 }
 namespace audio {
-struct XmaDecoder::Impl {};XmaDecoder::~XmaDecoder()=default;
+struct XmaDecoder::Impl {};
+unsigned reset_calls=0;
+XmaDecoder::XmaDecoder(uint32_t,uint32_t):impl_(std::make_unique<Impl>()){}
+XmaDecoder::~XmaDecoder()=default;
 void XmaDecoder::Packet(const uint8_t*,std::vector<int16_t>&){std::abort();}
 void XmaDecoder::Flush(std::vector<int16_t>&){std::abort();}
-void XmaDecoder::Packet(const uint8_t*,std::vector<float>&){std::abort();}
-void XmaDecoder::Flush(std::vector<float>&){std::abort();}
+void XmaDecoder::Packet(const uint8_t*,std::vector<float>& pcm){pcm.push_back(.25f);}
+void XmaDecoder::Flush(std::vector<float>& pcm){pcm.push_back(.5f);}
+void XmaDecoder::Reset(){++reset_calls;}
 }
 namespace {
 void Check(bool ok,const char* what){++checks;if(!ok){std::fprintf(stderr,"FAIL %u: %s\n",checks,what);std::exit(1);}}
@@ -116,6 +120,21 @@ int main(){
     bounded.Record(param,.1);bounded.Record(param,.2);Check(records.size()==64,"parameter baseline lines globally bounded");
     for(unsigned i=1;i<400;++i)bounded.Record({},double(i));
     Check(records.size()<=364,"entire recording has finite300summary bound");
+    auto& reused=*g_voices[0x1000];
+    reused.type=kTypeXma;reused.channels=1;reused.xma=std::make_unique<audio::XmaDecoder>(44100,1);
+    Packet replacement{};replacement.buffer=0x100;replacement.bytes=kXmaPacketBytes;
+    reused.packets.push_back(replacement);reused.xma_budget=1;
+    Check(XmaReady(reused,1)&&reused.xma_flushed,"old sound has drained tail pending playback");
+    const auto reset_before=audio::reset_calls;
+    ctx.r[3]=reused.handle;hle_XAudioVoice_Stop(ctx,kernel::Args{ctx});Start(reused.handle,0);
+    Check(audio::reset_calls==reset_before&&reused.xma_flushed&&reused.pcm.size()==2,
+          "Stop/Start preserves queued compressed stream and delayed samples");
+    ctx.r[3]=reused.handle;hle_XAudioSourceVoice_FlushPackets(ctx,kernel::Args{ctx});
+    Check(audio::reset_calls==reset_before+1&&!reused.xma_flushed&&reused.pcm.empty(),
+          "packet cancellation resets decoder exactly once before reuse");
+    reused.packets.push_back(replacement);reused.xma_budget=1;
+    Check(XmaReady(reused,1)&&reused.pcm.size()==2&&reused.pcm[1]==.5f,
+          "cancelled voice reuse must play the replacement sound's delayed tail");
     g_order.clear();g_voices.clear();g_master=nullptr;
     std::printf("PASS: %u audio graph diagnostic checks\n",checks);
 }

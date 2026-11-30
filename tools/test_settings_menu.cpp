@@ -29,6 +29,7 @@ WPARAM posted_key = 0;
 LPARAM posted_flags = 0;
 bool post_ok = true;
 std::string last_log;
+unsigned performance_reports=0, performance_settings=0;
 uint32_t captured_binding_key;
 bool save_ok = true, timer_ok = true, settings_open = true;
 bool settings_pointer = false;
@@ -93,6 +94,8 @@ namespace logx {
 void Write(Level, const char* format, ...) {
     char buffer[1024]; va_list args; va_start(args,format);
     std::vsnprintf(buffer,sizeof(buffer),format,args); va_end(args); last_log=buffer;
+    performance_reports+=last_log.starts_with("performance interval:");
+    performance_settings+=last_log.starts_with("performance settings:");
 }
 }
 namespace audio {
@@ -255,6 +258,16 @@ void CheckRestored(const char* label) {
 }
 }
 int main() {
+    {
+        condemned2::DiagnosticFrameWindow timing;
+        Check(!timing.Add(0,85) && !timing.Add(NAN,85) && timing.frames==0,"diagnostic timing ignores invalid intervals");
+        for(int i=0;i<84;++i) Check(!timing.Add(1.0/85,85),"85 FPS window stays below one second");
+        Check(timing.Add(.1,85) && timing.frames==85 && timing.over_target==1 && timing.over_25ms==1 && timing.over_50ms==1 && timing.worst_ms==100,"diagnostic timing preserves a hitch and counts target misses");
+        timing={};
+        Check(timing.Add(2,0) && timing.over_target==0 && timing.worst_ms==2000,"uncapped timing retains long stalls without inventing a target");
+        timing={};
+        Check(timing.Add(2,1) && timing.over_target==0,"refresh-following timing has no invented target");
+    }
     using namespace condemned2;
     auto quit_ready = [] {
         Reset();opened = native_visible = false;host_window = reinterpret_cast<HWND>(1);
@@ -755,6 +768,20 @@ int main() {
     ImGui::CreateContext();
     auto& io = ImGui::GetIO(); io.DisplaySize = {1280, 720}; io.DeltaTime = 1.0f / 60;
     io.IniFilename = nullptr; io.Fonts->Build();
+    {
+        const auto reports=performance_reports, settings=performance_settings;
+        gShowFps=false;
+        for(int i=0;i<120;++i) {
+            ImGui::NewFrame(); DrawSettingsMenu(60); ImGui::Render();
+        }
+        Check(diag::Enabled() ? performance_reports>reports && performance_reports<=reports+2 && performance_settings>settings
+                              : performance_reports==reports && performance_settings==settings,
+              "diagnostic summaries are opt-in and bounded, independently of FPS overlay");
+        const auto before=performance_settings;
+        app::Get().fps_cap=85;
+        ImGui::NewFrame(); DrawSettingsMenu(85); ImGui::Render();
+        Check(performance_settings==before+(diag::Enabled()?1:0),"diagnostics records applied cap changes");
+    }
     Reset();io.MouseDown[0]=true;
     Check(!ClosePcSettingsForNativeMenu(true)&&opened&&!save_calls,
           "crossing a category while holding a mouse button cannot end a control drag");

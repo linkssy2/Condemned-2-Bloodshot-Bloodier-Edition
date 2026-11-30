@@ -31,6 +31,7 @@
 #include "controller_prompt_art.h"
 #include "audio/xaudio2.h"
 #include "gpu/hdr.h"
+#include "performance_diagnostics.h"
 
 namespace condemned2 {
 namespace {
@@ -1270,6 +1271,27 @@ bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t fla
     return handled;
 }
 void DrawSettingsMenu(double fps) {
+    if (diag::Enabled()) {
+        static std::optional<Graphics> previous;
+        static DiagnosticFrameWindow timing;
+        static bool previous_focus=false;
+        const auto current=ReadGraphics();
+        const auto& io=ImGui::GetIO();
+        if (!previous || current!=*previous || previous_focus!=io.AppFocusLost) {
+            LOGR("performance settings: cap=%u vsync=%d mode=%d size=%ux%u render=%u%% msaa=%u aniso=%u ao=%d hdr=%d aspect=%d focus_lost=%d (UI intervals, not GPU timings)",
+                 current.cap,int(current.vsync),int(current.mode),current.width,current.height,current.scale,
+                 current.msaa,current.aniso,current.ambient_occlusion,int(current.hdr),int(current.aspect),int(io.AppFocusLost));
+            previous=current;
+            previous_focus=io.AppFocusLost;
+            timing={};
+        }
+        if (timing.Add(io.DeltaTime,current.cap)) {
+            LOGR("performance interval: seconds=%.3f frames=%u mean_ms=%.3f max_ms=%.3f over_target_10pct=%u over_25ms=%u over_50ms=%u cap=%u focus_lost=%d options=%d native_menu=%d display=%.0fx%.0f",
+                 timing.seconds,timing.frames,timing.seconds*1000/timing.frames,timing.worst_ms,
+                 timing.over_target,timing.over_25ms,timing.over_50ms,current.cap,int(io.AppFocusLost),int(opened),int(native_visible),io.DisplaySize.x,io.DisplaySize.y);
+            timing={};
+        }
+    }
     RefreshVideoCursor(); // FMVs can stop the native menu/player callbacks.
     PumpNativeOptions();
     if(TakeNativeLoadCover()) {
