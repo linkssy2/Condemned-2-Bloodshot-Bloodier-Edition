@@ -17,6 +17,8 @@ AmbientOcclusion::~AmbientOcclusion()=default;
 void AmbientOcclusion::Reset(gpu::Context&) {}
 void AmbientOcclusion::Present(gpu::Context&) {}
 void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
+void AmbientOcclusion::ResetScene() {}
+void AmbientOcclusion::ResolveScene(gpu::SceneContext&,const gpu::State&,gpu::Target&,gpu::Target*,const gpu::ResolveArgs&) {}
 }
 namespace {
 unsigned checks;

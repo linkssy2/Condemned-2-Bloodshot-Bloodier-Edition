@@ -19,15 +19,15 @@ class HdrScene {
     SurfaceState* Find(const gpu::Surface&);
 public:
     static constexpr uint64_t kTarget=0x433248445253434Eull;
-    void Reset(gpu::Context&);
-    void Present(gpu::Context&);
+    void Reset(gpu::SceneContext&);
+    void Present(gpu::SceneContext&);
     void Begin(const gpu::State&,const uint32_t*,size_t,const gpu::ShaderInfo*);
     bool Selected(const gpu::Surface&,bool depth) const;
-    bool Bound(gpu::Context&,gpu::Target*);
+    bool Bound(gpu::SceneContext&,gpu::Target*);
     bool Failed(uint64_t key);
     bool Active() const { return frame_ && !failed_; }
     uint64_t SourceKey() const { return Active()?kTarget:0; }
     void Resolve(const gpu::Target&,const gpu::ResolveArgs&,uint64_t&,DXGI_FORMAT&);
-    void Capture(gpu::Context&,gpu::Target&,const gpu::ResolveArgs&);
+    void Capture(gpu::SceneContext&,gpu::Target&,const gpu::ResolveArgs&);
 };
 }

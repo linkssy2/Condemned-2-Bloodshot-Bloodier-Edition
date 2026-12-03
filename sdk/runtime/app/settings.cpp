@@ -125,6 +125,8 @@ void Load() {
     } catch (...) {
         return;
     }
+    const auto renderer = t["renderer"].value_or(std::string("d3d12"));
+    s.renderer = renderer == "d3d11" ? Renderer::D3D11 : renderer == "vulkan" ? Renderer::Vulkan : Renderer::D3D12;
     std::string mode = t["display_mode"].value_or(std::string(kModes[uint32_t(s.display_mode)]));
     for (uint32_t i = 0; i < 3; i++)
         if (mode == kModes[i]) s.display_mode = DisplayMode(i);
@@ -168,6 +170,7 @@ namespace {
 toml::table Table() {
     const Settings& s = Get();
     toml::table t{{"display_mode", kModes[uint32_t(s.display_mode)]},
+                  {"renderer", s.renderer == Renderer::D3D11 ? "d3d11" : s.renderer == Renderer::Vulkan ? "vulkan" : "d3d12"},
                   {"width", int64_t(s.width)},
                   {"height", int64_t(s.height)},
                   {"aspect_mode", int64_t(s.aspect_mode)},

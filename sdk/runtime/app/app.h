@@ -16,6 +16,14 @@ struct Pad;
 namespace app {
 
 enum class DisplayMode : uint32_t { Fullscreen, Borderless, Windowed };
+enum class Renderer : uint32_t { D3D12, D3D11, Vulkan };
+inline const char* RendererName(Renderer r) {
+    switch (r) {
+    case Renderer::D3D11: return "Direct3D 11";
+    case Renderer::Vulkan: return "Vulkan";
+    default: return "Direct3D 12";
+    }
+}
 enum class AspectMode : uint32_t { Auto, Widescreen, Standard, Display, Ultrawide, Superwide };
 inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: the monitor's refresh rate
 inline constexpr int kPorts = 4;
@@ -32,6 +40,7 @@ struct Port {
 };
 
 struct Settings {
+    Renderer renderer = Renderer::D3D12;
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
     AspectMode aspect_mode = AspectMode::Auto; // preserve the console's 16:9 or 4:3 proportions

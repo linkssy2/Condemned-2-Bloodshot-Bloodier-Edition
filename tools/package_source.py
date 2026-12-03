@@ -51,6 +51,8 @@ REX_TEXT = {
 REX_TESTS = {
     "tests/rexliveless_backend_order_test.cpp", "tests/rexliveless_guest_fixture.h",
     "tests/rexliveless_runtime_test.cpp", "tests/rexliveless_matchmaking_test.cpp",
+    "tests/achievements_test.cpp", "tests/rexliveless_achievements_test.cpp",
+    "tools/rexliveless_achievements_fixture.py",
     "tools/rexliveless_tests.cmake", "tools/rexliveless_log_test.cpp",
     "tools/rexliveless_input_test.cpp", "tools/rexliveless_backend_test.cpp",
     "tools/rexliveless_matchmaking_fixture.py",
@@ -81,7 +83,7 @@ EXPLICIT_TEXT = {
     "resources/prompts/README.md",
     "sdk/THIRD_PARTY.txt", "tools/title_update/LICENSE.Xenia",
     "tools/title_update/mspack/COPYING.LIB",
-    "src/common/shaders/xegtao/LICENSE",
+    "src/common/shaders/xegtao/LICENSE", "src/common/shaders/cacao/LICENSE",
     *("sdk/runtime/cpu/freestanding/" + name
       for name in ("cmath", "cstdint", "cstring", "limits", "type_traits")),
 } | REX_TEXT | REX_TESTS

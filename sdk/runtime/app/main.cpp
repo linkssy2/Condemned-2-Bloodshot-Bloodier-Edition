@@ -21,6 +21,7 @@
 #include <backends/imgui_impl_win32.h>
 
 #include "app/app.h"
+#include "app/idle_win32.h"
 #include "core/diag.h"
 #include "core/input.h"
 #include "core/log.h"
@@ -126,6 +127,7 @@ void ApplyNow() {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (HandleIdleMessage(hwnd, msg, wp)) return 0;
     {
         std::lock_guard lock(UiLock());
         if (ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return 1;

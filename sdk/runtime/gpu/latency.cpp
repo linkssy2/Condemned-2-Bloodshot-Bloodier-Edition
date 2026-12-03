@@ -43,6 +43,7 @@ constexpr Ms kMaxWait{50.0};
 constexpr Ms kStaleStart{100.0};     // no frame followed it, as on a loading screen
 
 struct Frame {
+    std::shared_ptr<FrameFence> fence;
     uint64_t value = 0;
     Clock::time_point first;  // its first commands went
     Clock::time_point done;
@@ -53,7 +54,6 @@ struct Tracker {
     std::mutex lock;
     std::condition_variable submitted;
     std::condition_variable finished;
-    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
     Frame frames[kTracked];
     uint64_t sent = 0;
     uint64_t done = 0;
@@ -73,28 +73,51 @@ double Smooth(double average, double sample) {
     return average + (sample - average) * kSmoothing;
 }
 
+class D3D12FrameFence final : public FrameFence {
+public:
+    explicit D3D12FrameFence(ID3D12Fence* fence) : fence_(fence) {
+#ifdef _WIN32
+        event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+#else
+        event_ = native::CreateEvent();
+#endif
+    }
+    ~D3D12FrameFence() override {
+        if (!event_) return;
+#ifdef _WIN32
+        CloseHandle(event_);
+#else
+        native::CloseEvent(event_);
+#endif
+    }
+    void Wait(uint64_t value) override {
+        if (fence_->GetCompletedValue() >= value) return;
+        if (!event_) { LOGE("anti latency: fence event creation failed"); return; }
+#ifdef _WIN32
+        if (SUCCEEDED(fence_->SetEventOnCompletion(value, event_))) WaitForSingleObject(event_, INFINITE);
+#else
+        if (SUCCEEDED(fence_->SetEventOnCompletion(value, event_)) && !native::WaitEvent(event_))
+            LOGE("anti latency: native fence wait failed");
+#endif
+    }
+private:
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
+    HANDLE event_ = nullptr;
+};
+
 void WaitForFrames() {
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-#else
-    HANDLE event = native::CreateEvent();
-    if (!event) { LOGE("anti latency: could not create native fence event"); return; }
 #endif
     std::unique_lock lock(g.lock);
     for (;;) {
         g.submitted.wait(lock, [] { return g.done < g.sent; });
         Frame& f = g.frames[g.done % kTracked];
-        Microsoft::WRL::ComPtr<ID3D12Fence> fence = g.fence;
+        auto fence = std::move(f.fence);
         uint64_t value = f.value;
         lock.unlock();
-        if (fence->GetCompletedValue() < value && SUCCEEDED(fence->SetEventOnCompletion(value, event))) {
-#ifdef _WIN32
-            WaitForSingleObject(event, INFINITE);
-#else
-            if (!native::WaitEvent(event)) { LOGE("anti latency: native fence wait failed"); return; }
-#endif
-        }
+        fence->Wait(value);
+        fence.reset();
         Clock::time_point now = Clock::now();
         lock.lock();
         Clock::time_point began = f.first;
@@ -146,14 +169,22 @@ void Executed() {
 }
 
 void Submitted(ID3D12Fence* fence, uint64_t value) {
-    if (!g.on) return;
+    if (!g.on || !fence) return;
+    thread_local ID3D12Fence* previous = nullptr;
+    thread_local std::shared_ptr<FrameFence> wrapper;
+    if (previous != fence) { wrapper = std::make_shared<D3D12FrameFence>(fence); previous = fence; }
+    Submitted(wrapper, value);
+}
+
+void Submitted(const std::shared_ptr<FrameFence>& fence, uint64_t value) {
+    if (!g.on || !fence) return;
     static std::once_flag started;
     std::call_once(started, [] { std::thread(WaitForFrames).detach(); });
     Clock::time_point now = Clock::now();
     std::lock_guard lock(g.lock);
     if (g.sent - g.done >= kTracked) return;
-    if (g.fence.Get() != fence) g.fence = fence;
     Frame& f = g.frames[g.sent % kTracked];
+    f.fence = fence;
     f.value = value;
     f.first = g.executed ? g.first : now;
     g.executed = false;

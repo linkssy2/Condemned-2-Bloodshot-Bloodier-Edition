@@ -2,16 +2,16 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.3.1 release notes](docs/RELEASE_NOTES_0.3.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4 release notes](docs/RELEASE_NOTES_0.4.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.3.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.4 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.3.1
+## New in 0.4
 
-Save-list pagination, the empty-firearm HUD correction, cancelled XMA voice reuse fixes, and opt-in performance summaries. See the [0.3.1 release notes](docs/RELEASE_NOTES_0.3.1.md).
+Windows DX12/DX11/Vulkan switching with HDR, CACAO and enhanced motion history; bloom/scale corrections, menu layout and controller-prompt fixes, active-game screensaver suppression, and a Linux first-frame focus fix. See the [0.4 release notes](docs/RELEASE_NOTES_0.4.md).
 
 ## Included from 0.3
 
@@ -27,7 +27,7 @@ Save-list pagination, the empty-firearm HUD correction, cancelled XMA voice reus
 - **Investigation input:** notebook replacement choices follow their native selection route, and opening a native menu releases investigation input.
 - **Offline menu access for testing:** Bloodshot Fight Club and **Multiplayer > System Link** can be opened, retaining native locked-content rules. Their Select, Back, Refresh and Match Settings actions use the shared active-device prompts. Native System Link networking and gameplay remain unverified.
 
-The [0.2.1 changes](docs/RELEASE_NOTES_0.2.1.md), including launcher update installation, optional XeGTAO ambient occlusion, experimental HDR and hidden cursors during FMVs, remain included. AO and HDR still default to **Off**. The earlier gamma, Spanish text/subtitle and installation-cleanup fixes are retained. See the [0.3 release notes](docs/RELEASE_NOTES_0.3.md) for validation limits and follow the [upgrade instructions](docs/INSTALL.md#upgrading-to-03) for an existing installation.
+The [0.2.1 changes](docs/RELEASE_NOTES_0.2.1.md), including launcher update installation, optional ambient occlusion (now FidelityFX CACAO), experimental HDR and hidden cursors during FMVs, remain included. AO and HDR still default to **Off**. The earlier gamma, Spanish text/subtitle and installation-cleanup fixes are retained. See the [0.3 release notes](docs/RELEASE_NOTES_0.3.md) for validation limits and follow the [upgrade instructions](docs/INSTALL.md#upgrading-to-03) for an existing installation.
 
 ## What Bloodier Edition adds
 
@@ -56,9 +56,9 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.3.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.3.1-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.3.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.4-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.4-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.4-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The release includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation.
 
@@ -108,9 +108,10 @@ Want to work on the project? See [building from source](docs/BUILDING.md).
 
 - **[TGP482](https://github.com/TGP482)** — creator of **[Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp)**, the recompilation framework this project builds upon.
 - **Monolith Productions and SEGA** — the original game and its artwork, music, fonts, and other assets.
-- **Intel and the [XeGTAO contributors](https://github.com/GameTechDev/XeGTAO)** — the optional ambient-occlusion implementation, under the [MIT License](src/common/shaders/xegtao/LICENSE).
+- **AMD and Intel — [FidelityFX CACAO](https://github.com/GPUOpen-Effects/FidelityFX-CACAO)** — the current ambient-occlusion implementation, under its [MIT License](src/common/shaders/cacao/LICENSE). The project owner tested the new effects on all three Windows APIs.
+- **Intel and the [XeGTAO contributors](https://github.com/GameTechDev/XeGTAO)** — the ambient-occlusion implementation used through version 0.3.1, under the [MIT License](src/common/shaders/xegtao/LICENSE).
 - **[Xenia Edge](https://github.com/has207/xenia-edge), heel, [has207/FFmpeg](https://github.com/has207/FFmpeg), and contributors** — XMA frame-decoder and loop-timing research used to compare identical Condemned 2 sounds and verify the ambience-loop correction. The production decoder remains FFmpeg; this does not import Edge's renderer or emulator.
-- **[masterspike52/RexLiveless](https://github.com/masterspike52/RexLiveless), [SolarCookies/RexLiveless](https://github.com/SolarCookies/RexLiveless), and their contributors** — the Guide and replacement online-service client adapted to Bloodier Edition's existing runtime and UI. This integration is in the private candidate and is not in the published releases; see its [provenance and licensing status](docs/REXLIVELESS_PROVENANCE.md).
+- **[masterspike52/RexLiveless](https://github.com/masterspike52/RexLiveless), [SolarCookies/RexLiveless](https://github.com/SolarCookies/RexLiveless), and their contributors** — the Guide and replacement online-service client adapted to Bloodier Edition's existing runtime and UI. Included since 0.3; see its [provenance and licensing status](docs/REXLIVELESS_PROVENANCE.md).
 - The contributors to the SDK and its dependencies — see the [SDK third-party notices](sdk/THIRD_PARTY.txt) and the notices shipped in **support/licenses**.
 
 The 0.2 gamma correction was informed by these research references:

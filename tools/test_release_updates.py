@@ -26,10 +26,10 @@ class Response(io.BytesIO):
 class UpdateTests(unittest.TestCase):
     def test_install_requires_matching_platform_asset_and_digest(self):
         for platform, suffix in updates.SUFFIX.items():
-            name = "Condemned2-BloodierEdition-0.4-" + suffix
+            name = "Condemned2-BloodierEdition-0.5-" + suffix
             asset = dict(name=name, state="uploaded", size=100, digest="sha256:" + "a" * 64,
-                         browser_download_url=updates.RELEASES_URL + "/download/v0.4/" + name)
-            row = release("v0.4", assets=[asset])
+                         browser_download_url=updates.RELEASES_URL + "/download/v0.5/" + name)
+            row = release("v0.5", assets=[asset])
             selected = updates.select_release([row], platform)
             self.assertTrue(selected["installable"])
             self.assertEqual(selected["asset_size"], 100)
@@ -62,7 +62,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("no published release", row["message"])
 
     def test_current_and_older_release(self):
-        for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0", "v0.2.1", "0.2.1", "v0.3", "0.3.0"):
+        for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0", "v0.2.1", "0.2.1", "v0.3", "0.3.0", "0.3.1", updates.VERSION):
             self.assertFalse(updates.select_release([release(tag)])["available"])
 
     def test_request_and_success(self):
@@ -70,7 +70,7 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(request.full_url, updates.API_URL)
             self.assertEqual(timeout, 8)
             self.assertNotIn("Authorization", request.headers)
-            return Response(json.dumps([release("v0.4")]).encode())
+            return Response(json.dumps([release("v0.5")]).encode())
         self.assertTrue(updates.check_updates(open_url)["available"])
 
     def test_bad_response_is_retryable(self):

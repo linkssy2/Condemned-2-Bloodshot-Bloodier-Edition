@@ -1,6 +1,6 @@
-# Upcoming integration credits
+# Integration credits
 
-These credits describe the private 0.3 release candidate. They do not imply that a published release includes this work.
+Credits for the 0.4 candidate and integrations retained from earlier releases.
 
 ## Audio comparison and ambience loops
 
@@ -20,3 +20,11 @@ The project owner confirmed on 2026-11-29 that permission covers distribution of
 The [provenance and release-notice inventory](REXLIVELESS_PROVENANCE.md) records the upstream check, permission confirmation, dependency licenses and embedded artwork.
 
 Carry the relevant credits and links into the release description, repository page, source download, and packaged third-party notices when this work is released.
+
+## Rendering integration
+
+[TGP482/Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp), TGP482 and contributors: native Direct3D 11 and Vulkan backends, target-specific shader translation, and shader ownership across renderer changes, adapted from revision `7fb6bdcfbfb565ad6cb2b32502490a24165710a4`. [FCIP-XEXRecomp](https://github.com/TGP482/FCIP-XEXRecomp), revision `19938447eb14813ccc16782e035edc1888b32bd9`, was examined for its graphics-menu integration. The 0.4 Windows candidate offers API switching in Graphics > Display with confirmation and rollback. Direct3D 12 remains the default. HDR, CACAO and enhanced motion history are supported by all three Windows APIs. Linux retains the existing vkd3d-backed renderer. This credit does not imply that a published release includes these changes.
+
+Microsoft [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.8.2505.1), version 1.8.2505.1, supplies DXIL and SPIR-V compilation. Khronos [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.4.304) supplies Vulkan API declarations. Their license notices accompany packaged dependencies.
+
+AMD [FidelityFX CACAO](https://github.com/GPUOpen-Effects/FidelityFX-CACAO), revision `0ddca95e6714727a252ead345591ca8f2598f261`, supplies the replacement ambient-occlusion implementation, including Intel's ASSAO-derived work and notices. Existing XeGTAO credits describe previous builds.

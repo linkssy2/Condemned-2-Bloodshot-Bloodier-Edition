@@ -38,11 +38,10 @@ foreach ($marker in @('uint64_t D3D12Backend::MakeUiTexture(', 'void D3D12Backen
                        'void D3D12Backend::RecycleUiSlots(', 'void D3D12Backend::Transition(')) {
     $methods += Extract-Function $marker
 }
-$queue = Extract-Function 'void QueueUiTextureDelete('
-$public = @((Extract-Function 'uint64_t CreateUiTexture('), (Extract-Function 'void DestroyUiTexture('))
+$queue = (Extract-Function 'void QueueUiTextureDelete(').Replace(' override', '')
 $utf8 = [Text.UTF8Encoding]::new($false)
 foreach ($entry in @(@('production-prelude.inc', $prelude), @('production-methods.inc', $methods),
-                     @('production-queue.inc', @($queue)), @('production-public.inc', $public))) {
+                     @('production-queue.inc', @($queue)))) {
     [IO.File]::WriteAllText((Join-Path $output $entry[0]), (($entry[1] -join "`n`n") + "`n"), $utf8)
 }
 @($sourcePath, (Join-Path $root 'tools/test_ui_texture_gpu.cpp')) |

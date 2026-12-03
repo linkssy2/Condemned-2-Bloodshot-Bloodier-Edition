@@ -6,8 +6,8 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(C2_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-include("${C2_ROOT}/tools/embed_gtao.cmake")
-c2_embed_gtao("${C2_ROOT}")
+include("${C2_ROOT}/tools/embed_cacao.cmake")
+c2_embed_cacao("${C2_ROOT}")
 set(C2_SDK "${C2_ROOT}/sdk")
 
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -179,6 +179,7 @@ add_executable(Condemned2ShaderPrep "${C2_ROOT}/tools/shader_prep.cpp"
     "${C2_ROOT}/src/common/gps_prompt_shader.cpp" "${C2_ROOT}/src/common/key_names.cpp"
     "${C2_ROOT}/src/common/controller_prompt_art.cpp"
     "${C2_ROOT}/src/common/ambient_occlusion.cpp" "${C2_ROOT}/src/common/ambient_occlusion_shader.cpp"
+    "${C2_ROOT}/src/common/cacao_constants.cpp"
     "${C2_SDK}/runtime/app/host_keys_linux.cpp")
 target_include_directories(Condemned2ShaderPrep PRIVATE "${C2_SDK}/runtime" "${C2_ROOT}/src"
     "${C2_VKD3D}/include" "${C2_VKD3D}/build-native/include")

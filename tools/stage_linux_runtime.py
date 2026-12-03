@@ -226,6 +226,7 @@ class Stager:
             (ROOT / "third_party/rexliveless/third_party/nlohmann/LICENSE.MIT", "licenses/RexLiveless-nlohmann-MIT.txt"),
             (ROOT / "third_party/rexliveless/third_party/stb/LICENSE.txt", "licenses/RexLiveless-stb.txt"),
             (ROOT / "src/common/shaders/xegtao/LICENSE", "licenses/native/XeGTAO-MIT.txt"),
+            (ROOT / "src/common/shaders/cacao/LICENSE", "licenses/native/FidelityFX-CACAO-MIT.txt"),
             (ROOT / "sdk/THIRD_PARTY.txt", "licenses/native/runtime-third-party.txt"),
             (ROOT / "sdk/third_party/bcdec/bcdec.h", "licenses/native/bcdec.h"),
             (ROOT / "sdk/third_party/bcdec/README.md", "licenses/native/bcdec-provenance.md"),

@@ -70,7 +70,7 @@ class SourceExportTests(unittest.TestCase):
 
     def test_missing_required_art_or_license_fails_closed(self):
         for name in ("resources/condemned2.ico", "LICENSE", "sdk/runtime/cpu/freestanding/cstdint",
-                     "src/common/shaders/xegtao/LICENSE", "third_party/rexliveless/src/guest_exports.inc",
+                     "src/common/shaders/xegtao/LICENSE", "src/common/shaders/cacao/LICENSE", "third_party/rexliveless/src/guest_exports.inc",
                      "third_party/rexliveless/assets/fonts/OFL.txt", "tests/rexliveless_guest_fixture.h"):
             path = self.root / name
             original = path.read_bytes()
@@ -138,6 +138,7 @@ class SourceExportTests(unittest.TestCase):
             "src/common/shaders/xegtao/condemned2.hlsl": b'#include "XeGTAO.hlsli"\n',
             "cmake/AmbientOcclusion.cmake": b"# shader build rules\n",
             "src/common/shaders/xegtao/LICENSE": b"MIT license fixture\n",
+            "src/common/shaders/cacao/LICENSE": b"MIT license fixture\n",
         }
         for name, data in required.items():
             self.put(name, data)

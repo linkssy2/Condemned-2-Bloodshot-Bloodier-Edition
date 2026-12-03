@@ -12,9 +12,11 @@
 #include "common/input.h"
 #include "common/gps_prompt_shader.h"
 #include "common/controller_prompt_art.h"
+#include "gpu/compiler.h"
 #include "../src/common/afterimage_shader.cpp"
 
 namespace logx {void Write(Level,const char* f,...){va_list a;va_start(a,f);vfprintf(stderr,f,a);va_end(a);fputs("\n",stderr);}}
+namespace app { std::filesystem::path ExeDir(){return std::filesystem::current_path()/"out/build/release";} }
 // AO has its own render tests; this fixture verifies the production GPS hooks.
 namespace condemned2 {
 struct AmbientOcclusion::Impl {};
@@ -23,6 +25,8 @@ AmbientOcclusion::~AmbientOcclusion()=default;
 void AmbientOcclusion::Reset(gpu::Context&) {}
 void AmbientOcclusion::Present(gpu::Context&) {}
 void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
+void AmbientOcclusion::ResetScene() {}
+void AmbientOcclusion::ResolveScene(gpu::SceneContext&,const gpu::State&,gpu::Target&,gpu::Target*,const gpu::ResolveArgs&) {}
 }
 namespace {
 unsigned checks=0,snapshot_reads=0;
@@ -93,9 +97,16 @@ int main(){
  for(unsigned i=0;i<code.size();++i){code[i]^=1;Check(!condemned2::GpsPromptProgram(code.data(),code.size()),"every altered native program word is rejected");code[i]^=1;}
  gpu::ShaderInfo info;gpu::g_shader_hooks=nullptr;
  const auto original=gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),{},info);
+ std::ofstream("evidence/renderer-switching/gps-unmodified.hlsl")<<original;
  Check(!info.unknown&&info.textures.size()==1&&info.textures[0].fetch==0&&info.exports==1,"original GPS translator contract");
  const auto captured=Read("evidence/windows-native-tool-motion-123/gps/native-program.hlsl");
  std::string captured_text(captured.begin(),captured.end());captured_text.erase(std::remove(captured_text.begin(),captured_text.end(),'\r'),captured_text.end());
+ // The capture predates shared pixel-center correction. Account for exactly
+ // those additions; retain the full native instruction comparison below.
+ const auto base_at=captured_text.find("    int g_base_vertex;\n");Check(base_at!=std::string::npos,"captured Draw layout");
+ captured_text.insert(base_at+std::string("    int g_base_vertex;\n").size(),"    float g_input_shift;\n");
+ const auto run_at=captured_text.find("    Run();\n");Check(run_at!=std::string::npos,"captured pixel entry point");
+ captured_text.insert(run_at,"    if (g_input_shift != 0) {\n        [unroll] for (uint k = 0; k < 16; k++) r[k] -= (ddx_fine(i.v[k]) + ddy_fine(i.v[k])) * g_input_shift;\n    }\n");
  Check(original==captured_text,"unmodified GPS translation equals independently matched captured HLSL");
  Afterimage extension{nullptr};gpu::g_shader_hooks=extension.Shaders();
  Check(gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),{},info)==original,"new extension leaves unflagged original GPS HLSL byte-identical");
@@ -119,7 +130,15 @@ int main(){
   extension.BeginDraw(current,changed.data(),changed.size(),&candidate);
   Check(!extension.ChangesTextures(),"unrelated pixel contract or missing fetch cannot activate GPS routing");
   uint8_t flag=0;extension.Sampled(fetch,false,marker,flag);Check(!flag,"decoded GPS texture alone never bypasses exact program contract");
+  gpu::ShaderOptions portable;float constants[4]{};
+  extension.PortableDraw(current,changed.data(),changed.size(),candidate,[&](auto,auto){return marker;},portable,constants);
+  Check(!portable.tex_flags[0],"portable renderer retains exact GPS program and texture contract");
  }
+ gpu::ShaderOptions portable;float portable_constants[4]{};
+ extension.PortableDraw(state,code.data(),code.size(),info,[](auto,auto){return uint8_t(0);},portable,portable_constants);
+ Check(!portable.tex_flags[0],"portable renderer refuses unrecognized texture contents");
+ extension.PortableDraw(state,code.data(),code.size(),info,[&](auto,auto){return marker;},portable,portable_constants);
+ Check(portable.tex_flags[0]==marker,"portable renderer enables identified GPS artwork without D3D12 context");
  extension.BeginDraw(state,code.data(),code.size(),&info);
  snapshot.keys={{'W','S','A','D','I','K','E','G',VK_SHIFT}};
  for(const auto& keys:std::array<std::array<uint32_t,9>,4>{{snapshot.keys,{{'4','5','6','7','8','9','T','Y','U'}},{{VK_F4,VK_F6,VK_F7,VK_LBUTTON,VK_RBUTTON,VK_MBUTTON,VK_SPACE,VK_CONTROL,VK_MENU}},{{0,0,0,0,0,0,0,0,0}}}}){
@@ -149,10 +168,10 @@ int main(){
    Check(visible&&transparent,"controller bitmap preserves both drawn icon and transparent silhouette");
   }
  const auto declarations=condemned2::GpsPromptDeclarations();
- const std::string pixels_name="static const uint c2GpsControllerPixels[";const auto packed_begin=declarations.find(pixels_name);
+ const std::string pixels_name="static const uint4 c2GpsControllerPixels[";const auto packed_begin=declarations.find(pixels_name);
  Check(packed_begin!=std::string::npos,"controller art is embedded as bitmap pixels in immutable shader declarations");
  const auto packed_count=std::stoul(declarations.substr(packed_begin+pixels_name.size()));
- Check(packed_count>0&&packed_count<=5120,"ten controller bitmaps use no more than 20 KiB packed color data");
+ Check(packed_count>0&&packed_count<=1280,"ten controller bitmaps use no more than 20 KiB packed color data");
  condemned2::SetGpsPromptSnapshotReader(nullptr);condemned2::FillGpsPromptConstants(ext);
  Check(ext[3]==0,"shader preparation without a runtime provider always preserves native Xbox art");
  condemned2::SetGpsPromptSnapshotReader(condemned2::GetGpsPromptSnapshot);
@@ -160,6 +179,11 @@ int main(){
  const auto replaced=gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),opt,info);
  Check(replaced!=original&&!info.unknown,"flagged GPS source includes supported replacement without changing native instruction coverage");
  Compile(original,"test-original-gps");Compile(replaced,"test-keycap-gps");
+ for(auto target:{gpu::ShaderTarget::Dxbc,gpu::ShaderTarget::Spirv}) {
+  auto source=gpu::TranslateShader(gpu::ShaderStage::Pixel,code.data(),code.size(),opt,info,target);
+  std::vector<uint8_t> compiled;
+  Check(gpu::CompileHlsl(source,target==gpu::ShaderTarget::Dxbc?L"ps_5_0":L"ps_6_0",compiled,target)&&!compiled.empty(),"controller and keyboard GPS art compiles for native alternate API");
+ }
  extension.EndDraw();extension.BeginDraw(state,nullptr,0,nullptr);Check(!extension.ChangesTextures(),"next unrelated draw disables GPS texture routing");
  sampled=0;extension.Sampled(fetch,false,marker,sampled);Check(!sampled,"decoded GPS artwork is unmodified under every other program");
  const auto reads=snapshot_reads;extension.Constants(nullptr,ext,nullptr,1);Check(snapshot_reads==reads,"unrelated draws never query input bindings");

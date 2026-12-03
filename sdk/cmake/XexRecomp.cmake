@@ -23,7 +23,14 @@ FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git G
 # FFmpeg's LGPL shared build for XMA (libavcodec's XMA2 decoder): the runtime loads its DLLs, the headers match them
 FetchContent_Declare(ffmpeg
     URL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip)
-FetchContent_MakeAvailable(tomlplusplus imgui SDL3 ffmpeg)
+# The Windows SDK DXC omits SPIR-V; use Microsoft's pinned release for both APIs.
+FetchContent_Declare(dxc
+    URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip
+    URL_HASH SHA256=9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(vulkan_headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+    GIT_TAG v1.4.304 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(tomlplusplus imgui SDL3 ffmpeg dxc vulkan_headers)
 file(GLOB XEX_FFMPEG_DLLS ${ffmpeg_SOURCE_DIR}/bin/avcodec-*.dll ${ffmpeg_SOURCE_DIR}/bin/avutil-*.dll
     ${ffmpeg_SOURCE_DIR}/bin/swresample-*.dll)
 
@@ -76,7 +83,9 @@ set(XEX_IMGUI_SOURCES
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
 
 file(GLOB XEX_RUNTIME_SOURCES CONFIGURE_DEPENDS ${XEX_SDK_DIR}/runtime/*/*.cpp)
 if(WIN32)
@@ -85,16 +94,9 @@ if(WIN32)
     list(FILTER XEX_RUNTIME_SOURCES EXCLUDE REGEX "/gpu/(native_swapchain|imgui_native)\\.cpp$")
 endif()
 
-# the shader compiler the renderer loads, dxcompiler.dll and dxil.dll: the newest Windows SDK's unless XEX_DXC_DIR says
+# Microsoft DXC with DXIL and SPIR-V support. An override must support both.
 if(NOT XEX_DXC_DIR)
-    file(GLOB XEX_DXC_DIRS "C:/Program Files (x86)/Windows Kits/10/bin/10.*/x64")
-    list(SORT XEX_DXC_DIRS COMPARE NATURAL ORDER DESCENDING)
-    foreach(dir ${XEX_DXC_DIRS})
-        if(EXISTS ${dir}/dxcompiler.dll AND EXISTS ${dir}/dxil.dll)
-            set(XEX_DXC_DIR ${dir})
-            break()
-        endif()
-    endforeach()
+    set(XEX_DXC_DIR ${dxc_SOURCE_DIR}/bin/x64)
 endif()
 if(NOT XEX_DXC_DIR)
     message(WARNING "dxcompiler.dll and dxil.dll not found, set XEX_DXC_DIR to the folder holding them")
@@ -154,7 +156,8 @@ function(add_xex_image target xex config partitions game_dir)
     target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR})
     target_compile_options(${target} PRIVATE -fno-strict-aliasing)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus $<LINK_ONLY:SDL3::SDL3-static> d3d12 dxgi dxguid
+    target_compile_definitions(${target} PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
+    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus Vulkan::Headers $<LINK_ONLY:SDL3::SDL3-static> d3d11 d3d12 dxgi dxguid
         d3dcompiler xaudio2 ole32 windowscodecs dbghelp winmm dwmapi ws2_32)
     target_link_libraries(${target} PRIVATE ${GEN}/code.lib delayimp)
     target_link_options(${target} PRIVATE -fuse-ld=lld -g -Wl,/delayload:${target}.dll)

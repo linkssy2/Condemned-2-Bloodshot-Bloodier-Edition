@@ -62,6 +62,17 @@ int main() {
               "disconnected report is neutral with default fallback");
     }
     Check(SDL_DetachVirtualJoystick(id), "detach virtual controller");
+    desc.vendor_id=0x054c;desc.product_id=0x05c4; // Actual DualShock 4 USB identity.
+    const auto sony=SDL_AttachVirtualJoystick(&desc);
+    Check(sony!=0,"attach hardware-identified PlayStation fixture");
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(sony),guid,sizeof(guid));
+    const auto xbox_mapping=std::string(guid)+",remapped Sony,a:b0,b:b1,x:b2,y:b3,type:XboxOne,";
+    Check(SDL_AddGamepadMapping(xbox_mapping.c_str())>=0,"apply Xbox mapping to identified Sony hardware");
+    input::g_pads[0]=SDL_OpenGamepad(sony);
+    Check(input::g_pads[0]!=nullptr,"open remapped Sony fixture");
+    Check(input::Poll(0).family==PadFamily::PlayStation,"physical identity corrects an Xbox mapping automatically");
+    SDL_CloseGamepad(input::g_pads[0]);input::g_pads[0]=nullptr;
+    Check(SDL_DetachVirtualJoystick(sony),"detach Sony fixture");
     SDL_Quit();
     std::printf("PASS: %d controller-family assertions; production polling, real SDL, virtual controller\n", checks);
 }

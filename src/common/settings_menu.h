@@ -16,6 +16,7 @@ bool SettingsMenuDrawReady();
 void QueueMainMenuHeader(float alpha);
 bool RequestDesktopQuit();
 void SettingsWindow(void* window);
+void FinalizeSettingsFonts();
 bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result);
 void DrawSettingsMenu(double fps);
 uint64_t CaptureNativePromptFrame();

@@ -4,12 +4,17 @@ namespace gpu {
 inline constexpr char kHdrPresentationHlsl[] = R"(
 float3 C2SdrToLinear(float3 c) {
     c = max(c, 0.0);
-    return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
+    float3 low = c / 12.92, high = pow((c + 0.055) / 1.055, 2.4);
+    return float3(c.x <= 0.04045 ? low.x : high.x,
+                  c.y <= 0.04045 ? low.y : high.y,
+                  c.z <= 0.04045 ? low.z : high.z);
 }
 float3 C2HdrPresent(float3 original, float3 native_gamma_sdr, float4 hdr_params) {
     float3 base = C2SdrToLinear(saturate(native_gamma_sdr));
     // Unknown/video frames remain SDR even when the output itself is HDR.
-    float3 source = select(isfinite(original), clamp(original, 0.0, 64.0), 0.0);
+    float3 source = float3(isfinite(original.x) ? clamp(original.x, 0.0, 64.0) : 0.0,
+                          isfinite(original.y) ? clamp(original.y, 0.0, 64.0) : 0.0,
+                          isfinite(original.z) ? clamp(original.z, 0.0, 64.0) : 0.0);
     float3 extra = hdr_params.y > 0.5 ?
         max(C2SdrToLinear(source) - C2SdrToLinear(saturate(source)), 0.0) : 0.0;
     float white = max(hdr_params.z, 0.01);

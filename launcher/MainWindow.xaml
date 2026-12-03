@@ -135,7 +135,7 @@
           <TextBlock x:Name="StatusLabel" Text="Checking" FontSize="14" Foreground="#BA4B37" VerticalAlignment="Center" Margin="0,0,18,0"/>
           <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="Heading" Text="Return to the scene." FontSize="16"/><TextBlock x:Name="Description" Text="Checking the files beside your launcher…" FontSize="12" Foreground="#ACA091"/></StackPanel>
         </Grid>
-        <TextBlock Grid.Row="2" Text="Version 0.3.1" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
+        <TextBlock Grid.Row="2" Text="Version 0.4" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
         <Grid Grid.Row="3" Margin="22,0"><StackPanel Orientation="Horizontal"><CheckBox x:Name="ReduceMotion" Content="Reduce motion" VerticalAlignment="Center" ToolTip="Pause decorative animation; preparation progress remains accurate"/><CheckBox x:Name="DiagnosticRun" Content="_Diagnostic run" Margin="18,0,0,0" VerticalAlignment="Center" IsChecked="False" ToolTip="Record troubleshooting logs and enable frame captures for this launch." AutomationProperties.Name="Diagnostic run"/></StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="FolderButton" Content="Open _folder" FontSize="13" Padding="11,1" MinHeight="25"/><Button x:Name="LogButton" Content="View _log" FontSize="13" Padding="11,1" MinHeight="25"/></StackPanel>
         </Grid>

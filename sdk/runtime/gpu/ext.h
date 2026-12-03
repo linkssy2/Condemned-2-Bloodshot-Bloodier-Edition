@@ -16,11 +16,13 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <vector>
 
 #include "gpu/shaders.h"
 #include "gpu/state.h"
 #include "gpu/xenos_format.h"
+#include "gpu/compute_effect.h"
 
 namespace gpu {
 
@@ -53,8 +55,20 @@ struct Target {
     uint64_t tag = ~0ull;  // the extension's
 };
 
+// Scene routing only needs surface metadata and native copy operations.
+// Alternate APIs never borrow D3D12 resources through this interface.
+class SceneContext {
+public:
+    virtual bool SupportsSceneFormat(DXGI_FORMAT) = 0;
+    virtual bool SeedTarget(Target&, uint64_t) { return false; }
+    virtual void Capture(Target&, const char*, float) = 0;
+    virtual bool HdrEnabled() const { return false; }
+    virtual void SetFrameHdr(bool) {}
+    virtual bool ExecuteEffect(const ComputeEffect&, const Target&, const Target&) { return false; }
+};
+
 // what the renderer lends an extension, on the thread that draws
-class Context {
+class Context : public SceneContext {
 public:
     struct Descriptors {
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
@@ -62,6 +76,12 @@ public:
         uint32_t increment = 0;
     };
     virtual ID3D12Device* Device() = 0;
+    bool SupportsSceneFormat(DXGI_FORMAT format) override {
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format};
+        const auto required = uint32_t(D3D12_FORMAT_SUPPORT1_RENDER_TARGET) | uint32_t(D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
+        return Device() && SUCCEEDED(Device()->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,
+            &support, sizeof(support))) && (support.Support1 & required) == required;
+    }
     virtual ID3D12GraphicsCommandList* List() = 0;
     virtual void Transition(ID3D12Resource* r, D3D12_RESOURCE_STATES& cur, D3D12_RESOURCE_STATES want) = 0;
     virtual void Release(Microsoft::WRL::ComPtr<ID3D12Resource> r) = 0;  // once the GPU is past this frame
@@ -70,11 +90,13 @@ public:
     virtual ID3D12Resource* Feedback(Target& t) = 0;                     // a copy of t to read while drawing to it
     // Copy the matching surface/extent at source_key into t, including format conversion.
     // False leaves t unchanged; no target pointer is retained across a draw or resize.
-    virtual bool SeedTarget(Target&, uint64_t /*source_key*/) { return false; }
+    bool SeedTarget(Target&, uint64_t /*source_key*/) override { return false; }
     // Existing native colour target only; never allocate a surface for an optional effect.
     virtual Target* FindColorTarget(const State&) { return nullptr; }
     // Frame-owned shader-visible descriptors. Allocate before recording a pass: this may submit.
     virtual Descriptors AllocateDescriptors(uint32_t) { return {}; }
+    // Frame-owned constants; allocate descriptors first because they may submit.
+    virtual D3D12_GPU_VIRTUAL_ADDRESS UploadConstants(const void*, uint32_t) { return 0; }
     // Restore the native root signature after an extension's graphics pass.
     virtual void RestoreGraphicsRoot() { Unbind(); }
     virtual bool CreateRootSignature(const D3D12_ROOT_SIGNATURE_DESC&,
@@ -87,23 +109,33 @@ public:
     virtual void Pass(const char* hlsl, const char* entry, DXGI_FORMAT rtv, D3D12_CPU_DESCRIPTOR_HANDLE rh,
                       uint32_t w, uint32_t h, ID3D12Resource* const src[3], const DXGI_FORMAT fmt[3], const float p[8],
                       float blend) = 0;
-    virtual void Capture(Target& t, const char* tag, float mul) = 0;  // F3: saves t as NNNN_tag_base
+    void Capture(Target& t, const char* tag, float mul) override = 0;  // F3: saves t as NNNN_tag_base
     virtual float Scale() const = 0;                                  // render scale
     virtual void GuestSize(uint32_t& w, uint32_t& h) const = 0;       // the title's back buffer
     virtual uint64_t Presents() const = 0;
-    virtual bool HdrEnabled() const { return false; }
+    bool HdrEnabled() const override { return false; }
     // The title has preserved scene headroom in this frame; menus/FMVs stay SDR.
-    virtual void SetFrameHdr(bool) {}
+    void SetFrameHdr(bool) override {}
 };
 
 class Extension {
 public:
     virtual ~Extension() = default;
     virtual const ShaderHooks* Shaders() const { return nullptr; }
+    // Native API paths may keep CPU-side prompt/shader adaptations without
+    // borrowing the D3D12 extension context or its device-owned effects.
+    virtual bool SupportsPortableDraws() const { return false; }
+    virtual void PortableDraw(const State&, const uint32_t*, size_t, const ShaderInfo&,
+                              const std::function<uint8_t(const uint32_t*, const xenos::TextureFetch&)>&,
+                              ShaderOptions&, float*) {}
     // settings at init and each present; true remakes every target
     virtual bool Settings() { return false; }
     // after Init, and after the targets were dropped for a remake
     virtual void Reset(Context&) {}
+    virtual void ResetScene(SceneContext&) {}
+    virtual bool BoundScene(SceneContext&, const State&, Target*, Target*) { return false; }
+    virtual void PresentScene(SceneContext&) {}
+    virtual void ResolvingScene(SceneContext&, const State&, Target&, Target*, const ResolveArgs&) {}
     // a surface looked up as a target: false leaves it unbound, key picks another copy of it
     virtual bool TargetKey(const Surface&, bool /*depth*/, uint64_t& /*key*/) { return true; }
     // Allocation failed: an extension may change its selection and request one native retry.

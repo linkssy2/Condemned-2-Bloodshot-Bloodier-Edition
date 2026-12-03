@@ -20,6 +20,7 @@
 #include "../src/common/graphics_settings.h"
 #include "../src/common/view_settings.h"
 #include "gpu/hdr.h"
+#include "gpu/renderer.h"
 
 namespace {
 unsigned checks, save_calls, displays, timers, kills, close_posts, direct_closes;
@@ -89,6 +90,13 @@ bool Save(std::string* error) {
 }
 namespace gpu {
 auto& test_hdr_state = g_hdr_state;
+app::Renderer test_renderer = app::Renderer::D3D12;
+bool defer_renderer = false;
+std::string renderer_error;
+bool Supported(app::Renderer r) { return uint32_t(r) < 3; }
+app::Renderer ActiveRenderer() { return test_renderer; }
+void RequestRenderer(app::Renderer r) { renderer_error.clear(); if (!defer_renderer) test_renderer = r; }
+std::string RendererFailure() { return renderer_error; }
 }
 namespace logx {
 void Write(Level, const char* format, ...) {
@@ -214,6 +222,7 @@ void Reset() {
     using namespace condemned2;
     ClearNativePromptFrames();
     app::Get() = {};
+    gpu::test_renderer = app::Renderer::D3D12; gpu::defer_renderer = false; gpu::renderer_error.clear();
     app::Get().aspect_mode = app::AspectMode::Widescreen;
     gMotionBlur = saved_motion_blur = true;
     gFilmGrain = saved_film_grain = true;
@@ -269,6 +278,33 @@ int main() {
         Check(timing.Add(2,1) && timing.over_target==0,"refresh-following timing has no invented target");
     }
     using namespace condemned2;
+    Reset(); draft.renderer = app::Renderer::D3D11; Apply();
+    Check(preview && gpu::ActiveRenderer() == app::Renderer::D3D11 && !save_calls, "API change previews before persistence");
+    RevertPreview();
+    Check(gpu::ActiveRenderer() == app::Renderer::D3D12 && app::Get().renderer == app::Renderer::D3D12, "API preview reverts device request and setting");
+    Reset(); gpu::defer_renderer = true; draft.renderer = app::Renderer::Vulkan; Apply();
+    Check(preview && !KeepPreview() && !save_calls, "API cannot be saved before replacement completes");
+    gpu::test_renderer = app::Renderer::Vulkan;
+    Check(KeepPreview() && save_calls == 1 && app::Get().renderer == app::Renderer::Vulkan, "successful API preview persists");
+    Reset(); draft.renderer = app::Renderer::D3D11; Apply(); gpu::renderer_error = "Device startup failed";
+    CheckDisplayPreview();
+    Check(!preview && status_error && status == "Device startup failed" && gpu::ActiveRenderer() == app::Renderer::D3D12,
+          "failed API startup exits preview and reports failure after restoration");
+    Reset(); draft.renderer = app::Renderer::Vulkan; Apply(); save_ok = false; KeepPreview();
+    Check(status_error && gpu::ActiveRenderer() == app::Renderer::D3D12, "failed settings save requests previous API");
+    for(auto api:{app::Renderer::D3D11,app::Renderer::Vulkan}) {
+        Reset(); gpu::test_hdr_state=gpu::HdrState::Available;
+        draft.hdr=true;draft.renderer=api;Apply();
+        Check(preview && app::Get().hdr && !save_calls,"native HDR starts an unsaved display preview");
+        Check(!KeepPreview() && preview && !save_calls,"native HDR waits for confirmed active output");
+        gpu::test_hdr_state=gpu::HdrState::Active;
+        Check(KeepPreview() && !preview && save_calls==1 && saved_hdr && gpu::ActiveRenderer()==api,
+              "native HDR persists only after the requested backend confirms active output");
+        Reset();gpu::test_hdr_state=gpu::HdrState::Available;draft.hdr=true;draft.renderer=api;Apply();
+        gpu::test_hdr_state=gpu::HdrState::Failed;CheckDisplayPreview();
+        Check(!preview && !app::Get().hdr && !save_calls && status_error && gpu::ActiveRenderer()==app::Renderer::D3D12,
+              "native HDR output failure restores the previous renderer without saving");
+    }
     auto quit_ready = [] {
         Reset();opened = native_visible = false;host_window = reinterpret_cast<HWND>(1);
         draft.scale = 175;controls.sensitivity = 0.007f;captured_binding_key = 'P';
@@ -796,7 +832,13 @@ int main() {
     Check(help_font!=nullptr,"load the production Options font for HUD-help layout checks");
     io.Fonts->Build();
     Check(help_font->FindGlyphNoFallback(0x00F1)!=nullptr,"production Options font can render the accented language name");
-    InstallControllerPromptArt();
+    // Guide registers more fonts after SettingsWindow, invalidating an earlier atlas.
+    io.Fonts->AddFontFromFileTTF(help_font_path.string().c_str(),28.f);
+    io.Fonts->AddFontFromFileTTF(help_font_path.string().c_str(),56.f);
+    FinalizeSettingsFonts();
+    unsigned char* uploaded_pixels=nullptr; int uploaded_width=0,uploaded_height=0;
+    io.Fonts->GetTexDataAsRGBA32(&uploaded_pixels,&uploaded_width,&uploaded_height);
+    Check(uploaded_pixels&&uploaded_width>0&&uploaded_height>0,"backend uploads finalized atlas after Guide font registration");
     Reset();FinishClose();gShowFps=true;
     PerformanceHistory history;
     for (unsigned i=1;i<=181;++i) history.Record(float(i)/1000.f);
@@ -973,7 +1015,7 @@ int main() {
         Reset();Close();Check(OpenPcSettings(1,in_main),"Controls Auto aim is available from main and pause Options");
         clock_ms=opened_at+1000;frame();frame();frame();
         const float dx=in_main?44:0,dy=in_main?-10:0;
-        click(700+dx,304+dy);
+        click(700+dx,280+dy);
         Check(!controls.auto_aim&&live_controls.auto_aim&&!save_calls,"real Auto aim row stages disabled without changing live assistance");
         Apply();Check(!live_controls.auto_aim&&!saved_auto_aim&&save_calls==1,"main and pause Auto aim both use the checked Apply transaction");
         Close();
@@ -1244,10 +1286,11 @@ int main() {
     const ViewShape view_shapes[] = {{1024,768,.8f,0,96}, {1280,720,1,0,0},
                                      {1720,720,1,220,0}, {1920,1080,1.5f,0,0}};
     for(const bool in_main : {false,true}) for(const auto shape:view_shapes) {
-        for(const auto category : {3,0,1,4,6,7}) {
+        for(const auto category : {3,0,1,4,6,7,8}) {
             Reset();page=category;graphics_section=4;main_menu=in_main;
             if(category==6){page=0;graphics_section=0;}
             if(category==7){page=0;graphics_section=4;draft.hdr=true;gpu::test_hdr_state=gpu::HdrState::Active;}
+            if(category==8){page=0;graphics_section=4;draft.renderer=app::Renderer::Vulkan;gpu::test_renderer=app::Renderer::Vulkan;}
             if(category==4)native_options::PublishSaves(GetNativeOptionsState().generation,
                 {{0,"Rock Bottom","Checkpoint saved 11/25/2026 10:20",true}},"Rock Bottom|11/25/2026 10:20");
             opened_at=0;clock_ms=2000;io.DisplaySize={shape.width,shape.height};font=help_font;
@@ -1345,6 +1388,8 @@ int main() {
         pad_press(input::kDpadLeft);
         Check(draft.language==app::kSpanish,"controller selects explicit Spanish with the opposite arrow");
         ImRect row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];row.Translate(GImGui->NavWindow->Pos);
+        Check(row.Max.y+2*body_window()->CalcFontSize()+8<=body_window()->ClipRect.Max.y,
+              "focused language row leaves room for its explanation inside the menu body");
         click(row.Max.x-15,row.GetCenter().y);
         Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
               "actual mouse click on Text language right arrow stages the alternate language");

@@ -29,6 +29,8 @@ void Observe(int port, const input::Pad& pad) {
 void RexLivelessWindow(void* window) {
     SettingsWindow(window);
     rexglue_guide::ConfigureFonts(ImGui::GetIO().Fonts);
+    // Adding Guide fonts invalidates the atlas; install color sprites last.
+    FinalizeSettingsFonts();
 }
 
 void InitializeRexLiveless(const std::filesystem::path& data_dir) {

@@ -25,6 +25,7 @@
 
 #include "app/app.h"
 #include "gpu/backend.h"
+#include "gpu/renderer.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 #include "xdk/layout.h"
@@ -178,13 +179,13 @@ void RequireLayout() {
 gpu::Backend* Backend() {
     if (g_backend) return g_backend.get();
     RequireLayout();
-    g_backend = gpu::Threaded(gpu::CreateBackend());
-    if (!g_backend->Init(kTitleWidth, kTitleHeight)) {
+    g_backend = gpu::InitializeRenderer(kTitleWidth, kTitleHeight);
+    if (!g_backend) {
         LOGE("d3d: renderer init failed");
         // no owner window: this runs on the title's thread and the window may already be fullscreen over the box
 #ifdef _WIN32
         MessageBoxW(nullptr,
-                    L"Direct3D 12 could not be started. Make sure your graphics card supports it and its driver is "
+                    L"The graphics renderer could not be started. Make sure your graphics card supports it and its driver is "
                     L"up to date.",
                     app::kGame.short_title, MB_ICONERROR | MB_TOPMOST);
 #else
@@ -1221,6 +1222,11 @@ HLE_FUNC(D3DDevice_Swap) {
             for (uint32_t i = 0; i < 6; i++) front[i] = R32(a[1] + XDK_Texture_FetchConstant + i * 4);
             front[1] = mem::PhysicalFromVirtual(front[1] & 0xFFFFF000) | (front[1] & 0xFFF);
             if (tracing) at[3] = FramePacingTrace::Now();
+            if (!gpu::ApplyRenderer(*Backend())) {
+                LOGE("d3d: replacement and recovery renderers both failed");
+                kernel::Shutdown(1);
+                return 0;
+            }
             Backend()->Present(front, ui_frame);
         } else if (tracing) at[3] = FramePacingTrace::Now();
     }

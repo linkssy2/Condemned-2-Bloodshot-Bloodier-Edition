@@ -34,11 +34,16 @@ AmbientOcclusion::~AmbientOcclusion()=default;
 void AmbientOcclusion::Reset(gpu::Context&) {}
 void AmbientOcclusion::Present(gpu::Context&) {}
 void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
+void AmbientOcclusion::ResetScene() {}
+void AmbientOcclusion::ResolveScene(gpu::SceneContext&,const gpu::State&,gpu::Target&,gpu::Target*,const gpu::ResolveArgs&) {}
 }
 namespace {
 using Microsoft::WRL::ComPtr;
 using Pixel=std::array<float,4>;
-constexpr unsigned W=256,H=2,N=W*H;
+#ifndef C2_RASTER_HEIGHT
+#define C2_RASTER_HEIGHT 2
+#endif
+constexpr unsigned W=256,H=C2_RASTER_HEIGHT,N=W*H;
 unsigned checks;
 void Check(bool ok,const char* why) { ++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);} }
 void HR(HRESULT hr,const char* why){if(FAILED(hr))std::fprintf(stderr,"HRESULT %08X\n",unsigned(hr));Check(SUCCEEDED(hr),why);}
@@ -78,13 +83,14 @@ struct Raster {
         d.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;dev->GetCopyableFootprints(&d,0,1,0,&out_footprint,nullptr,nullptr,&out_bytes);d.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;HR(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_RENDER_TARGET,nullptr,IID_PPV_ARGS(&out)),"output");dev->CreateRenderTargetView(out.Get(),nullptr,rtvs->GetCPUDescriptorHandleForHeapStart());read=Buffer(out_bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);cb=Buffer(256*sizeof(Pixel),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);drawcb=Buffer(sizeof(gpu::DrawConstants),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
     }
     ~Raster(){CloseHandle(event);}
-    std::vector<Pixel> Draw(const std::array<std::vector<Pixel>,4>& data,const std::array<Pixel,256>& c, bool hdr=false){
+    std::vector<Pixel> Draw(const std::array<std::vector<Pixel>,4>& data,const std::array<Pixel,256>& c, bool hdr=false,
+                            const D3D12_VIEWPORT* viewport=nullptr,const D3D12_RECT* clip=nullptr){
         HR(allocator->Reset(),"reset allocator");HR(list->Reset(allocator.Get(),pipeline.Get()),"reset list");
         const Pixel* inputs[]={data[0].data(),data[1].data(),data[2].data(),data[3].data()};
         for(unsigned i=0;i<4;++i){void* p;D3D12_RANGE none{0,0};HR(upload[i]->Map(0,&none,&p),"map input");for(unsigned y=0;y<H;++y)std::memcpy(static_cast<char*>(p)+y*footprint.Footprint.RowPitch,inputs[i]+y*W,W*sizeof(Pixel));upload[i]->Unmap(0,nullptr);Barrier(tex[i].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);D3D12_TEXTURE_COPY_LOCATION from{upload[i].Get(),D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,{}};from.PlacedFootprint=footprint;D3D12_TEXTURE_COPY_LOCATION to{tex[i].Get(),D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}};list->CopyTextureRegion(&to,0,0,0,&from,nullptr);Barrier(tex[i].Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);}
         void* p;D3D12_RANGE none{0,0};HR(cb->Map(0,&none,&p),"map constants");std::memcpy(p,c.data(),sizeof(c));cb->Unmap(0,nullptr);gpu::DrawConstants draw{};draw.ext[0]=draw.ext[1]=1;draw.ext[2]=hdr?1.f:0.f;HR(drawcb->Map(0,&none,&p),"map draw constants");std::memcpy(p,&draw,sizeof(draw));drawcb->Unmap(0,nullptr);
         ID3D12DescriptorHeap* heaps[]={views.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRootConstantBufferView(0,cb->GetGPUVirtualAddress());list->SetGraphicsRootConstantBufferView(3,cb->GetGPUVirtualAddress());list->SetGraphicsRootConstantBufferView(2,drawcb->GetGPUVirtualAddress());list->SetGraphicsRootDescriptorTable(1,views->GetGPUDescriptorHandleForHeapStart());
-        D3D12_VIEWPORT vp{0,0,float(W),float(H),0,1};D3D12_RECT sc{0,0,W,H};list->RSSetViewports(1,&vp);list->RSSetScissorRects(1,&sc);auto rt=rtvs->GetCPUDescriptorHandleForHeapStart();list->OMSetRenderTargets(1,&rt,false,nullptr);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);list->DrawInstanced(4,1,0,0);
+        D3D12_VIEWPORT vp{0,0,float(W),float(H),0,1};D3D12_RECT sc{0,0,W,H};if(viewport)vp=*viewport;if(clip)sc=*clip;list->RSSetViewports(1,&vp);list->RSSetScissorRects(1,&sc);auto rt=rtvs->GetCPUDescriptorHandleForHeapStart();list->OMSetRenderTargets(1,&rt,false,nullptr);const float black[4]={};list->ClearRenderTargetView(rt,black,0,nullptr);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);list->DrawInstanced(4,1,0,0);
         Barrier(out.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE);D3D12_TEXTURE_COPY_LOCATION from{out.Get(),D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}};D3D12_TEXTURE_COPY_LOCATION to{read.Get(),D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,{}};to.PlacedFootprint=out_footprint;list->CopyTextureRegion(&to,0,0,0,&from,nullptr);Barrier(out.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);HR(list->Close(),"close list");ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);HR(queue->Signal(fence.Get(),++sequence),"signal fence");HR(fence->SetEventOnCompletion(sequence,event),"wait fence");Check(WaitForSingleObject(event,10000)==WAIT_OBJECT_0,"GPU completes");
         HR(read->Map(0,nullptr,&p),"read pixels");std::vector<Pixel> result(N);for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x)for(unsigned c=0;c<4;++c)result[y*W+x][c]=reinterpret_cast<float*>(static_cast<unsigned char*>(p)+y*out_footprint.Footprint.RowPitch)[x*4+c];read->Unmap(0,&none);return result;
     }

@@ -2,8 +2,8 @@
 
 cmake_minimum_required(VERSION 3.25)
 project(condemned2 LANGUAGES C CXX)
-include(tools/embed_gtao.cmake)
-c2_embed_gtao("${CMAKE_CURRENT_SOURCE_DIR}")
+include(tools/embed_cacao.cmake)
+c2_embed_cacao("${CMAKE_CURRENT_SOURCE_DIR}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,7 +57,7 @@ add_executable(Condemned2ShaderPrep
     ${SDK}/runtime/xex/xex.cpp ${SDK}/runtime/xex/lzx.cpp
     src/common/afterimage_shader.cpp src/common/hdr_scene.cpp src/common/gps_prompt_shader.cpp src/common/key_names.cpp
     src/common/controller_prompt_art.cpp
-    src/common/ambient_occlusion.cpp src/common/ambient_occlusion_shader.cpp)
+    src/common/ambient_occlusion.cpp src/common/ambient_occlusion_shader.cpp src/common/cacao_constants.cpp)
 target_include_directories(Condemned2ShaderPrep PRIVATE ${SDK}/runtime src)
 target_compile_definitions(Condemned2ShaderPrep PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(Condemned2ShaderPrep PRIVATE ole32 d3d12 dxgi user32)

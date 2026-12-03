@@ -1,6 +1,6 @@
 # Native Linux build
 
-Version 0.3 is **experimental**. The native runtime includes the new investigation/dialogue prompts and detected PlayStation/Switch prompt families from Windows 0.3. Earlier gamma, cursor, launcher updater, AO and HDR changes remain included; AO and HDR default to Off. The native build and focused component checks pass. Physical-controller acceptance of the new prompts, native Linux HDR output, a full-game Linux playthrough, and Steam Deck hardware testing remain outstanding.
+Version 0.4 is **experimental**. Includes FidelityFX CACAO, bloom and fractional-scale coverage fixes, menu/controller-prompt fixes, and a first-frame focus fix for Wayland startup. It retains earlier audio, save, multiplayer, launcher updater and HDR features. AO and HDR default to Off. Linux uses Vulkan through the existing vkd3d-backed DX12 renderer; Windows native DX11/Vulkan API switching is not available here. Native Linux HDR output, broad GPU, physical-controller, full-game and Steam Deck acceptance remain outstanding.
 
 The Linux target runs the game as x86-64 ELF code. SDL3 supplies the window and input, FAudio supplies audio, and the existing renderer uses the native vkd3d Vulkan library. Wine and the Proton runtime are not needed.
 

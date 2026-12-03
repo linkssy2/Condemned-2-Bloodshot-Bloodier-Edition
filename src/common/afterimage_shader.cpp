@@ -56,6 +56,20 @@ class Afterimage final : public gpu::Extension, public gpu::ShaderHooks {
 public:
     explicit Afterimage(int (*quality_reader)()) : ao_(quality_reader) {}
     const gpu::ShaderHooks* Shaders() const override { return this; }
+    bool SupportsPortableDraws() const override { return true; }
+    void PortableDraw(const gpu::State& s, const uint32_t* code, size_t dwords, const gpu::ShaderInfo& info,
+                      const std::function<uint8_t(const uint32_t*, const xenos::TextureFetch&)>& decoded,
+                      gpu::ShaderOptions& options, float* ext) override {
+        if (!s.fetch || info.textures.size() != 1 || info.exports != 1 || info.writes_depth ||
+            !condemned2::GpsPromptProgram(code, dwords)) return;
+        uint32_t words[6];
+        for (size_t i = 0; i < 6; ++i) words[i] = ReadBE(s.fetch + (info.textures[0].fetch * 6 + i) * 4);
+        const auto texture = xenos::DecodeTextureFetch(words);
+        if (!condemned2::GpsPromptTexture(texture)) return;
+        if (!(decoded(words, texture) & condemned2::kGpsPromptTexture)) return;
+        options.tex_flags[0] |= condemned2::kGpsPromptTexture;
+        condemned2::FillGpsPromptConstants(ext);
+    }
     bool ChangesTextures() const override { return gps_draw_; }
     std::string Declarations(gpu::ShaderStage stage, const gpu::ShaderOptions& options) const override {
         if (stage == gpu::ShaderStage::Pixel)
@@ -76,16 +90,17 @@ public:
     }
     void Reset(gpu::Context& context) override {
         ao_.Reset(context);
+        ResetScene(context);
+    }
+    void ResetScene(gpu::SceneContext& context) override {
+        ao_.ResetScene();
         hdr_.Reset(context);
         gps_draw_ = false;
         motion_ = drawing_ = seeded_ = copy_back_ = failed_history_ = false;
         surface_ = {}; width_ = height_ = history_ = current_ = 0;
         previous_ = {}; exponent_ = 1; elapsed_ = 1.f / 60; last_weight_ = -1;
         trace_ = diag::Requested("C2_INPUT_TRACE");
-        D3D12_FEATURE_DATA_FORMAT_SUPPORT support{kHistoryFormat};
-        constexpr auto required = uint32_t(D3D12_FORMAT_SUPPORT1_RENDER_TARGET) | uint32_t(D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
-        supported_ = context.Device() && SUCCEEDED(context.Device()->CheckFeatureSupport(
-            D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) && (support.Support1 & required) == required;
+        supported_ = context.SupportsSceneFormat(kHistoryFormat);
         LOGR("afterimage: FP32 history %s; native 60 Hz strength reference, alpha remains byte-valued",
              supported_ ? "available" : "unsupported (native fallback)");
     }
@@ -144,7 +159,10 @@ public:
         Failure("target allocation"); motion_ = copy_back_ = seeded_ = false;
         return true;
     }
-    bool Bound(gpu::Context& context, const gpu::State&, gpu::Target* rt, gpu::Target*) override {
+    bool Bound(gpu::Context& context, const gpu::State& state, gpu::Target* rt, gpu::Target* ds) override {
+        return BoundScene(context,state,rt,ds);
+    }
+    bool BoundScene(gpu::SceneContext& context, const gpu::State&, gpu::Target* rt, gpu::Target*) override {
         if (motion_) {
             if (!rt || rt->key != kHistoryTarget || rt->fmt != kHistoryFormat || rt->samples != 1 ||
                 (!copy_back_ && !context.SeedTarget(*rt, hdr_.SourceKey()))) {
@@ -195,12 +213,19 @@ public:
             fallback.dst_x = fallback.dst_y = 0;
         }
     }
+    void ResolvingScene(gpu::SceneContext& context, const gpu::State& state, gpu::Target& depth, gpu::Target* color, const gpu::ResolveArgs& args) override {
+        ao_.ResolveScene(context,state,depth,color,args);
+        hdr_.Capture(context,depth,args);
+    }
     void Resolving(gpu::Context& context, const gpu::State& state, gpu::Target& target, const gpu::ResolveArgs& args) override {
         ao_.Resolve(context, state, target, args);
         hdr_.Capture(context, target, args);
     }
     void Presenting(gpu::Context& context) override {
         ao_.Present(context);
+        PresentScene(context);
+    }
+    void PresentScene(gpu::SceneContext& context) override {
         hdr_.Present(context);
         const auto now = Clock::now();
         elapsed_ = previous_ == Clock::time_point{} ? 1.f / 60 : std::chrono::duration<float>(now - previous_).count();

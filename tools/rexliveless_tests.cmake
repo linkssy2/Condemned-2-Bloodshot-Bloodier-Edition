@@ -68,6 +68,28 @@ function(c2_rexliveless_tests root sdk imgui)
   get_filename_component(cmake_bin "${CMAKE_COMMAND}" DIRECTORY)
   find_program(C2_FIXTURE_PYTHON NAMES python3 python HINTS "${cmake_bin}/../python")
   if(C2_FIXTURE_PYTHON)
+    add_executable(achievements_test EXCLUDE_FROM_ALL
+      "${root}/tests/achievements_test.cpp" "${sdk}/runtime/xam/achievements.cpp")
+    target_include_directories(achievements_test PRIVATE "${sdk}/runtime")
+    target_compile_options(achievements_test PRIVATE -UNDEBUG)
+    target_compile_definitions(achievements_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    add_test(NAME achievements_store COMMAND achievements_test "${CMAKE_BINARY_DIR}/achievement-fixtures")
+
+    add_executable(rexliveless_achievements_test EXCLUDE_FROM_ALL
+      "${root}/tests/rexliveless_achievements_test.cpp" "${guide}/src/server_backend.cpp"
+      "${guide}/src/mock_backend.cpp" "${guide}/src/http.cpp")
+    target_include_directories(rexliveless_achievements_test PRIVATE "${sdk}/runtime" "${guide}/third_party")
+    target_compile_options(rexliveless_achievements_test PRIVATE -UNDEBUG)
+    target_compile_definitions(rexliveless_achievements_test PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(WIN32)
+      target_link_libraries(rexliveless_achievements_test PRIVATE ws2_32 winhttp)
+    else()
+      target_link_libraries(rexliveless_achievements_test PRIVATE ${CMAKE_DL_LIBS} pthread)
+    endif()
+    add_test(NAME rexliveless_achievements COMMAND "${C2_FIXTURE_PYTHON}"
+      "${root}/tools/rexliveless_achievements_fixture.py" "$<TARGET_FILE:rexliveless_achievements_test>"
+      "${CMAKE_BINARY_DIR}/achievement-server-fixtures")
+    set_tests_properties(rexliveless_achievements PROPERTIES TIMEOUT 30)
     add_test(NAME rexliveless_matchmaking COMMAND "${C2_FIXTURE_PYTHON}"
       "${root}/tools/rexliveless_matchmaking_fixture.py" --client "$<TARGET_FILE:rexliveless_matchmaking_test>"
       --directory "${CMAKE_BINARY_DIR}/rexliveless-matchmaking-fixtures")

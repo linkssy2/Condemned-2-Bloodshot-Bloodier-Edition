@@ -10,9 +10,9 @@ if not exist out\tests\ambient-occlusion mkdir out\tests\ambient-occlusion
 set "PYTHON=python"
 where python >nul 2>nul
 if errorlevel 1 set "PYTHON=%USERPROFILE%\.local\share\retcomm\toolchains\cmake-clang-v1\latest\python\python.exe"
-"%PYTHON%" -B src/common/shaders/xegtao/embed.py out/tests/ambient-occlusion/xegtao_shader.h
+"%PYTHON%" -B src/common/shaders/cacao/embed.py out/tests/ambient-occlusion/cacao_shader.h
 if errorlevel 1 exit /b 1
-"%VSDIR%\VC\Tools\Llvm\x64\bin\clang++.exe" -std=c++20 -D_CRT_SECURE_NO_WARNINGS -O1 -Isdk/runtime -Isrc -Iout/tests/ambient-occlusion tools/test_ambient_occlusion.cpp src/common/ambient_occlusion.cpp src/common/ambient_occlusion_shader.cpp sdk/runtime/gpu/compiler.cpp -fuse-ld=lld -ld3d12 -ldxgi -lole32 -o out/tests/ambient-occlusion/test_ambient_occlusion.exe
+"%VSDIR%\VC\Tools\Llvm\x64\bin\clang++.exe" -std=c++20 -D_CRT_SECURE_NO_WARNINGS -O1 -Isdk/runtime -Isrc -Iout/tests/ambient-occlusion tools/test_ambient_occlusion.cpp src/common/ambient_occlusion.cpp src/common/ambient_occlusion_shader.cpp src/common/cacao_constants.cpp sdk/runtime/gpu/compiler.cpp -fuse-ld=lld -ld3d12 -ldxgi -lole32 -o out/tests/ambient-occlusion/test_ambient_occlusion.exe
 if errorlevel 1 exit /b 1
 copy /y out\build\release\dxcompiler.dll out\tests\ambient-occlusion\dxcompiler.dll >nul
 if errorlevel 1 exit /b 1

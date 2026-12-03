@@ -36,7 +36,9 @@ std::string HdrPixelOutput(const uint32_t* code,size_t count) {
         float atWhite = c[202].y*(1.0-exp(-exposure));
         float slope = c[202].y*exposure*exp(-exposure);
         float3 extended = lerp(H, atWhite + slope*(H-1.0), c[202].x);
-        oC[0].rgb = select(H > 1.0, max(extended, 0.0), oC[0].rgb);
+        oC[0].rgb = float3(H.x > 1.0 ? max(extended.x, 0.0) : oC[0].r,
+                          H.y > 1.0 ? max(extended.y, 0.0) : oC[0].g,
+                          H.z > 1.0 ? max(extended.z, 0.0) : oC[0].b);
     }
 )"+alpha;
     if(program==HdrProgram::Film)return R"(
@@ -49,7 +51,26 @@ std::string HdrPixelOutput(const uint32_t* code,size_t count) {
     return alpha;
 }
 bool TransformHdrPixelSource(const uint32_t* code,size_t count,std::string& source) {
-    if(IdentifyHdrProgram(code,count)!=HdrProgram::Film)return true;
+    const auto program=IdentifyHdrProgram(code,count);
+    if(program==HdrProgram::Blur || program==HdrProgram::BlurSecond) {
+        const std::string from="float4 ft = t0.Sample(s0, uv);";
+        size_t matches=0,at=0;
+        while((at=source.find(from,at))!=std::string::npos){++matches;at+=from.size();}
+        if(matches!=15){LOGR("bloom: refused changed native blur layout (%zu samples)",matches);return false;}
+        const std::string axis=program==HdrProgram::Blur?"x":"y";
+        // Reconstruct the native bilinear footprint along this blur's axis.
+        // Host-sized taps otherwise leave gaps between the authored one-texel offsets.
+        const std::string to=from+"\n            if (size."+axis+" > c[219]."+axis+" && c[219]."+axis+" > 0.0) {\n"
+            "                float nativePixel = uv."+axis+" * c[219]."+axis+" - 0.5;\n"
+            "                float2 lower = uv, upper = uv;\n"
+            "                lower."+axis+" = (floor(nativePixel) + 0.5) / c[219]."+axis+";\n"
+            "                upper."+axis+" = lower."+axis+" + 1.0 / c[219]."+axis+";\n"
+            "                ft = lerp(t0.Sample(s0, lower), t0.Sample(s0, upper), frac(nativePixel));\n"
+            "            }";
+        at=0;while((at=source.find(from,at))!=std::string::npos){source.replace(at,from.size(),to);at+=to.size();}
+        return true;
+    }
+    if(program!=HdrProgram::Film)return true;
     const std::string from="float4 ft = t0.Sample(s0, uv);";
     const std::string to=from+"\n            if (g_ext.z == 1.0) ft.rgb = saturate(ft.rgb);";
     size_t found=0,at=0;
@@ -64,10 +85,10 @@ bool HdrScene::Same(const gpu::Surface&a,const gpu::Surface&b) const {
 HdrScene::SurfaceState* HdrScene::Find(const gpu::Surface& sf) {
     for(size_t i=0;i<count_;++i)if(Same(sf,surfaces_[i].surface))return &surfaces_[i];return nullptr;
 }
-void HdrScene::Reset(gpu::Context& context) {
+void HdrScene::Reset(gpu::SceneContext& context) {
     enabled_=context.HdrEnabled();failed_=frame_=false;count_=captures_=width_=height_=0;program_=HdrProgram::Other;
 }
-void HdrScene::Present(gpu::Context& context) {
+void HdrScene::Present(gpu::SceneContext& context) {
     enabled_=context.HdrEnabled();frame_=false;count_=captures_=0;program_=HdrProgram::Other;
 }
 void HdrScene::Begin(const gpu::State&s,const uint32_t* code,size_t count,const gpu::ShaderInfo* info) {
@@ -94,13 +115,13 @@ bool HdrScene::Selected(const gpu::Surface& sf,bool depth) const {
     for(size_t i=0;i<count_;++i)if(Same(sf,surfaces_[i].surface))return true;
     return false;
 }
-bool HdrScene::Bound(gpu::Context& context,gpu::Target* target) {
+bool HdrScene::Bound(gpu::SceneContext& context,gpu::Target* target) {
     if(failed_){context.SetFrameHdr(false);return false;}
     if(!Active() || !target || target->key!=kTarget)return false;
     auto* s=Find(target->surface);if(!s)return false;
     context.SetFrameHdr(true);
     if(s->seeded)return false;
-    if(s->preserve && !context.SeedTarget(*target,0)){failed_=true;context.SetFrameHdr(false);return true;}
+    if(s->preserve && !context.SeedTarget(*target,0)){failed_=true;context.SetFrameHdr(false);LOGR("HDR: scene preservation failed; native SDR frame fallback");return true;}
     s->seeded=true;return true;
 }
 bool HdrScene::Failed(uint64_t key) {
@@ -111,7 +132,7 @@ void HdrScene::Resolve(const gpu::Target& source,const gpu::ResolveArgs& args,ui
        args.source!=0 || args.dst_faces!=1 || args.dst_format!=6 || args.exp_bias!=0)return;
     key=0;format=DXGI_FORMAT_R16G16B16A16_FLOAT;
 }
-void HdrScene::Capture(gpu::Context& context,gpu::Target& source,const gpu::ResolveArgs& args) {
+void HdrScene::Capture(gpu::SceneContext& context,gpu::Target& source,const gpu::ResolveArgs& args) {
     if(!Active() || source.depth || args.source!=0)return;
     unsigned bit=0;const char* name=nullptr;
     if(program_==HdrProgram::Exposure){bit=2;name="hdr_exposure";}

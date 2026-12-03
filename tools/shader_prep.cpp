@@ -194,7 +194,7 @@ int main(int argc,char** argv) {
         manifest<<"{\"schema\":1,\"scope\":\"guest-dxil\",\"libraries\":"<<libraries<<",\"containers\":"<<containers
                 <<",\"unique_shaders\":"<<shaders.size()<<",\"variants\":"<<jobs.size()<<",\"compiled\":"<<compiled
                 <<",\"reused\":"<<cached<<",\"cache_entries\":"<<entries<<",\"cache_bytes\":"<<bytes
-                <<",\"host_variants\":10,\"driver_pso_prepared\":false}\n";
+                <<",\"host_variants\":12,\"driver_pso_prepared\":false}\n";
         manifest.close();c2shader::Require(bool(manifest),"Could not save shader preparation result");
         Progress("complete",jobs.size(),jobs.size(),"Guest shader preparation complete; driver pipelines are created during play");return 0;
     } catch(const std::exception& e) {

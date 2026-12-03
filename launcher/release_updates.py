@@ -5,7 +5,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "0.3.1"
+VERSION = "0.4"
 REPOSITORY = "linkssy2/Condemned-2-Bloodshot-Bloodier-Edition"
 RELEASES_URL = "https://github.com/" + REPOSITORY + "/releases"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases?per_page=100"

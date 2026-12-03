@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <cmath>
 
 #include "gpu/shaders.h"
 
@@ -44,6 +45,12 @@ struct Shader;
 struct Rect {
     int32_t x1, y1, x2, y2;
 };
+
+inline Rect ScaledPixelRect(const Rect& r,float scale) {
+    // Match raster pixel centres, including shared fractional tile boundaries.
+    auto edge=[&](int32_t v){return int32_t(std::ceil(v*scale-0.5f));};
+    return {edge(r.x1),edge(r.y1),edge(r.x2),edge(r.y2)};
+}
 
 // Optional title-owned perspective metadata. Values are snapshotted with each
 // command; the render thread never follows a guest camera/scene pointer. Native

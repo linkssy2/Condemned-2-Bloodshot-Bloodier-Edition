@@ -36,6 +36,13 @@ PadFamily Family(SDL_GamepadType type) {
     }
 }
 
+PadFamily DetectedFamily(SDL_Gamepad* pad) {
+    const auto mapped=Family(SDL_GetGamepadType(pad));
+    if(mapped!=PadFamily::Xbox)return mapped; // Includes Steam's physical-device metadata.
+    // A mapping may say Xbox even when the exposed hardware identifies itself.
+    return Family(SDL_GetRealGamepadType(pad));
+}
+
 void AddPad(SDL_JoystickID id) {
     for (SDL_Gamepad* pad : g_pads)
         if (pad && SDL_GetGamepadID(pad) == id) return;
@@ -44,6 +51,11 @@ void AddPad(SDL_JoystickID id) {
     *slot = SDL_OpenGamepad(id);
     const char* name = *slot ? SDL_GetGamepadName(*slot) : SDL_GetError();
     LOGR("input: controller %d %s: %s", int(slot - g_pads) + 1, *slot ? "plugged in" : "failed to open", name ? name : "");
+    if (*slot) {
+        LOGR("input: controller %d identity vid=%04X pid=%04X mapped_type=%d hardware_type=%d prompt_family=%d",
+             int(slot - g_pads) + 1, unsigned(SDL_GetGamepadVendor(*slot)), unsigned(SDL_GetGamepadProduct(*slot)),
+             int(SDL_GetGamepadType(*slot)), int(SDL_GetRealGamepadType(*slot)), int(DetectedFamily(*slot)));
+    }
 }
 
 void RemovePad(SDL_JoystickID id) {
@@ -121,7 +133,7 @@ Pad PollController(int port) {
         UpdatePads();
         if (SDL_Gamepad* pad = PadOn(port)) {
             p.connected = true;
-            p.family = Family(SDL_GetGamepadType(pad));
+            p.family = DetectedFamily(pad);
             constexpr std::pair<SDL_GamepadButton, uint16_t> kButtons[] = {
                 {SDL_GAMEPAD_BUTTON_DPAD_UP, kDpadUp},
                 {SDL_GAMEPAD_BUTTON_DPAD_DOWN, kDpadDown},

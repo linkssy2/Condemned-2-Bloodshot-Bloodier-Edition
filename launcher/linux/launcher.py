@@ -21,7 +21,7 @@ import uuid
 from bootstrap import recover_pending, state_directory
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.3.1"
+VERSION = "0.4"
 RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
 VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")

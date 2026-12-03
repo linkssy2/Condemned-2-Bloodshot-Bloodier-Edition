@@ -54,7 +54,15 @@ thread_local D3D12Backend* g_ui_frame_backend = nullptr;
 D3D12Backend* g_ui_backend = nullptr;
 #include "production-methods.inc"
 }
-#include "production-public.inc"
+// Native upload/readback fixture entry points. The renderer-neutral handle
+// registry is tested separately by test_ui_texture_switch.cpp.
+uint64_t CreateUiTexture(uint32_t w, uint32_t h, const uint8_t* rgba) {
+    return g_ui_frame_backend ? g_ui_frame_backend->MakeUiTexture(w, h, rgba) : 0;
+}
+void DestroyUiTexture(uint64_t id) {
+    std::lock_guard lock(app::UiLock());
+    if (id && g_ui_backend) g_ui_backend->QueueUiTextureDelete(id);
+}
 }
 
 namespace {

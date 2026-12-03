@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "gpu/shader_target.h"
 
 // Xenos shader microcode to HLSL. Registers the HLSL reads: b0 the stage's float constants, b1 FlowConstants,
 // b2 DrawConstants, b3 a VertexFetchConstant per ShaderInfo::fetches, t0 and s0 up a texture and sampler per
@@ -29,6 +30,7 @@ struct VertexFetch {
     uint16_t address = 0;  // instruction index, what the shader container's elements name
     uint8_t fetch = 0;     // vertex fetch constant as compiled
     uint8_t dst = 0;       // register
+    bool anywhere = false;
 };
 
 struct ShaderInfo {
@@ -40,6 +42,7 @@ struct ShaderInfo {
     bool memexport = false;  // left out
     bool fetch_anywhere = false;  // vertex: a fetch reads at an index the shader computed, not its own
     uint32_t unknown = 0;    // instructions not understood, translated as zero
+    std::vector<uint8_t> sampler_slots; // DX11 sampler slots, shared past its 16-slot limit.
     uint64_t constants[2] = {};  // a bit per two float constants read, all when read relative
 };
 
@@ -76,7 +79,7 @@ struct ShaderHooks {
 inline const ShaderHooks* g_shader_hooks = nullptr;
 
 std::string TranslateShader(ShaderStage stage, const uint32_t* code, size_t dwords, const ShaderOptions& opt,
-                            ShaderInfo& info);
+                            ShaderInfo& info, ShaderTarget target = ShaderTarget::Dxil);
 
 // b1, shared by both stages: one bool bank of 256 and 32 loop constants (count, start, step bytes)
 struct FlowConstants {
@@ -95,6 +98,7 @@ struct DrawConstants {
     float ext[4];      // a renderer extension's, declared by ShaderHooks::Constants
     float clip[6][4];  // the user clip planes PA_CL_CLIP_CNTL enables, 0 for the others
     int32_t base_vertex;  // added to each index before the shader sees it, as on the console
+    float input_shift = 0;
 };
 
 // b3, per fetch instruction

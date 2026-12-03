@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -60,7 +62,7 @@ constexpr size_t kWakeBatch = 32;
 constexpr size_t kRunBatch = 32;  // commands the render thread takes per lock
 constexpr uint32_t kSpins = 4096;  // pauses before a fence wait yields, about what a batch takes
 
-enum class Op { Draw, Clear, Resolve, Copy, Present, GammaRamp, BeginQuery, EndQuery, Poll, Signal, Drain };
+enum class Op { Draw, Clear, Resolve, Copy, Present, GammaRamp, BeginQuery, EndQuery, Poll, Signal, Drain, Job };
 
 struct Command {
     Op op = Op::Draw;
@@ -85,6 +87,7 @@ struct Command {
     uint64_t ended = 0;  // Poll: the EndQuery it asks about
     uint32_t* where = nullptr;  // Signal
     uint32_t value = 0;
+    std::function<void()> job;
 };
 
 // State's fields after regs
@@ -323,6 +326,8 @@ public:
 
     bool Init(uint32_t width, uint32_t height) override {
         if (!inner_->Init(width, height)) return false;
+        width_ = width;
+        height_ = height;
         thread_ = std::thread([this] {
             kernel::UseHostCores();
             Run();
@@ -475,7 +480,68 @@ public:
         }
     }
 
+    ReplaceResult Replace(const BackendFactory& next, const BackendFactory& restore) override {
+        if (!next || !restore || !thread_.joinable()) return ReplaceResult::Unavailable;
+        std::promise<ReplaceResult> completion;
+        auto result = completion.get_future();
+        auto c = New(Op::Job);
+        c->job = [this, &completion, next, restore] {
+            // This job runs after every earlier command. No guest-memory read,
+            // query poll, or UI draw can race device destruction.
+            inner_->DrainGuestReads();
+            CarryQueries();
+            inner_.reset();
+            if (Start(next)) completion.set_value(ReplaceResult::Switched);
+            else if (Start(restore)) completion.set_value(ReplaceResult::Restored);
+            else completion.set_value(ReplaceResult::Failed);
+        };
+        Push(std::move(c));
+        return result.get();
+    }
+
 private:
+    static uint32_t AddSamples(uint32_t a, uint32_t b) {
+        return uint32_t(std::min(uint64_t(a) + b, uint64_t(UINT32_MAX)));
+    }
+
+    bool Start(const BackendFactory& factory) {
+        inner_ = factory();
+        if (!inner_ || !inner_->Init(width_, height_)) {
+            inner_.reset();
+            return false;
+        }
+        ForEachShader([&](Shader& shader, const std::string& hlsl) { inner_->Adopt(shader, hlsl); });
+        if (has_gamma_) inner_->SetGammaRamp(gamma_);
+        for (uint32_t slot = 0; slot < kQuerySlots; ++slot)
+            if (open_[slot]) inner_->BeginQuery(queries_[slot]);
+        return true;
+    }
+
+    void CarryQueries() {
+        // A stalled/device-lost query must not hang switching or hide geometry.
+        // All outstanding queries share one bounded wait, not one per slot.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        std::lock_guard lock(queue_lock_);
+        for (uint32_t slot = 0; slot < kQuerySlots; ++slot) {
+            const bool pending = ended_[slot] && ended_[slot] != kNotEnded && answered_[slot] != ended_[slot];
+            if (!open_[slot] && !pending) continue;
+            if (open_[slot]) inner_->EndQuery(queries_[slot]);
+            uint32_t samples = 0;
+            bool done;
+            do {
+                done = inner_->QueryResult(queries_[slot], samples);
+                if (!done) std::this_thread::yield();
+            } while (!done && std::chrono::steady_clock::now() < deadline);
+            if (!done) samples = 1u << 24;
+            if (open_[slot]) carried_[slot] = AddSamples(carried_[slot], samples);
+            else {
+                answers_[slot] = AddSamples(carried_[slot], samples);
+                answered_[slot] = ended_[slot];
+                polled_[slot] = kNotEnded;
+            }
+        }
+    }
+
     // spare_ refills with every command the render thread finished, in one lock
     std::unique_ptr<Command> New(Op op) {
         if (spare_.empty()) {
@@ -491,6 +557,7 @@ private:
         c->op = op;
         c->banks = 0;
         c->changes.clear();
+        c->job = {};
         return c;
     }
 
@@ -531,16 +598,27 @@ private:
                 GammaRamp ramp;
                 std::memcpy(&ramp, c.data.data(), sizeof(ramp));
                 inner_->SetGammaRamp(ramp);
+                gamma_ = ramp;
+                has_gamma_ = true;
                 break;
             }
-            case Op::BeginQuery: inner_->BeginQuery(c.query); break;
-            case Op::EndQuery: inner_->EndQuery(c.query); break;
+            case Op::BeginQuery:
+                queries_[c.query % kQuerySlots] = c.query;
+                open_[c.query % kQuerySlots] = true;
+                carried_[c.query % kQuerySlots] = 0;
+                inner_->BeginQuery(c.query);
+                break;
+            case Op::EndQuery:
+                open_[c.query % kQuerySlots] = false;
+                inner_->EndQuery(c.query);
+                break;
             case Op::Poll: Answer(c); break;
             case Op::Signal:
                 fences_.fetch_add(1, std::memory_order_release);
                 PassFence(c.where, c.value);
                 break;
             case Op::Drain: inner_->DrainGuestReads(); break;
+            case Op::Job: c.job(); break;
         }
     }
 
@@ -554,7 +632,7 @@ private:
         polled_[slot] = kNotEnded;
         if (!done) return;
         answered_[slot] = c.ended;
-        answers_[slot] = samples;
+        answers_[slot] = AddSamples(carried_[slot], samples);
     }
 
     // one lock per batch: the last one finished, the next one taken
@@ -599,6 +677,12 @@ private:
     }
 
     std::unique_ptr<Backend> inner_;
+    uint32_t width_ = 0, height_ = 0;
+    GammaRamp gamma_{};
+    bool has_gamma_ = false;
+    bool open_[kQuerySlots] = {};
+    uint32_t queries_[kQuerySlots] = {};
+    uint32_t carried_[kQuerySlots] = {};
     Banks recorded_banks_;  // as the title last recorded them
     Banks ran_banks_;       // as the render thread last ran them, for state_
     State state_;           // the command running

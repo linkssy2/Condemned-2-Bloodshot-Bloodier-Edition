@@ -16,11 +16,14 @@ int main() {
   assert(threw);
   assert(Invoke(0x20A, {0, 2, 0x2000}) == 0 && kernel::R64(0x2000) == xam::kOfflineXuid);
   assert(Invoke(0x3, {0, 2, 2, 17}) == 0xBEEF);
+  assert(Invoke(0x1F7, {0xFB, 0xB0008, 0, 0x2000, 8}) == 0xBEEF);
 
   auto backend = CreateMockBackend("out/tests/rexliveless-fixture");
   bool signed_in = false;
   backend->SignIn("Fixture", "fixture", [&](const Result& r) { signed_in = r.ok; }); backend->Update(2.0);
   assert(signed_in); live::Attach(0, backend.get());
+  // Online interception must still forward achievement writes to the SDK store.
+  assert(Invoke(0x1F7, {0xFB, 0xB0008, 0, 0x2000, 8}) == 0xBEEF);
   assert(Invoke(0x20A, {0, 1, 0x2000}) == 0 && kernel::R64(0x2000) == xam::kOfflineXuid);
   assert(Invoke(0x20A, {0, 2, 0x2000}) == 0 && kernel::R64(0x2000) == backend->Snapshot().me.xuid);
   assert(Invoke(0x20A, {0, 2, 0xEFFC}) == 87);

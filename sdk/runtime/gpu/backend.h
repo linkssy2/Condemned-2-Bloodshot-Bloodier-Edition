@@ -1,12 +1,18 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include "gpu/state.h"
+#include "gpu/shader_object.h"
 #include "gpu/gamma_ramp.h"
 
 namespace gpu {
+
+class Backend;
+using BackendFactory = std::function<std::unique_ptr<Backend>()>;
+enum class ReplaceResult { Unavailable, Switched, Restored, Failed };
 
 constexpr uint32_t kQuerySlots = 4096;  // occlusion query numbers wrap at this
 
@@ -19,7 +25,8 @@ public:
     virtual bool Init(uint32_t width, uint32_t height) = 0;
     // the title's microcode in host order, kept for the shader's life; State::ps may be null for depth only draws
     virtual Shader* CreateShader(ShaderStage stage, const uint32_t* code, size_t dwords) = 0;
-    virtual const ShaderInfo& Info(const Shader* s) const = 0;
+    virtual const ShaderInfo& Info(const Shader* s) const { return s->info; }
+    virtual void Adopt(Shader&, const std::string&) {}
     virtual void Draw(const State& s, const DrawArgs& a) = 0;
     // flags kClear*; rect in the target's pixels, null for the whole target, either within the scissor
     virtual void Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
@@ -43,6 +50,14 @@ public:
     // Finish reading guest memory for commands recorded so far before a caller
     // frees their resources. This does not request an additional GPU-idle fence.
     virtual void DrainGuestReads() {}
+    virtual bool Lost() { return false; }
+    virtual uint64_t MakeUiTexture(uint32_t, uint32_t, const uint8_t*) { return 0; }
+    virtual void QueueUiTextureDelete(uint64_t) {}
+    // Called under the title's graphics lock. The threaded renderer drains all
+    // commands, replaces the device, and restores the previous API on failure.
+    virtual ReplaceResult Replace(const BackendFactory&, const BackendFactory&) {
+        return ReplaceResult::Unavailable;
+    }
 };
 
 std::unique_ptr<Backend> CreateBackend();

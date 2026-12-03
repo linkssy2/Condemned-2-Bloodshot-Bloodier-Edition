@@ -92,7 +92,7 @@ struct Harness final : gpu::Context {
             std::puts("GPU: WARP fallback");
         }
         device.As(&debug);
-        for(auto format:{DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R8_UINT,DXGI_FORMAT_R8_UNORM}) {
+        for(auto format:{DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R8G8_UNORM,DXGI_FORMAT_R8_UNORM,DXGI_FORMAT_R16G16B16A16_FLOAT}) {
             D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format};
             HR(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)),"AO format query");
             std::printf("AO format=%u support1=%08X support2=%08X gather=%d load=%d store=%d\n",unsigned(format),
@@ -135,6 +135,16 @@ struct Harness final : gpu::Context {
         auto cpu=descriptors->GetCPUDescriptorHandleForHeapStart(); cpu.ptr+=SIZE_T(used)*increment;
         auto gpu=descriptors->GetGPUDescriptorHandleForHeapStart(); gpu.ptr+=UINT64(used)*increment;
         used+=count; return {cpu,gpu,increment};
+    }
+    D3D12_GPU_VIRTUAL_ADDRESS UploadConstants(const void* data, uint32_t size) override {
+        D3D12_RESOURCE_DESC d{}; d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+        d.Width=(size+255)&~255u; d.Height=d.DepthOrArraySize=d.MipLevels=1;
+        d.SampleDesc.Count=1; d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD}; ComPtr<ID3D12Resource> buffer;
+        HR(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&buffer)),"constant buffer");
+        void* mapped=nullptr; D3D12_RANGE empty{}; HR(buffer->Map(0,&empty,&mapped),"constant map");
+        std::memcpy(mapped,data,size); buffer->Unmap(0,nullptr);
+        auto address=buffer->GetGPUVirtualAddress(); Release(std::move(buffer)); return address;
     }
     void RestoreGraphicsRoot() override { list->SetGraphicsRootSignature(geometry_root.Get()); }
     bool CreateRootSignature(const D3D12_ROOT_SIGNATURE_DESC& desc,ComPtr<ID3D12RootSignature>& root) override {
@@ -200,82 +210,6 @@ struct Harness final : gpu::Context {
         Check(WaitForSingleObject(event,20000)==WAIT_OBJECT_0,"GPU completes within timeout");
         HR(device->GetDeviceRemovedReason(),"GPU remains available");DebugMessages();garbage.clear();
     }
-    void GatherCompatibility() {
-        // Exercise the exact production helper against a supported UNORM gather,
-        // then independently check all four lanes and clamped edge coordinates.
-        const auto source=condemned2::AmbientOcclusionShader("Denoise");
-        const auto begin=source.find("uint4 C2GatherAO(");
-        const auto end=source.find("\n}\n",begin);
-        Check(begin!=std::string::npos&&end!=std::string::npos,"production gather helper present");
-        const std::string helper=source.substr(begin,end+3-begin);
-        const char* fixture=R"(
-Texture2D<uint> inputAO : register(t0);
-Texture2D<float> inputFloat : register(t1);
-RWTexture2D<uint> output : register(u0);
-SamplerState clampSampler : register(s0);
-[numthreads(8,8,1)] void Fill(uint2 p:SV_DispatchThreadID) {
-    if(all(p<uint2(7,5))) output[p]=p.x+11*p.y;
-}
-[numthreads(8,8,1)] void Compare(uint2 p:SV_DispatchThreadID) {
-    if(any(p>=uint2(28,5))) return;
-    uint which=p.x/7;
-    int2 offset=int2((which&1)*2,(which>>1)*2);
-    float2 uv=float2(p.x%7,p.y)/float2(7,5);
-    uint4 native=uint4(round(inputFloat.GatherRed(clampSampler,uv,offset)*255));
-    uint4 portable=C2GatherAO(inputAO,clampSampler,uv,offset);
-    output[p]=all(native==portable)?(portable.x|(portable.y<<8)|(portable.z<<16)|(portable.w<<24)):0xffffffff;
-}
-)";
-        ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> fill,compare;
-        D3D12_DESCRIPTOR_RANGE ranges[2]={{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,1,0,0,0}};
-        D3D12_ROOT_PARAMETER params[2]{};
-        for(unsigned i=0;i<2;++i){params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[i].DescriptorTable={1,&ranges[i]};}
-        D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_POINT;
-        sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;
-        D3D12_ROOT_SIGNATURE_DESC rd{2,params,1,&sampler,D3D12_ROOT_SIGNATURE_FLAG_NONE};
-        Check(CreateRootSignature(rd,root),"gather fixture root");
-        for(auto entry:{std::pair{"Fill",&fill},std::pair{"Compare",&compare}}) {
-            std::vector<uint8_t> code;
-            Check(gpu::CompileHlsl("#define "+std::string(entry.first)+" main\n"+helper+fixture,L"cs_6_0",code),"gather fixture shader");
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=root.Get();pd.CS={code.data(),code.size()};
-            HR(device->CreateComputePipelineState(&pd,IID_PPV_ARGS(entry.second)),"gather fixture PSO");
-        }
-        ComPtr<ID3D12Resource> input,output;
-        auto texture=[&](unsigned w,unsigned h,DXGI_FORMAT format,ComPtr<ID3D12Resource>& result) {
-            D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=w;d.Height=h;d.DepthOrArraySize=d.MipLevels=1;d.Format=format;d.SampleDesc.Count=1;d.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
-            HR(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,nullptr,IID_PPV_ARGS(&result)),"gather texture");
-        };
-        texture(7,5,DXGI_FORMAT_R8_TYPELESS,input);texture(28,5,DXGI_FORMAT_R32_UINT,output);
-        HR(allocator->Reset(),"gather allocator reset");HR(list->Reset(allocator.Get(),nullptr),"gather list reset");used=0;
-        ID3D12DescriptorHeap* heaps[]={descriptors.Get()};list->SetDescriptorHeaps(1,heaps);
-        auto table=AllocateDescriptors(6);
-        auto srv=[&](unsigned slot,ID3D12Resource* r,DXGI_FORMAT f){D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=f;d.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Texture2D.MipLevels=1;device->CreateShaderResourceView(r,&d,{table.cpu.ptr+SIZE_T(slot)*increment});};
-        auto uav=[&](unsigned slot,ID3D12Resource* r,DXGI_FORMAT f){D3D12_UNORDERED_ACCESS_VIEW_DESC d{};d.Format=f;d.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;device->CreateUnorderedAccessView(r,nullptr,&d,{table.cpu.ptr+SIZE_T(slot)*increment});};
-        srv(0,nullptr,DXGI_FORMAT_R8_UINT);srv(1,nullptr,DXGI_FORMAT_R8_UNORM);uav(2,input.Get(),DXGI_FORMAT_R8_UINT);
-        srv(3,input.Get(),DXGI_FORMAT_R8_UINT);srv(4,input.Get(),DXGI_FORMAT_R8_UNORM);uav(5,output.Get(),DXGI_FORMAT_R32_UINT);
-        list->SetComputeRootSignature(root.Get());list->SetPipelineState(fill.Get());
-        list->SetComputeRootDescriptorTable(0,table.gpu);list->SetComputeRootDescriptorTable(1,{table.gpu.ptr+2*increment});list->Dispatch(1,1,1);
-        auto state=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;Transition(input.Get(),state,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        list->SetPipelineState(compare.Get());list->SetComputeRootDescriptorTable(0,{table.gpu.ptr+3*increment});list->SetComputeRootDescriptorTable(1,{table.gpu.ptr+5*increment});list->Dispatch(4,1,1);
-        state=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;Transition(output.Get(),state,D3D12_RESOURCE_STATE_COPY_SOURCE);
-        auto d=output->GetDesc();D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT64 bytes=0;device->GetCopyableFootprints(&d,0,1,0,&fp,nullptr,nullptr,&bytes);
-        D3D12_RESOURCE_DESC bd{};bd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;bd.Width=bytes;bd.Height=bd.DepthOrArraySize=bd.MipLevels=1;bd.SampleDesc.Count=1;bd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};ComPtr<ID3D12Resource> readback;
-        HR(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback)),"gather readback");
-        D3D12_TEXTURE_COPY_LOCATION src{output.Get(),D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}};
-        D3D12_TEXTURE_COPY_LOCATION dst{readback.Get(),D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,{}};dst.PlacedFootprint=fp;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
-        Finish();void* data=nullptr;HR(readback->Map(0,nullptr,&data),"gather map");
-        auto value=[](int x,int y){return unsigned(std::clamp(x,0,6)+11*std::clamp(y,0,4));};
-        for(int y=0;y<5;++y)for(int x=0;x<28;++x) {
-            int ox=(x/7&1)*2,oy=(x/14)*2,px=x%7+ox,py=y+oy;
-            uint32_t expected=value(px-1,py)|(value(px,py)<<8)|(value(px,py-1)<<16)|(value(px-1,py-1)<<24);
-            auto actual=reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(data)+y*fp.Footprint.RowPitch)[x];
-            Check(actual==expected,"portable AO gather matches native UNORM gather and independent clamped lane values");
-        }
-        D3D12_RANGE none{};readback->Unmap(0,&none);std::puts("PASS: native gather equivalence, 140 quads including every edge and corner");
-    }
     std::vector<Pixel> Run(unsigned w,unsigned h,unsigned samples,int pattern,int level,bool valid=true,bool duplicate=false,float tan_x=1.f) {
         Targets(w,h,samples);quality=level;
         condemned2::AmbientOcclusion effect(Quality);effect.Reset(*this);
@@ -319,25 +253,67 @@ SamplerState clampSampler : register(s0);
         std::printf("pixels red corners=%u,%u,%u,%u center=%u changed=%u flat_dark=%u hash=%016llX\n",pixels[0][0],pixels[w-1][0],pixels[(h-1)*w][0],pixels.back()[0],pixels[(h/2)*w+w/2][0],changed,flat_dark,static_cast<unsigned long long>(hash));std::fflush(stdout);
         Check(!alpha_bad,"native alpha unchanged");Check(!bright,"AO cannot brighten native RGB");
         if(!level||!valid||pattern==2)Check(!changed,"disabled, ineligible and clear scenes unchanged");
-        else if(pattern==0) {
-            if(tan_x<0.2f)Check(!flat_dark,"narrow-frustum flat plane neutral including odd edges");
-            else {
-                // The pinned upstream core has documented slope overdarkening.
-                // Original UINT GatherRed and this adapter were GPU-compared:
-                // every output hash matched, including the wide-frustum bias.
-                Check(pixels[(h/2)*w+w/2][0]>=202,"wide-frustum flat center neutral");
-                Check(min>=180,"wide-frustum flat bias remains within measured upstream bound");
-            }
-        }
+        else if(pattern==0) Check(!flat_dark,"flat plane neutral including odd edges and wide/narrow frusta");
         if(level&&valid&&pattern==1)Check(min<198&&dark>10,"concave corner gains measurable contact shading");
         return pixels;
     }
 };
 }
+struct NativePlanProbe : gpu::SceneContext {
+    unsigned calls=0;
+    bool succeed=true;
+    bool SupportsSceneFormat(DXGI_FORMAT) override { return true; }
+    void Capture(gpu::Target&,const char*,float) override {}
+    bool ExecuteEffect(const gpu::ComputeEffect& p,const gpu::Target& depth,const gpu::Target&) override {
+        ++calls;
+        Check(p.textures.size()==6 && p.dispatches.size()==12 && p.constants.size()==5,"native CACAO complete dispatch graph");
+        Check(p.textures[1].width==(depth.w+1)/2 && p.textures[1].height==(depth.h+1)/2,"native CACAO rounds odd sizes up");
+        Check(p.dispatches[0].shader==(depth.samples>1?1u:0u),"native CACAO selects matching depth sample type");
+        Check(p.dispatches[3].shader==unsigned(quality+3),"native CACAO selects requested quality");
+        Check(p.dispatches.back().shader==(quality==1?9u:8u),"native CACAO selects matching apply kernel");
+        bool written[6][4][4]{};
+        for(const auto& d:p.dispatches) {
+            Check(d.shader<p.shader_count && d.constants<p.constants.size() && d.x && d.y && d.z,"native dispatch valid");
+            auto view=[&](const gpu::EffectView& v,bool write) {
+                if(v.texture<0) { Check(!write || v.texture==-2,"external depth never written"); return; }
+                Check(unsigned(v.texture)<p.textures.size(),"native resource index valid");
+                const auto& t=p.textures[v.texture];
+                Check(v.mip<t.mips && v.layers && v.first+v.layers<=t.layers,"native view bounds valid");
+                for(unsigned l=v.first;l<v.first+v.layers;++l) {
+                    if(write)written[v.texture][v.mip][l]=true;
+                    else Check(written[v.texture][v.mip][l],"native resource initialized before read");
+                }
+            };
+            for(const auto& v:d.reads)view(v,false);
+            for(const auto& v:d.writes)view(v,true);
+        }
+        Check(p.output==2 && written[p.output][0][0],"native AO output produced");
+        return succeed;
+    }
+};
+void TestNativePlan() {
+    NativePlanProbe c;
+    condemned2::AmbientOcclusion effect(Quality);
+    gpu::Target depth{},color{};
+    depth.depth=true; depth.w=depth.width=color.w=color.width=129;
+    depth.h=depth.height=color.h=color.height=97;
+    gpu::State state{};
+    state.scene_projection={1,1,97.f/129,0,0,10,{0,0,129,97},true,true};
+    gpu::ResolveArgs args{};args.source=4;args.dst_format=22;args.rect={0,0,129,97};
+    auto run=[&] { effect.ResolveScene(c,state,depth,&color,args); };
+    for(int q:{1,2,3})for(unsigned samples:{1u,2u,4u,8u}) {
+        quality=q;depth.samples=color.samples=samples;effect.ResetScene();
+        unsigned before=c.calls;run();run();Check(c.calls==before+1,"native AO once per scene");
+    }
+    quality=0;effect.ResetScene();unsigned before=c.calls;run();Check(c.calls==before,"native AO off untouched");
+    quality=2;effect.ResetScene();args.rect.x1=1;run();Check(c.calls==before,"partial depth resolve skipped");args.rect.x1=0;
+    c.succeed=false;run();++state.scene_projection.id;run();Check(c.calls==before+1,"failed native AO suppressed");
+    c.succeed=true;quality=3;run();Check(c.calls==before+2,"quality change retries failed native AO");
+}
 int main() {
+    TestNativePlan();
     Harness h;
-    h.GatherCompatibility();
-    for(unsigned samples:{1u,2u,4u})for(auto size:{std::pair{128u,96u},std::pair{129u,97u}}) {
+    for(unsigned samples:{1u,2u,4u,8u})for(auto size:{std::pair{128u,96u},std::pair{129u,97u}}) {
         h.Run(size.first,size.second,samples,0,2);h.Run(size.first,size.second,samples,1,2);
         h.Run(size.first,size.second,samples,2,2);h.Run(size.first,size.second,samples,1,0);
     }
@@ -345,5 +321,8 @@ int main() {
     const auto a=h.Run(129,97,1,1,2);const auto b=h.Run(129,97,1,1,2,true,true);
     Check(a==b,"static sampling deterministic and repeated scene id not double shaded");
     h.Run(129,97,1,0,2,true,false,0.1f);
-    std::printf("PASS: %u native D3D12 AO checks\n",checks);
+    for (int q : {1,2,3}) {
+        h.Run(320,200,1,0,q); h.Run(320,200,1,1,q); h.Run(320,200,1,2,q);
+    }
+    std::printf("PASS: %u native dispatch-plan and D3D12 GPU AO checks\n",checks);
 }

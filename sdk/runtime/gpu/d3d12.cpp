@@ -1,4 +1,5 @@
 #include "gpu/backend.h"
+#include "gpu/ui_textures.h"
 #include "gpu/capture_mesh.h"
 #include "gpu/compiler.h"
 #include "gpu/depth_formats.h"
@@ -67,15 +68,15 @@ struct Variant {
     std::atomic<bool> building{false};  // compiling on a build thread; dxil and key are read once it is done
 };
 
-struct Shader {
-    ShaderStage stage;
-    std::vector<uint32_t> code;
-    uint64_t hash = 0;  // of code
-    ShaderInfo info;  // default options: what the title's Direct3D links and fetches by
+struct DxilShader final : ShaderHost {
     std::unordered_map<uint64_t, std::unique_ptr<Variant>> variants;
     ShaderOptions last_opt;  // the last variant asked for, found again without a hash
     Variant* last = nullptr;
 };
+
+DxilShader& Host(const Shader* s) {
+    return static_cast<DxilShader&>(*s->host[size_t(ShaderTarget::Dxil)]);
+}
 
 namespace {
 
@@ -85,8 +86,6 @@ constexpr int kFrames = 3;  // frames in flight, one more queued than the GPU ru
 constexpr uint32_t kUiTextures = 4096; // descriptor zero is ImGui's font atlas
 constexpr uint64_t kUiTextureBudget = 256ull << 20;
 class D3D12Backend;
-thread_local D3D12Backend* g_ui_frame_backend = nullptr;
-D3D12Backend* g_ui_backend = nullptr; // guarded by app::UiLock
 constexpr uint64_t kUploadSize = 96ull << 20;  // per frame, more chunks while a frame needs them
 constexpr uint64_t kDrawUploads = 16ull << 20;  // a draw's indices, vertices and constants, at most
 constexpr uint64_t kTexelChunk = 32ull << 20;  // texture data per frame, more chunks while a burst lasts
@@ -615,7 +614,10 @@ class D3D12Backend final : public Backend, public Context {
 public:
     ~D3D12Backend() override;
     bool Init(uint32_t width, uint32_t height) override;
-    Shader* CreateShader(ShaderStage stage, const uint32_t* code, size_t dwords) override;
+    void Adopt(Shader& s, const std::string&) override;
+    Shader* CreateShader(ShaderStage stage, const uint32_t* code, size_t dwords) override {
+        return CreateSharedShader(*this, stage, code, dwords);
+    }
     const ShaderInfo& Info(const Shader* s) const override { return s->info; }
     void Draw(const State& s, const DrawArgs& a) override;
     void Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
@@ -627,8 +629,8 @@ public:
     // Called on the render thread after its queued draws. Hash-ahead workers
     // also read guest texture memory and must finish before resource teardown.
     void DrainGuestReads() override;
-    uint64_t MakeUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba);
-    void QueueUiTextureDelete(uint64_t texture) { ui_delete_.push_back(texture); }
+    uint64_t MakeUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba) override;
+    void QueueUiTextureDelete(uint64_t texture) override { ui_delete_.push_back(texture); }
     void BeginQuery(uint32_t query) override;
     void EndQuery(uint32_t query) override;
     bool QueryResult(uint32_t query, uint32_t& samples) override;
@@ -648,6 +650,7 @@ public:
         return {ViewCpu(first), ViewGuest(first), view_inc_};
     }
     void RestoreGraphicsRoot() override { cl_->SetGraphicsRootSignature(root_.Get()); Unbind(); }
+    D3D12_GPU_VIRTUAL_ADDRESS UploadConstants(const void* data, uint32_t size) override;
     bool CreateRootSignature(const D3D12_ROOT_SIGNATURE_DESC& desc, ComPtr<ID3D12RootSignature>& root) override {
         ComPtr<ID3DBlob> bytes, error;
         return SUCCEEDED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &bytes, &error)) &&
@@ -687,7 +690,6 @@ private:
     uint64_t RingRoom(uint64_t size, uint64_t align);
     Alloc Upload(uint64_t size, uint64_t align);
     Alloc UploadTexels(uint64_t size);
-    D3D12_GPU_VIRTUAL_ADDRESS UploadConstants(const void* data, uint32_t size);
     uint32_t AllocViews(uint32_t n);
     D3D12_CPU_DESCRIPTOR_HANDLE ViewCpu(uint32_t i) const;
     D3D12_GPU_DESCRIPTOR_HANDLE ViewGuest(uint32_t i) const;
@@ -875,7 +877,6 @@ private:
     std::unordered_multimap<uint64_t, Resolved> spare_resolved_;  // earlier formats or sizes of a key
     std::unordered_map<uint32_t, CpuRead> cpu_reads_;  // by address
     std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> pass_pipelines_;
-    std::vector<std::unique_ptr<Shader>> shaders_;
     std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> pipelines_;
     PipelineKey last_key_;  // the last draw's, found again without a hash
     ID3D12PipelineState* last_pso_ = nullptr;
@@ -946,10 +947,13 @@ private:
 
 D3D12Backend::~D3D12Backend() {
     std::lock_guard lock(app::UiLock());
-    if (g_ui_backend == this) g_ui_backend = nullptr;
+    DetachUiTextures(*this);
     g_hdr_state.store(HdrState::Unsupported, std::memory_order_relaxed);
     if (!dev_) return;
     if (cl_ && fence_) Submit(true);
+    // Drop extension-owned device objects while their context still exists and
+    // after its last GPU work completed. A later API must not retain this device.
+    if (ext_) ext_->Reset(*this);
     if (ui_initialized_) ImGui_ImplDX12_Shutdown();
 #ifdef _WIN32
     if (event_) CloseHandle(event_);
@@ -969,7 +973,6 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     ui_initialized_ = ImGui_ImplDX12_Init(dev_.Get(), kFrames, kSwapFormat, ui_heap_.Get(),
                         ui_heap_->GetCPUDescriptorHandleForHeapStart(), ui_heap_->GetGPUDescriptorHandleForHeapStart());
     if (!ui_initialized_) return false;
-    { std::lock_guard lock(app::UiLock()); g_ui_backend = this; }
     scale_ = app::RenderScale(guest_h_);
     msaa_set_ = app::Get().msaa;
     msaa_ = Samples(msaa_set_);
@@ -1570,25 +1573,18 @@ void D3D12Backend::ClearSpan(const Target& cleared, uint32_t flags, const float 
 
 // Shaders and pipelines
 
-Shader* D3D12Backend::CreateShader(ShaderStage stage, const uint32_t* code, size_t dwords) {
-    auto s = std::make_unique<Shader>();
-    s->stage = stage;
-    s->code.assign(code, code + dwords);
-    s->hash = Hash64(code, dwords * 4);
-    TranslateShader(stage, code, dwords, ShaderOptions{}, s->info);
-    if (s->info.unknown) LOGR("shader: %u instructions not understood", s->info.unknown);
-    if (s->info.memexport) LOGR("shader: memory export left out");
-    shaders_.push_back(std::move(s));
-    return shaders_.back().get();
+void D3D12Backend::Adopt(Shader& s, const std::string&) {
+    auto& host = s.host[size_t(ShaderTarget::Dxil)];
+    if (!host) host = std::make_unique<DxilShader>();
 }
 
 Variant* D3D12Backend::EnsureVariant(Shader* s, const ShaderOptions& opt) {
-    if (!s->last || std::memcmp(&s->last_opt, &opt, sizeof(opt)) != 0) {
-        s->last = FindVariant(s, opt);
-        s->last_opt = opt;
+    if (!Host(s).last || std::memcmp(&Host(s).last_opt, &opt, sizeof(opt)) != 0) {
+        Host(s).last = FindVariant(s, opt);
+        Host(s).last_opt = opt;
     }
-    if (s->last->building.load(std::memory_order_acquire)) return nullptr;
-    return s->last->dxil.empty() ? nullptr : s->last;
+    if (Host(s).last->building.load(std::memory_order_acquire)) return nullptr;
+    return Host(s).last->dxil.empty() ? nullptr : Host(s).last;
 }
 
 // on a build thread when async
@@ -1601,7 +1597,7 @@ void BuildVariant(Variant& v, const std::string& hlsl, const wchar_t* profile) {
 Variant* D3D12Backend::FindVariant(Shader* s, const ShaderOptions& opt) {
     PerfScope timing(g_perf.shader_ms);
     uint64_t key = Hash64(&opt, sizeof(opt), s->hash);
-    auto& v = s->variants[key];
+    auto& v = Host(s).variants[key];
     if (v) return v.get();
     v = std::make_unique<Variant>();
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info);
@@ -2396,7 +2392,8 @@ Rect D3D12Backend::GuestScissor(const State& s, uint32_t w, uint32_t h) const {
 }
 
 D3D12_RECT D3D12Backend::HostRect(const Rect& r, float scale) const {
-    return {LONG(r.x1 * scale), LONG(r.y1 * scale), LONG(r.x2 * scale), LONG(r.y2 * scale)};
+    const auto host=ScaledPixelRect(r,scale);
+    return {host.x1,host.y1,host.x2,host.y2};
 }
 
 // the topology of a primitive type the host draws as the title gives it; false for the ones made lists
@@ -3153,10 +3150,18 @@ bool D3D12Backend::CopyResolve(Target& src, Resolved& dst, const ResolveArgs& r,
     Transition(src.res.Get(), src.state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     dev_->CreateShaderResourceView(src.res.Get(), &v, ViewCpu(views));
     Transition(dst.res.Get(), dst.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    // source in its own host pixels, destination at the render scale
+    // Rasterize integral destination pixels, retaining their original source centres.
+    // Fractional viewport bounds can discard the row between tiled resolves.
     float ss = src.scale;
+    const Rect destination=ScaledPixelRect({int32_t(r.dst_x),int32_t(r.dst_y),
+        int32_t(r.dst_x+r.rect.x2-r.rect.x1),int32_t(r.dst_y+r.rect.y2-r.rect.y1)},scale_);
+    const float dw=float(destination.x2-destination.x1),dh=float(destination.y2-destination.y1);
+    if(dw<=0 || dh<=0)return true;
+    const float source_per_pixel=ss/scale_;
     float bias = src.depth ? 1.0f : std::exp2(float(r.exp_bias));
-    float cb[8] = {r.rect.x1 * ss, r.rect.y1 * ss, (r.rect.x2 - r.rect.x1) * ss, (r.rect.y2 - r.rect.y1) * ss,
+    float cb[8] = {r.rect.x1 * ss+(destination.x1-r.dst_x*scale_)*source_per_pixel,
+                   r.rect.y1 * ss+(destination.y1-r.dst_y*scale_)*source_per_pixel,
+                   dw*source_per_pixel, dh*source_per_pixel,
                    float(src.samples), src.depth ? 1.0f : 0.0f, 0, bias};
     D3D12_GPU_VIRTUAL_ADDRESS addr = UploadConstants(cb, sizeof(cb));
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(dst.view);
@@ -3169,9 +3174,7 @@ bool D3D12Backend::CopyResolve(Target& src, Resolved& dst, const ResolveArgs& r,
         dev_->CreateRenderTargetView(dst.res.Get(), &face, rtv);
     }
     cl_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-    float dw = (r.rect.x2 - r.rect.x1) * scale_;
-    float dh = (r.rect.y2 - r.rect.y1) * scale_;
-    D3D12_VIEWPORT vp{r.dst_x * scale_, r.dst_y * scale_, dw, dh, 0, 1};
+    D3D12_VIEWPORT vp{float(destination.x1),float(destination.y1),dw,dh,0,1};
     D3D12_RECT sc{0, 0, LONG(std::ceil(dst.width * scale_)), LONG(std::ceil(dst.height * scale_))};
     cl_->RSSetViewports(1, &vp);
     cl_->RSSetScissorRects(1, &sc);
@@ -3492,6 +3495,7 @@ void D3D12Backend::RecycleUiSlots(Frame& frame) {
 
 void D3D12Backend::RenderUi() {
     std::lock_guard lock(app::UiLock());
+    BeginUiTextures(*this);
     RetireUiTextures();
     ImGui_ImplDX12_NewFrame();
 #ifdef _WIN32
@@ -3502,11 +3506,10 @@ void D3D12Backend::RenderUi() {
     ImGui::NewFrame();
     // A neutral black dimmer darkens scRGB without adding reference-white light.
     if (hdr_active_) ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0, 0, 0, 0.55f));
-    g_ui_frame_backend = this;
     if (app::kGame.ui) app::kGame.ui(fps_);
-    g_ui_frame_backend = nullptr;
     if (hdr_active_) ImGui::PopStyleColor();
     ImGui::Render();
+    EndUiTextures(ImGui::GetDrawData());
     ID3D12DescriptorHeap* uh[] = {ui_heap_.Get()};
     cl_->SetDescriptorHeaps(1, uh);
     ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), cl_.Get());
@@ -4250,15 +4253,5 @@ bool D3D12Backend::QueryResult(uint32_t q, uint32_t& samples) {
 }  // namespace
 
 std::unique_ptr<Backend> CreateBackend() { return std::make_unique<D3D12Backend>(); }
-
-uint64_t CreateUiTexture(uint32_t width, uint32_t height, const uint8_t* rgba) {
-    return g_ui_frame_backend ? g_ui_frame_backend->MakeUiTexture(width, height, rgba) : 0;
-}
-
-void DestroyUiTexture(uint64_t texture) {
-    if (!texture) return;
-    std::lock_guard lock(app::UiLock());
-    if (g_ui_backend) g_ui_backend->QueueUiTextureDelete(texture);
-}
 
 }  // namespace gpu

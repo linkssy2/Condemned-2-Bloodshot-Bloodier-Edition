@@ -12,6 +12,8 @@ public:
     void Reset(gpu::Context& context);
     void Present(gpu::Context& context);
     void Resolve(gpu::Context&, const gpu::State&, gpu::Target&, const gpu::ResolveArgs&);
+    void ResolveScene(gpu::SceneContext&, const gpu::State&, gpu::Target&, gpu::Target*, const gpu::ResolveArgs&);
+    void ResetScene();
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

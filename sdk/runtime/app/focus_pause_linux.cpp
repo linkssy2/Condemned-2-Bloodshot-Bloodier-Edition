@@ -4,10 +4,19 @@
 #include "kernel/kernel.h"
 #include "xam/xam.h"
 #include <chrono>
+#include <atomic>
 #include <thread>
 namespace app {
 namespace {
-bool ShouldPause(){auto* w=static_cast<HostWindow>(Window());return Get().pause_on_focus_loss&&!xam::InNetSession()&&Visible(w)&&(FocusedWindow()!=w||Minimized(w));}
+std::atomic<bool> focus_seen{false};
+bool ShouldPause(){
+    auto* w=static_cast<HostWindow>(Window());
+    if(!w || !Visible(w))return false;
+    const bool focused=FocusedWindow()==w&&!Minimized(w);
+    if(focused)focus_seen.store(true,std::memory_order_relaxed);
+    // Wayland cannot focus an unmapped window: let the first buffers present.
+    return focus_seen.load(std::memory_order_relaxed)&&Get().pause_on_focus_loss&&!xam::InNetSession()&&!focused;
+}
 }
 void WaitWhileUnfocused(){
     if(!ShouldPause())return;

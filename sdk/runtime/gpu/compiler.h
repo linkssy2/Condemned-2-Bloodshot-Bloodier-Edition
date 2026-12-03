@@ -4,15 +4,18 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "gpu/shader_target.h"
 
-// HLSL to DXIL through dxcompiler.dll and dxil.dll beside the exe, each result kept in cache\shaders.bin
+// DXIL/SPIR-V through DXC; DXBC through Windows FXC. Each target has its own cache.
 namespace gpu {
 
-bool CompileHlsl(const std::string& hlsl, const wchar_t* profile, std::vector<uint8_t>& dxil);
-// the cached DXIL only: false when the compiler is needed
-bool FindHlsl(const std::string& hlsl, const wchar_t* profile, std::vector<uint8_t>& dxil);
+bool CompileHlsl(const std::string& hlsl, const wchar_t* profile, std::vector<uint8_t>& dxil,
+                 ShaderTarget target = ShaderTarget::Dxil);
+// Cached bytecode only: false when the compiler is needed.
+bool FindHlsl(const std::string& hlsl, const wchar_t* profile, std::vector<uint8_t>& dxil,
+              ShaderTarget target = ShaderTarget::Dxil);
 // Offline preparation: flush and verify every cached result reached disk.
-bool FlushShaderCache(size_t& entries, std::string& error);
+bool FlushShaderCache(size_t& entries, std::string& error, ShaderTarget target = ShaderTarget::Dxil);
 
 // runs job on a shader build thread
 void Post(std::function<void()> job);

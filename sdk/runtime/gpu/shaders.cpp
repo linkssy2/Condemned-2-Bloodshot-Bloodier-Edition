@@ -290,6 +290,7 @@ cbuffer Draw : register(b2) {
 )";
 const char* kPreludeEnd = R"(    float4 g_clip[6];
     int g_base_vertex;
+    float g_input_shift;
 };
 
 static float4 r[64];
@@ -333,6 +334,17 @@ float3 CubeDir(float3 c) {
         case 4: return float3(s, -t, 1);
         default: return float3(-s, -t, -1);
     }
+}
+)";
+
+// FXC lacks HLSL 2021's select and or; its ?: and || run per component
+const char* kDxbcPrelude = R"(#define select(c, a, b) ((c) ? (a) : (b))
+#define or(a, b) ((a) || (b))
+cbuffer Swizzles : register(b4) { uint4 g_swizzles[8]; };
+float4 Swizzled(float4 v, uint t) {
+    uint m = g_swizzles[t >> 2][t & 3];
+    float c[6] = {v.x, v.y, v.z, v.w, 0, 1};
+    return float4(c[m & 7], c[(m >> 3) & 7], c[(m >> 6) & 7], c[(m >> 9) & 7]);
 }
 )";
 
@@ -413,13 +425,20 @@ static float oDepth;
 
 class Translator {
 public:
-    Translator(ShaderStage stage, const uint32_t* code, size_t dwords, const ShaderOptions& opt, ShaderInfo& info)
-        : stage_(stage), code_(code), dwords_(dwords), opt_(opt), info_(info) {}
+    Translator(ShaderStage stage, const uint32_t* code, size_t dwords, const ShaderOptions& opt, ShaderInfo& info, ShaderTarget target)
+        : stage_(stage), code_(code), dwords_(dwords), opt_(opt), info_(info), target_(target) {}
 
     std::string Translate();
 
 private:
     bool Pixel() const { return stage_ == ShaderStage::Pixel; }
+    bool Dxbc() const { return target_ == ShaderTarget::Dxbc; }
+    bool Spirv() const { return target_ == ShaderTarget::Spirv; }
+    // a texture or sampler register of the stage: SPIR-V puts each stage's in a set of its own
+    std::string Slot(char kind, uint32_t i) const {
+        if (!Spirv()) return F("%c%u", kind, i);
+        return F("%c%u, space%u", kind, i, Pixel() ? 2u : 1u);
+    }
     void Line(const std::string& s) { body_ += std::string(indent_ * 4, ' ') + s + "\n"; }
     void Open(const std::string& s) {
         Line(s + (s.empty() ? "{" : " {"));
@@ -432,7 +451,7 @@ private:
 
     void EmitStraight(const std::vector<Cf>& cfs);
     void EmitDispatch(const std::vector<Cf>& cfs);
-    bool EmitBranch(const Cf& cf, uint32_t index);
+    bool EmitBranch(const Cf& cf, uint32_t index, uint32_t count);
     void EmitExec(const Cf& cf);
     void EmitAlu(const Alu& a);
     void EmitVertexFetch(const Fetch& f, uint32_t address);
@@ -447,6 +466,8 @@ private:
     std::string ScalarExpr(const Alu& a);
     std::string Reg(uint32_t index, bool rel) const;
     uint32_t Binding(const Fetch& f);
+    uint8_t DxbcSampler(const TextureBinding& b) const;
+    std::string Sampler(uint32_t t) const;
     std::string Head() const;
     std::string Entry() const;
 
@@ -455,6 +476,7 @@ private:
     size_t dwords_;
     const ShaderOptions& opt_;
     ShaderInfo& info_;
+    ShaderTarget target_;
     std::string body_;
     int indent_ = 0;
     bool index_written_ = false;  // vertex: r0.x, where the vertex's index arrives, written
@@ -725,7 +747,7 @@ void Translator::EmitVertexFetch(const Fetch& f, uint32_t address) {
     bool own_index = f.Src() == 0 && !f.SrcRel() && f.IndexComponent() == 0 && !index_written_;
     if (!own_index) info_.fetch_anywhere = true;
     uint32_t k = uint32_t(info_.fetches.size());
-    info_.fetches.push_back({uint16_t(address), uint8_t(f.VertexConst()), uint8_t(f.Dst())});
+    info_.fetches.push_back({uint16_t(address), uint8_t(f.VertexConst()), uint8_t(f.Dst()), !own_index});
     Open(f.Predicated() ? (f.PredCondition() ? "if (p)" : "if (!p)") : "");
     std::string index = Reg(f.Src(), f.SrcRel()) + "." + kComp[f.IndexComponent()];
     Line(F("float4 fv = VertexFetch(%u, %s);", k, index.c_str()));
@@ -750,7 +772,23 @@ uint32_t Translator::Binding(const Fetch& f) {
             return i;
     }
     list.push_back(b);
+    if (Dxbc()) info_.sampler_slots.push_back(DxbcSampler(b));
     return uint32_t(list.size() - 1);
+}
+
+std::string Translator::Sampler(uint32_t t) const {
+    if (Dxbc()) return F("s%u", info_.sampler_slots[t]);
+    return F("s%u", t);
+}
+
+// a slot per texture while they last, then the slot of the first texture of the same fetch constant
+uint8_t Translator::DxbcSampler(const TextureBinding& b) const {
+    uint32_t i = uint32_t(info_.sampler_slots.size());
+    if (i < kDxbcSamplers) return uint8_t(i);
+    for (uint32_t k = 0; k < kDxbcSamplers; k++) {
+        if (info_.textures[k].fetch == b.fetch) return uint8_t(k);
+    }
+    return uint8_t(kDxbcSamplers - 1);
 }
 
 void Translator::EmitTextureFetch(const Fetch& f) {
@@ -788,26 +826,29 @@ void Translator::EmitTextureFetch(const Fetch& f) {
                         : F("uv += float2(%d, %d) * 0.5 / size;", ox, oy));
         }
         std::string at = cube ? "CubeDir(tc)" : "uv";
+        std::string smp = Sampler(t);
         std::string fetch;
         if (op == kGetWeights) {
             fetch = cube ? "float4(frac((tc.xy - 1) * size - 0.5), 0, 0)"
                          : (volume ? "float4(frac(uv * size - 0.5), 0)" : "float4(frac(uv * size - 0.5), 0, 0)");
         } else if (op == kGetCompTexLod) {
-            fetch = Pixel() ? F("float4(t%u.CalculateLevelOfDetail(s%u, %s), 0, 0, 0)", t, t, at.c_str())
+            fetch = Pixel() ? F("float4(t%u.CalculateLevelOfDetail(%s, %s), 0, 0, 0)", t, smp.c_str(), at.c_str())
                             : "(float4)0";
         } else if (op == kGetGradients) {
             fetch = Pixel() ? "float4(ddx(tc.xy), ddy(tc.xy))" : "(float4)0";
         } else if (f.RegisterGradients()) {
             const char* g = cube || volume ? "xyz" : "xy";
-            fetch = F("t%u.SampleGrad(s%u, %s, grad_h.%s, grad_v.%s)", t, t, at.c_str(), g, g);
+            fetch = F("t%u.SampleGrad(%s, %s, grad_h.%s, grad_v.%s)", t, smp.c_str(), at.c_str(), g, g);
         } else if (f.RegisterLod() || !Pixel()) {
-            fetch = F("t%u.SampleLevel(s%u, %s, %s%g)", t, t, at.c_str(), f.RegisterLod() ? "lod + " : "", f.LodBias());
+            const char* lod = f.RegisterLod() ? "lod + " : "";
+            fetch = F("t%u.SampleLevel(%s, %s, %s%g)", t, smp.c_str(), at.c_str(), lod, f.LodBias());
         } else if (f.LodBias() != 0) {
-            fetch = F("t%u.SampleBias(s%u, %s, %g)", t, t, at.c_str(), f.LodBias());
+            fetch = F("t%u.SampleBias(%s, %s, %g)", t, smp.c_str(), at.c_str(), f.LodBias());
         } else {
-            fetch = F("t%u.Sample(s%u, %s)", t, t, at.c_str());
+            fetch = F("t%u.Sample(%s, %s)", t, smp.c_str(), at.c_str());
         }
         Line("float4 ft = " + fetch + ";");
+        if (Dxbc() && op == kTextureFetch) Line(F("ft = Swizzled(ft, %u);", t));
         std::string fetched = op == kTextureFetch ? Hooks().Fetched(t, opt_.tex_flags[t & 31]) : std::string();
         if (!fetched.empty()) Line(fetched);
         EmitWrite(Reg(f.Dst(), f.DstRel()), f.DstSwizzle(), "ft");
@@ -855,28 +896,38 @@ void Translator::EmitStraight(const std::vector<Cf>& cfs) {
     }
 }
 
-// a jump, call or loop instruction inside the dispatch loop; true when control never falls through
-bool Translator::EmitBranch(const Cf& cf, uint32_t index) {
+// a jump, call or loop instruction inside the dispatch loop, the last of its entry point: pc set once, to the target
+// where taken and past the branch where not
+bool Translator::EmitBranch(const Cf& cf, uint32_t index, uint32_t count) {
     std::string cond = cf.OnPredicate() ? (cf.Condition() ? "p" : "!p")
                                         : F("BoolConst(%u) == %s", cf.BoolIndex(), cf.Condition() ? "true" : "false");
+    // not taken: the next entry point, or the shader's end
+    auto jump = [&](const std::string& taken, uint32_t target) {
+        if (index + 1 < count) {
+            Line(F("pc = (%s) ? %u : %u;", taken.c_str(), target, index + 1));
+        } else {
+            Line(F("if (!(%s)) return;", taken.c_str()));
+            Line(F("pc = %u;", target));
+        }
+    };
     switch (cf.Op()) {
         case kCfCondJmp:
             if (cf.Unconditional()) {
                 Line(F("pc = %u;", cf.Target()));
-                Line("break;");
                 return true;
             }
-            Line(F("if (%s) { pc = %u; break; }", cond.c_str(), cf.Target()));
-            return false;
-        case kCfCondCall:
-            Line(F("if (%s) { calls[sp & 3] = %u; sp++; pc = %u; break; }",
-                   cf.Unconditional() ? "true" : cond.c_str(), index + 1, cf.Target()));
-            return false;
+            jump(cond, cf.Target());
+            return true;
+        case kCfCondCall: {
+            std::string taken = cf.Unconditional() ? "true" : cond;
+            Line(F("if (%s) { calls[sp & 3] = %u; sp++; }", taken.c_str(), index + 1));
+            jump(taken, cf.Target());
+            return true;
+        }
         case kCfReturn:
             Line("if (sp == 0) return;");
             Line("sp--;");
             Line("pc = calls[sp & 3];");
-            Line("break;");
             return true;
         case kCfLoopStart:
             Open("");
@@ -885,24 +936,27 @@ bool Translator::EmitBranch(const Cf& cf, uint32_t index) {
             Line("loop_n[lp & 3] = lc & 255;");
             Line("lp++;");
             Line("aL = int((lc >> 8) & 255);");
-            Line(F("if ((lc & 255) == 0) { lp--; aL = loop_al[lp & 3]; pc = %u; break; }", cf.Target()));
+            Line("bool skip = (lc & 255) == 0;");
+            Line("if (skip) { lp--; aL = loop_al[lp & 3]; }");
+            jump("skip", cf.Target());
             Close();
-            return false;
+            return true;
         case kCfLoopEnd:
             Open("");
             Line("uint top = (lp - 1) & 3;");
             Line(F("aL += int(LoopConst(%u) << 8) >> 24;", cf.LoopId()));
             Line("loop_n[top]--;");
-            Line(F("if (loop_n[top] > 0) { pc = %u; break; }", cf.Target()));
-            Line("aL = loop_al[top];");
-            Line("lp--;");
+            Line("bool again = loop_n[top] > 0;");
+            Line("if (!again) { aL = loop_al[top]; lp--; }");
+            jump("again", cf.Target());
             Close();
-            return false;
+            return true;
     }
     return false;
 }
 
-// jumps, calls or loops: a case per entry point, pc picks the next
+// jumps, calls or loops: an if per entry point, pc picks the next; with only forward jumps the ifs in turn reach the
+// later ones, else a loop runs the chain again. No switch: FXC fails a write to its selector inside it
 void Translator::EmitDispatch(const std::vector<Cf>& cfs) {
     std::vector<uint32_t> labels = {0};
     for (uint32_t i = 0; i < cfs.size(); i++) {
@@ -923,11 +977,15 @@ void Translator::EmitDispatch(const std::vector<Cf>& cfs) {
     Line("int loop_al[4] = {0, 0, 0, 0};");
     Line("uint loop_n[4] = {0, 0, 0, 0};");
     Line("uint lp = 0;");
-    Open("[loop] for (;;)");
-    Open("switch (pc)");
+    bool looped = false;
+    for (uint32_t i = 0; i < cfs.size(); i++) {
+        bool forward = cfs[i].Op() == kCfCondJmp && cfs[i].Target() > i;
+        looped = looped || (cfs[i].Branches() && !forward);
+    }
+    if (looped) Open("[loop] for (;;)");
     for (size_t l = 0; l < labels.size(); l++) {
         uint32_t end = l + 1 < labels.size() ? labels[l + 1] : uint32_t(cfs.size());
-        Open(F("case %u:", labels[l]));
+        Open(F("%sif (pc == %u)", l && looped ? "else " : "", labels[l]));
         bool done = false;
         for (uint32_t i = labels[l]; i < end && !done; i++) {
             const Cf& cf = cfs[i];
@@ -938,21 +996,28 @@ void Translator::EmitDispatch(const std::vector<Cf>& cfs) {
                     done = true;
                 }
             } else if (cf.Branches()) {
-                done = EmitBranch(cf, i);
+                done = EmitBranch(cf, i, uint32_t(cfs.size()));
             }
         }
-        if (!done) Line(end < cfs.size() ? F("pc = %u; break;", end) : "return;");
+        if (!done) Line(end < cfs.size() ? F("pc = %u;", end) : "return;");
         Close();
     }
-    Line("default: return;");
-    Close();
+    if (!looped) return;
+    Line("else return;");
     Close();
 }
 
 // helpers the ALU expressions call, which set the pending predicate, address register and kill
 std::string Translator::Head() const {
-    std::string s = kPrelude + Hooks().Constants() + kPreludeEnd + Hooks().Declarations(stage_, opt_);
-    s += Pixel() ? kPixelPrelude : kVertexPrelude;
+    std::string s = Dxbc() ? kDxbcPrelude : "";
+    s += kPrelude + Hooks().Constants() + kPreludeEnd;
+    std::string stage = Pixel() ? kPixelPrelude : kVertexPrelude;
+    // DXBC has no register spaces: the vertex bytes take a texture slot; SPIR-V's sit in set 0 with the constants
+    if (Dxbc() && !Pixel()) stage.replace(stage.find("t0, space1"), 10, F("t%u", kDxbcVertexSlot));
+    if (Spirv() && !Pixel()) stage.replace(stage.find("t0, space1"), 10, "t0");
+    if (Spirv() && Pixel()) s.replace(s.find("register(b0)"), 12, F("register(b%u)", kSpirvPixelFloats));
+    s += stage;
+    s += Hooks().Declarations(stage_, opt_);
     s += R"(static bool pn;
 static bool pn_set;
 static int a0n;
@@ -988,7 +1053,9 @@ void CommitAlu() {
     for (uint32_t i = 0; i < info_.textures.size(); i++) {
         static const char* kTypes[4] = {"Texture2D", "Texture2D", "Texture3D", "TextureCube"};
         uint32_t dim = opt_.flat[i & 31] ? kDim2D : info_.textures[i].dimension & 3;
-        s += F("%s<float4> t%u : register(t%u);\nSamplerState s%u : register(s%u);\n", kTypes[dim], i, i, i, i);
+        s += F("%s<float4> t%u : register(%s);\n", kTypes[dim], i, Slot('t', i).c_str());
+        if (!Dxbc() || info_.sampler_slots[i] == i)
+            s += F("SamplerState s%u : register(%s);\n", i, Slot('s', i).c_str());
     }
     return s;
 }
@@ -1044,6 +1111,9 @@ struct POut {
 
 POut main(PIn i) {
     [unroll] for (uint k = 0; k < 16; k++) r[k] = i.v[k];
+    if (g_input_shift != 0) {
+        [unroll] for (uint k = 0; k < 16; k++) r[k] -= (ddx_fine(i.v[k]) + ddy_fine(i.v[k])) * g_input_shift;
+    }
 )";
     // VPOS as whole pixels, VFACE in the sign of x as the console hands them over
     if (opt_.vpos_reg >= 0) {
@@ -1054,17 +1124,17 @@ POut main(PIn i) {
     s += Hooks().PixelOutput(code_, dwords_);
     if (opt_.alpha_test) {
         s += R"(    float a = oC[0].a;
-    bool pass = true;
+    bool shown = true;
     switch (g_alpha_func) {
-        case 0: pass = false; break;
-        case 1: pass = a < g_alpha_ref; break;
-        case 2: pass = a == g_alpha_ref; break;
-        case 3: pass = a <= g_alpha_ref; break;
-        case 4: pass = a > g_alpha_ref; break;
-        case 5: pass = a != g_alpha_ref; break;
-        case 6: pass = a >= g_alpha_ref; break;
+        case 0: shown = false; break;
+        case 1: shown = a < g_alpha_ref; break;
+        case 2: shown = a == g_alpha_ref; break;
+        case 3: shown = a <= g_alpha_ref; break;
+        case 4: shown = a > g_alpha_ref; break;
+        case 5: shown = a != g_alpha_ref; break;
+        case 6: shown = a >= g_alpha_ref; break;
     }
-    if (!pass) discard;
+    if (!shown) discard;
 )";
     }
     s += "    POut o;\n";
@@ -1090,9 +1160,10 @@ std::string Translator::Translate() {
 }  // namespace
 
 std::string TranslateShader(ShaderStage stage, const uint32_t* code, size_t dwords, const ShaderOptions& opt,
-                            ShaderInfo& info) {
+                            ShaderInfo& info, ShaderTarget target) {
     info = {};
-    auto source = Translator(stage, code, dwords, opt, info).Translate();
+    if (!ValidShaderTarget(target)) return {};
+    auto source = Translator(stage, code, dwords, opt, info, target).Translate();
     if (stage == ShaderStage::Pixel && g_shader_hooks &&
         !g_shader_hooks->TransformPixelSource(code, dwords, source)) return {};
     return source;

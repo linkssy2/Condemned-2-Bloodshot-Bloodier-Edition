@@ -119,7 +119,14 @@ std::string ControllerArtwork() {
         for(size_t i=0;i<values.size();++i)code<<(i?",":"")<<values[i]<<'u';
         code<<"};\n";
     };
-    array("c2GpsControllerOffset",offsets); array("c2GpsControllerSize",sizes); array("c2GpsControllerPixels",pixels);
+    array("c2GpsControllerOffset",offsets); array("c2GpsControllerSize",sizes);
+    // DX11 allocates an indexable literal register per array element. Pack
+    // four words per element to retain the artwork within its 4096 limit.
+    pixels.resize((pixels.size()+3)/4*4,0);
+    code<<"static const uint4 c2GpsControllerPixels["<<pixels.size()/4<<"]={";
+    for(size_t i=0;i<pixels.size();i+=4)
+        code<<(i?",":"")<<"uint4("<<pixels[i]<<"u,"<<pixels[i+1]<<"u,"<<pixels[i+2]<<"u,"<<pixels[i+3]<<"u)";
+    code<<"};\n";
     uint32_t available=0;
     for(size_t family=0;family<2;++family)
         if(std::all_of(sizes.begin()+family*5,sizes.begin()+(family+1)*5,[](uint32_t size){return size!=0;})) available|=1u<<family;
@@ -157,7 +164,8 @@ float4 c2GpsControllerPixel(uint icon, int2 p) {
     int2 size=int2(packedSize&255,packedSize>>8);
     if (any(p<0) || any(p>=size)) return 0;
     uint pixel=uint(p.y*size.x+p.x);
-    uint packed=c2GpsControllerPixels[c2GpsControllerOffset[icon]+pixel/2]>>((pixel%2)*16);
+    uint word=c2GpsControllerOffset[icon]+pixel/2;
+    uint packed=c2GpsControllerPixels[word/4][word%4]>>((pixel%2)*16);
     return float4(packed&15,(packed>>4)&15,(packed>>8)&15,(packed>>12)&15)/15.0;
 }
 float4 c2GpsControllerIcon(float4 background, float2 p, float4 box, uint action) {
