@@ -1,6 +1,7 @@
 #include "rexliveless.h"
 #include "input.h"
 #include "settings_menu.h"
+#include "ui_text.h"
 #include "guide_input_release.h"
 #include "app/app.h"
 #include "app/host_events.h"
@@ -37,6 +38,7 @@ void InitializeRexLiveless(const std::filesystem::path& data_dir) {
     std::lock_guard lock(app::UiLock());
     if (installed) return;
     rexglue_guide::Config config;
+    config.translate=[](std::string_view text){return UiDisplayText(text);};
     config.title_name = "Condemned 2: Bloodshot";
     config.data_dir = data_dir / "rexliveless";
     config.sign_in_at_startup = [] { return false; };

@@ -150,7 +150,11 @@ int main(){
                 inputs=Inputs({0,0,0,0});inputs[0].assign(N,Pixel{source,source*.8f,source*.6f,.37f});
                 auto proxy=inputs;for(auto& p:proxy[0])for(unsigned k=0;k<3;++k)p[k]=std::min(p[k],1.f);
                 auto out=hdr.Draw(inputs,c,true),ref=baseline.Draw(proxy,c,false);
-                for(unsigned k=0;k<3;++k)Near(out[W/2][k],ref[W/2][k]*std::max(inputs[0][W/2][k],1.f),.00002f,"film keeps SDR grade and carries native headroom");
+                const auto& raw=inputs[0][W/2];const auto& clipped=proxy[0][W/2];
+                const float luminance=raw[0]*.2126f+raw[1]*.7152f+raw[2]*.0722f;
+                const float proxyLuminance=clipped[0]*.2126f+clipped[1]*.7152f+clipped[2]*.0722f;
+                const float gain=std::max(1.f,luminance/std::max(proxyLuminance,.00001f));
+                for(unsigned k=0;k<3;++k)Near(out[W/2][k],ref[W/2][k]*gain,.00002f,"HDR headroom preserves the native graded highlight chromaticity");
                 if(source>=4)Check(out[W/2][0]>1,"film >1 headroom survives native minimum instruction");
                 printf("film source%.2f => %.8f %.8f %.8f\n",source,out[W/2][0],out[W/2][1],out[W/2][2]);
             }

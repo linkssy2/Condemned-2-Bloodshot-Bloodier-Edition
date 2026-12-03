@@ -20,6 +20,11 @@ inline uint32_t ParseCount(const char* value) {
 }
 
 enum class Match { No, Selected, Limit };
+inline bool ShadowVolume(uint32_t color_mask, uint32_t depth_control) {
+    // Diagnostic selection only: opposing z-fail wrap ops with no color/depth writes.
+    return color_mask == 0 && (depth_control & 0x87) == 0x83 &&
+           ((depth_control >> 17) & 7) == 6 && ((depth_control >> 29) & 7) == 7;
+}
 inline Match Select(uint32_t original, uint32_t requested, uint32_t& matches) {
     if (!requested || original != requested || matches > kMaxDraws) return Match::No;
     return matches++ < kMaxDraws ? Match::Selected : Match::Limit;

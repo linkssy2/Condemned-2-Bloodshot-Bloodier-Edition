@@ -197,7 +197,10 @@ uint64_t CallGuest(PPCContext& context,uint32_t function,const uint32_t* args,si
         std::memcpy(HostPtr(strings),localized_name.c_str(),localized_name.size()+1);return strings;}
     Abi(function==0x8221A2A0||function==0x8221A288||function==0x8221A8E0,"exact supplied TU GFx wrappers");
     Abi(args[0]==wrapper,"only owning Options movie is queried");
-    const std::string path=String(args[1]);calls.push_back(path);
+    std::string path=String(args[1]);
+    const std::string canonical="_level0.actual.sidebar._c2PcMenu";
+    if(path.starts_with(canonical+"."))path=option+"._c2PcMenu"+path.substr(canonical.size());
+    calls.push_back(path);
     Abi(!path.starts_with("_root.unrelated"),"unvalidated clone/text paths are never traversed");
     Abi(missing.empty()||!path.starts_with(missing+'.'),"no property traversal through a missing intermediate object");
     if(path==fail_path&&fail_count){--fail_count;return 0;}
@@ -259,7 +262,7 @@ uint64_t CallGuest(PPCContext& context,uint32_t function,const uint32_t* args,si
     if(path==clone+".getInstanceAtDepth"){
         Abi(values.size()==1&&values[0].type==3,"text lookup uses authored depth");const int depth=int(values[0].number)+16384;
         Abi((depth>=33&&depth<=40)||depth==13||depth==19,"only authored text and lower button depths are queried");
-        Encode(args[2],Value::String(bad_field?"_root.unrelated.field":clone+(depth<33?".button":".field")+std::to_string(depth)));return 1;}
+        Encode(args[2],Value::String(bad_field?"_root.unrelated.field":properties[clone].text+(depth<33?".button":".field")+std::to_string(depth)));return 1;}
     if(path==option+".mainMenu_MC.getInstanceAtDepth"){
         Abi(values.size()==1&&values[0].type==3,"stock labels use exact depth lookup");const int d=int(values[0].number)+16384;
         const int last=int(properties[option+".LAST_MENU_BUTTON"].number);
@@ -376,6 +379,13 @@ int main(){
         Check(!HandleNativeOptionsKey(movie,27)&&!HandleNativeOptionsKey(movie,39),"native Back retains original save/exit flow and unrelated keys pass through");
         Check(properties[option+".g_Menu.m_nFocusIndex"].number==0&&properties[option+".LAST_MENU_BUTTON"].number==2,"private categories never alter retail dispatch index or array length");
         const int old_attaches=attaches;{OptionsDrawScope draw(movie,false);}Check(attaches==old_attaches,"repeated draw never duplicates the unified category artwork");
+        const int original_focus=NativePcOptionsFocus(movie);
+        properties[clone]=Value::String("_level0.actual.sidebar._c2PcMenu");
+        for(auto language:{4u,5u,6u,1u}){
+            text_language=language;{OptionsDrawScope draw(movie,false);}
+            for(int i=0;i<8;++i)Check(properties[clone+".field"+std::to_string(33+i)+".text"].text==UiText(std::array{"Audio","Graphics","Controls","Saves"}[i%4],language),"existing category labels follow language without reattachment");
+            Check(attaches==old_attaches&&NativePcOptionsFocus(movie)==original_focus,"language refresh preserves focus and movie objects");
+        }
     }
     Reset();properties[option+".mainMenu_MC._yscale"]=Value::Number(50);properties[option+".mainMenu_MC._rotation"]=Value::Number(90);InstallRows(movie);
     Check(properties[option+"._c2PcMenu._x"].number==11&&properties[option+"._c2PcMenu._y"].number==20&&properties[option+"._c2PcMenu._yscale"].number==50&&properties[option+"._c2PcMenu._rotation"].number==90,"clone preserves actual scale, rotation and translation without row offset");

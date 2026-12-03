@@ -20,7 +20,8 @@ bool load_cover=false;
 bool ValidateNativeOptions(const NativeOptionsValues& value) {
     for (double n : {value.sound_fx,value.music,value.speech,value.gamma,value.look_speed})
         if (!std::isfinite(n) || n < 0 || n > 1) return false;
-    return value.control_scheme <= 2 && (value.text_language == 1 || value.text_language == 5);
+    return value.control_scheme <= 2 && (value.text_language == 1 || value.text_language == 4 ||
+                                       value.text_language == 5 || value.text_language == 6);
 }
 NativeOptionsState GetNativeOptionsState() { std::lock_guard lock(mutex); return state; }
 NativeSavesState GetNativeSavesState() { std::lock_guard lock(mutex); return save_catalog; }

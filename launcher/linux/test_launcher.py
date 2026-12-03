@@ -14,6 +14,9 @@ import unittest
 from unittest.mock import patch
 
 import launcher
+
+NEXT_VERSION = str(int(launcher.VERSION.split(".")[0]) + 1) + ".0"
+NEXT_URL = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v" + NEXT_VERSION
 import bootstrap
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -176,9 +179,9 @@ class WorkerTests(unittest.TestCase):
 
 class UpdateTests(unittest.TestCase):
     def test_install_requires_matching_newer_version_and_explicit_asset_availability(self):
-        result = dict(ok=True, available=True, installable=True, latest="0.3",
-                      url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3")
-        self.assertEqual(launcher.installable_version(result), "0.3")
+        result = dict(ok=True, available=True, installable=True, latest=NEXT_VERSION,
+                      url=NEXT_URL)
+        self.assertEqual(launcher.installable_version(result), NEXT_VERSION)
         for field, value in (("installable", False), ("installable", "true"), ("latest", "0.2"),
                              ("latest", "0.4"), ("latest", "0.03"), ("latest", None), ("available", False)):
             self.assertIsNone(launcher.installable_version(dict(result, **{field: value})))
@@ -285,6 +288,17 @@ class GtkTests(unittest.TestCase):
         self.ui.snapshot(path)
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
+    def test_language_switch_updates_existing_controls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.ui.localization.root=Path(folder)
+            for language, play in [(5,"Jugar"),(4,"Jouer"),(6,"Gioca"),(1,"Play")]:
+                Path(folder,"settings.toml").write_text(f"language = {language}\n")
+                self.ui.localization.read_language()
+                self.ui.localization.refresh(self.ui.window,self.ui.Gtk)
+                self.assertEqual(self.ui.buttons["primary"].get_child().get_text(),play)
+                self.assertTrue(self.ui.buttons["primary"].get_sensitive())
+                self.shot(f"launcher-language-{language}.png")
+
     def test_layout_keyboard_and_error_recovery(self):
         ui = self.ui
         for width,height in ((920,650),(1280,800)):
@@ -367,8 +381,8 @@ class GtkTests(unittest.TestCase):
             for state in ("ready", "error"):
                 ui.preview_state(state)
                 ui.finish_update_check(dict(ok=True, available=True,
-                    installable=True, latest="0.3",
-                    url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+                    installable=True, latest=NEXT_VERSION,
+                    url=NEXT_URL))
                 for name in ("check_updates", "release", "install_update"):
                     button = ui.buttons[name]
                     self.assertIs(button.get_parent().get_parent(), ui.details)
@@ -397,8 +411,8 @@ class GtkTests(unittest.TestCase):
     def begin_install(self):
         ui = self.ui
         ui.preview_state("ready")
-        ui.finish_update_check(dict(ok=True, available=True, installable=True, latest="0.3",
-            url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+        ui.finish_update_check(dict(ok=True, available=True, installable=True, latest=NEXT_VERSION,
+            url=NEXT_URL))
         self.assertTrue(ui.buttons["install_update"].get_visible())
         ui.preview = False
         try:
@@ -406,7 +420,7 @@ class GtkTests(unittest.TestCase):
                 worker = factory.return_value
                 worker.action, worker.cancel_time, worker.handoff_ready = "install_update", None, False
                 ui.run("install_update")
-                self.assertEqual(factory.call_args.kwargs, dict(diagnostics=False, version="0.3"))
+                self.assertEqual(factory.call_args.kwargs, dict(diagnostics=False, version=NEXT_VERSION))
                 worker.thread.start.assert_called_once()
                 ui.run("prepare")
                 ui.run("install_update")
@@ -444,7 +458,7 @@ class GtkTests(unittest.TestCase):
             self.assertEqual(ui.buttons["primary"].get_label(), "Play")
             self.assertTrue(ui.buttons["install_update"].get_sensitive())
         ui.finish_update_check(dict(ok=True, available=True, installable=False,
-            url="https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.3"))
+            url=NEXT_URL))
         self.assertFalse(ui.buttons["install_update"].get_visible())
         self.assertTrue(ui.buttons["release"].get_visible())
 

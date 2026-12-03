@@ -2,16 +2,16 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4 release notes](docs/RELEASE_NOTES_0.4.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4.1 release notes](docs/RELEASE_NOTES_0.4.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.4 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.4.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.4
+## New in 0.4.1
 
-Windows DX12/DX11/Vulkan switching with HDR, CACAO and enhanced motion history; bloom/scale corrections, menu layout and controller-prompt fixes, active-game screensaver suppression, and a Linux first-frame focus fix. See the [0.4 release notes](docs/RELEASE_NOTES_0.4.md).
+HDR highlight color correction; French and Italian text support; Spanish/French/Italian menus, prompts, launchers and F10 Guide; language-refresh fixes for the Options sidebar. See the [0.4.1 release notes](docs/RELEASE_NOTES_0.4.1.md).
 
 ## Included from 0.3
 
@@ -56,9 +56,9 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.4-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.4-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.4-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.4.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.4.1-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.4.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The release includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation.
 

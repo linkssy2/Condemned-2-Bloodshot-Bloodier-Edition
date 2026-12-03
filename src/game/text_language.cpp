@@ -12,10 +12,11 @@ namespace condemned2 {
 namespace {
 constexpr uint32_t kApi = 0x82966DB0, kDatabase = 0x82966DB4, kPath = 0x82966DBC;
 constexpr uint32_t kApiTable = 0x82087A78, kFiles = 0x829644F8;
-constexpr std::array<uint32_t, 2> languages{app::kEnglish, app::kSpanish};
-constexpr std::array<uint32_t, 2> paths{0x8206C784, 0x8206C718};
-constexpr std::array names{"database_string\\English\\Yeti.strdb", "database_string\\Spanish\\Yeti.strdb"};
-struct LanguageCache { uint32_t api = 0; std::array<uint32_t, 2> databases{}; } cache;
+constexpr std::array languages{app::kEnglish, app::kSpanish, app::kFrench, app::kItalian};
+constexpr std::array<uint32_t, languages.size()> paths{0x8206C784, 0x8206C718, 0x8206C760, 0x8206C73C};
+constexpr std::array names{"database_string\\English\\Yeti.strdb", "database_string\\Spanish\\Yeti.strdb",
+                           "database_string\\French\\Yeti.strdb", "database_string\\Italian\\Yeti.strdb"};
+struct LanguageCache { uint32_t api = 0; std::array<uint32_t, languages.size()> databases{}; } cache;
 std::atomic<uint32_t> active_language{0};
 bool refresh_pending = false;
 
@@ -85,7 +86,7 @@ bool ApplyNativeTextLanguage(gfx::Movie& movie, uint32_t language, std::string& 
     const uint32_t candidate = cache.databases[wanted];
     if (!candidate) { error = "The selected language files could not be loaded. Previous language was kept."; return false; }
     if (!Database(candidate, api) || kernel::R32(kApi) != api || kernel::R32(kDatabase) != previous) return false;
-    // Both tables stay alive: existing subtitle/gameplay char pointers may refer to the previous table.
+    // Loaded tables stay alive: existing subtitle/gameplay char pointers may refer to previous tables.
     kernel::W32(kDatabase, candidate); kernel::W32(kPath, paths[wanted]);
     if (!RefreshNativeLocalizedText(movie, error)) {
         kernel::W32(kDatabase, previous); kernel::W32(kPath, previous_path);

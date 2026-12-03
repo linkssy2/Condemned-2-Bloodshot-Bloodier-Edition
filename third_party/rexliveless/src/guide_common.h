@@ -149,8 +149,11 @@ struct Row {
   std::optional<ImU32> swatch;  // a colour square on the left (themes)
   std::string key;  // an app menu's row: what tells it apart from the others
   std::string label;
+  bool raw_label=false;
   std::string sub;     // second line; makes the row tall
+  bool raw_sub=false;
   std::string detail;  // small caps on the right
+  bool raw_detail=false;
   int gamerpic = -1;   // avatar on the left
   ImTextureID icon = 0;
   // The icon, asked for only while the row is on screen (one that downloads,
@@ -281,10 +284,10 @@ inline std::string FormatScore(int64_t score) {
 
 inline std::string TimeAgo(int64_t then) {
   const int64_t s = std::max<int64_t>(0, int64_t(std::time(nullptr)) - then);
-  if (s < 60) return "just now";
-  if (s < 3600) return std::to_string(s / 60) + (s < 120 ? " minute ago" : " minutes ago");
-  if (s < 86400) return std::to_string(s / 3600) + (s < 7200 ? " hour ago" : " hours ago");
-  return std::to_string(s / 86400) + (s < 172800 ? " day ago" : " days ago");
+  if (s < 60) return ui::Translate("just now");
+  if (s < 3600) return ui::Translate(std::to_string(s / 60) + (s < 120 ? " minute ago" : " minutes ago"));
+  if (s < 86400) return ui::Translate(std::to_string(s / 3600) + (s < 7200 ? " hour ago" : " hours ago"));
+  return ui::Translate(std::to_string(s / 86400) + (s < 172800 ? " day ago" : " days ago"));
 }
 
 inline std::string Clock() {

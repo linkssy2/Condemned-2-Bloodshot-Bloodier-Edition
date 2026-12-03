@@ -28,8 +28,8 @@ void GuideDialog::MessagesRows(std::vector<Row>& rows, Page&) {
   }
   for (const std::string& gt : order) {
     const Message& m = *latest[gt];
-    rows.push_back({.label = gt,
-                    .sub = (m.sent ? "You: " : "") + m.text,
+    rows.push_back({.label = gt, .raw_label = true,
+                    .sub = (m.sent ? Translate("You: ") : "") + m.text, .raw_sub = true,
                     .detail = TimeAgo(m.time),
                     .gamerpic = m.with_gamerpic,
                     .unread = unread[gt] > 0,
@@ -44,8 +44,8 @@ void GuideDialog::ConversationRows(std::vector<Row>& rows, Page& page) {
   for (const Message& m : backend_->messages()) {
     if (m.with != page.arg) continue;
     const std::string from = m.sent ? backend_->me().gamertag : m.with;
-    rows.push_back({.label = m.sent ? "You" : m.with,
-                    .sub = m.text,
+    rows.push_back({.label = m.sent ? "You" : m.with, .raw_label = !m.sent,
+                    .sub = m.text, .raw_sub = true,
                     .detail = TimeAgo(m.time),
                     .gamerpic = m.sent ? backend_->me().gamerpic : m.with_gamerpic,
                     .activate = [this, from, m] {
@@ -59,7 +59,7 @@ void GuideDialog::ConversationRows(std::vector<Row>& rows, Page& page) {
 
 void GuideDialog::NewMessageRows(std::vector<Row>& rows, Page&) {
   for (const Friend& f : backend_->friends()) {
-    rows.push_back({.label = f.profile.gamertag,
+    rows.push_back({.label = f.profile.gamertag, .raw_label = true,
                     .sub = f.online ? (f.status.empty() ? "Online" : f.status) : "Last seen " + TimeAgo(f.last_seen),
                     .gamerpic = f.profile.gamerpic,
                     .icon_dim = !f.online,

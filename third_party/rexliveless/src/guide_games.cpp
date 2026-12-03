@@ -42,7 +42,7 @@ void GuideDialog::AchievementsRows(std::vector<Row>& rows, Page&) {
   });
   for (const auto& a : list) {
     const bool unlocked = bool(a.unlocked);
-    rows.push_back({.label = a.name,
+    rows.push_back({.label = a.name, .raw_label = true,
                     .sub = unlocked || a.locked_description.empty() ? a.description
                                                                        : a.locked_description,
                     .detail = std::to_string(a.gamerscore) + " G",
@@ -74,7 +74,7 @@ std::vector<std::pair<uint32_t, std::string>> GuideDialog::ListedLeaderboards() 
 
 void GuideDialog::LeaderboardsRows(std::vector<Row>& rows, Page&) {
   for (const auto& [id, name] : ListedLeaderboards()) {
-    rows.push_back({.label = name, .activate = [this, id, name] {
+    rows.push_back({.label = name, .raw_label = true, .activate = [this, id, name] {
                       Push({PageKind::kLeaderboard, name, std::to_string(id)});
                     }});
   }
@@ -121,7 +121,7 @@ namespace {
 constexpr float kProfileRefresh = 30.0f;
 
 std::string AchievementCount(uint32_t unlocked, uint32_t total) {
-  return std::to_string(unlocked) + (total ? " of " + std::to_string(total) : "") +
+  return std::to_string(unlocked) + (total ? Translate(" of ") + std::to_string(total) : "") +
          (total == 1 || (!total && unlocked == 1) ? " achievement" : " achievements");
 }
 
@@ -149,7 +149,7 @@ void GuideDialog::PlayerGamesRows(std::vector<Row>& rows, Page& page) {
     return;
   }
   for (const PlayedGame& g : f.value) {
-    rows.push_back({.label = g.name,
+    rows.push_back({.label = g.name, .raw_label = true,
                     .sub = AchievementCount(g.achievements, g.achievements_total) + "  -  " + TimeAgo(g.last_played),
                     .detail = std::to_string(g.gamerscore) +
                               (g.gamerscore_total ? " / " + std::to_string(g.gamerscore_total) : "") + " G",
@@ -192,8 +192,8 @@ void GuideDialog::PlayerGameRows(std::vector<Row>& rows, Page& page) {
     for (const auto& a : xam::Achievements()) local[a.id] = a;
   }
   for (const BoardPlace& b : f.value.boards) {
-    Row row{.label = b.name,
-            .sub = "#" + std::to_string(b.rank) + " of " + std::to_string(b.total),
+    Row row{.label = b.name, .raw_label = true,
+            .sub = "#" + std::to_string(b.rank) + Translate(" of ") + std::to_string(b.total),
             .detail = FormatScore(std::llround(b.rating)),
             .glyph = Glyph::kPeople};
     if (running) row.activate = [this, b] { Push({PageKind::kLeaderboard, b.name, std::to_string(b.id)}); };
@@ -225,7 +225,7 @@ std::string GuideDialog::PlayerGameSummary(const Page& page) {
   for (const PlayedGame& g : it->second.value) {
     if (g.title_id != page.arg.substr(bar + 1)) continue;
     return AchievementCount(g.achievements, g.achievements_total) + "  -  " + std::to_string(g.gamerscore) +
-           (g.gamerscore_total ? " of " + std::to_string(g.gamerscore_total) : "") + " G";
+           (g.gamerscore_total ? Translate(" of ") + std::to_string(g.gamerscore_total) : "") + " G";
   }
   return "";
 }
@@ -260,7 +260,7 @@ std::string GuideDialog::AchievementSummary() {
     ++total;
     unlocked += bool(a.unlocked);
   }
-  return total ? std::to_string(unlocked) + " of " + std::to_string(total) : "";
+  return total ? std::to_string(unlocked) + Translate(" of ") + std::to_string(total) : "";
 }
 
 void GuideDialog::DropAchievementListener() {

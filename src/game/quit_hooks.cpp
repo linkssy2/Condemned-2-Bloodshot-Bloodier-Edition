@@ -4,6 +4,8 @@
 #include "native_gfx.h"
 #include "common/settings_menu.h"
 #include "options_bridge.h"
+#include "text_language.h"
+#include "common/ui_text.h"
 #include <array>
 
 PPC_EXTERN_FUNC(__imp__sub_8221A630);
@@ -82,13 +84,17 @@ void UpdateMainMenuQuit(gfx::Movie& movie) {
     UpdateMainMenuAvailability(movie);
     if (!CanActivateMainMenu(movie)) return;
     if (!Installed(movie) && !Install(movie)) return;
+    for(const char* field:{".theLabel",".baseText_MC.label_Txt.text",".degradedText_1_MC.mask_Txt.text",".degradedText_2_MC.mask_Txt.text"}){
+        std::string text;const char* caption=UiText("Quit to Desktop",NativeTextLanguage());
+        if(movie.Text(std::string(row)+field,text)&&text!=caption)movie.Set(std::string(row)+field,Value::String(caption));
+    }
     if (Focused(movie)) {
         // Native RespondToInput can overwrite the tooltip while focus stays6.
         // Inspect the actual field, preserving already-correct text unchanged.
         std::string text;
         // This host-added row uses literal text, like its label and the custom
         // Options captions. The GFx '#...' token is not a native database ID.
-        constexpr const char* caption = "Quit to the desktop";
+        const char* caption = UiText("Quit to the desktop",NativeTextLanguage());
         if (movie.Text(std::string(tooltip) + ".txt.text",text) &&
             (!movie.Visible(tooltip) || text != caption))
             movie.Invoke("_root.c_Prompts.displayToolTip",{Value::Bool(true),Value::String(caption)});

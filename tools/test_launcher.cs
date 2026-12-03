@@ -279,6 +279,16 @@ namespace Condemned2
                 Check(!Find<Button>(renamed,"CheckUpdatesButton").IsEnabled && !Find<Button>(renamed,"InstallUpdateButton").IsEnabled,"update owns check and install controls");
                 Find<Button>(renamed,"CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(updateCancellation);
                 Check(renamed.Ready && !renamed.Busy,"cancelled update preserves existing Play state");
+                Directory.CreateDirectory(Path.Combine(fixture,"game"));
+                foreach(var choice in new[]{new[]{"5","Jugar"},new[]{"4","Jouer"},new[]{"6","Gioca"},new[]{"1","Play"}}) {
+                    File.WriteAllText(Path.Combine(fixture,"game","settings.toml"),"language = "+choice[0]+"\n[other]\nlanguage = 99\n");
+                    Localization.ReadLanguage(fixture);
+                    var button=Find<Button>(renamed,"PrimaryButton");Localization.Track(button);
+                    Check(button.Content.ToString()==choice[1],"launcher follows root game language and can return to English");
+                    button.Content="Try again";Check(button.Content.ToString()==Localization.Text("Try again"),"status changes translate immediately");
+                    button.Content="Play";
+                    Check(Localization.Text("85% / user-profile-123") == "85% / user-profile-123","runtime values and identifiers stay intact");
+                }
                 Console.WriteLine("PASS "+checks+" launcher checks"); return 0;
             } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }

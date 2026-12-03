@@ -496,6 +496,7 @@ void Keyboard::PollPointer(ImGuiIO& io) {
     const ImVec2 field_min(origin_.x + (kFieldX + kFieldPad) * scale_, origin_.y + kFieldY * scale_);
     const ImVec2 field_max(origin_.x + (kFieldX + kFieldW) * scale_, origin_.y + (kFieldY + kFieldH) * scale_);
     if (ImGui::IsMouseHoveringRect(ImVec2(field_min.x - kFieldPad * scale_, field_min.y), field_max, false)) {
+      RawTextScope raw_input;
       std::vector<size_t> offsets;
       const std::string utf8 = ToUtf8(Shown(), &offsets);
       const float size = 32.0f * scale_;
@@ -631,11 +632,12 @@ void Keyboard::Draw(ImDrawList* dl, Textures& textures, ImVec2 display, bool dim
   dl->AddLine(P(0.0f, kUpperH), P(kPanelW, kUpperH), Mix(body, Rgb(255, 255, 255), 0.6f), std::max(1.0f, 2.0f * s));
 
   if (!request_.description.empty()) {
-    dl->AddText(font, 30.0f * s, P(50.0f, 46.0f), color::kText, request_.description.c_str(), nullptr, 1250.0f * s);
+    dl->AddText(font, 30.0f * s, P(50.0f, 46.0f), color::kText, Translate(request_.description).c_str(), nullptr, 1250.0f * s);
   }
 
   // The text field, scrolled to keep the caret in view.
   {
+    RawTextScope raw_input;
     const ImVec2 field_min = P(kFieldX, kFieldY);
     const ImVec2 field_max = P(kFieldX + kFieldW, kFieldY + kFieldH);
     dl->AddRectFilled(field_min, field_max, color::kKeyboardField);

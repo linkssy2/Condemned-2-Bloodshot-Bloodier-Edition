@@ -43,9 +43,11 @@ std::string HdrPixelOutput(const uint32_t* code,size_t count) {
 )"+alpha;
     if(program==HdrProgram::Film)return R"(
     if (g_ext.z == 1.0) {
-        // Native grade works on its SDR proxy; carry measured upstream headroom alongside it.
-        float3 source = t0.Sample(s0, i.v[0].xy).rgb;
-        oC[0].rgb *= max(source, 1.0);
+        // Restore brightness with one gain: per-channel gains recolor graded fire/highlights.
+        float3 source = max(t0.Sample(s0, i.v[0].xy).rgb, 0.0);
+        float3 luma = float3(0.2126, 0.7152, 0.0722);
+        float gain = max(dot(source, luma) / max(dot(saturate(source), luma), 0.00001), 1.0);
+        oC[0].rgb *= gain;
     }
 )"+alpha;
     return alpha;

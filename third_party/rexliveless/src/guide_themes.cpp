@@ -327,7 +327,7 @@ void GuideDialog::MyThemesRows(std::vector<Row>& rows, Page&) {
       if ((t.author_xuid == backend_->me().xuid) != mine) continue;
       const themes::Theme theme = FromServer(t);
       rows.push_back({.swatch = theme.palette(dark_mode_).colors[themes::kAccent],
-                      .label = t.name,
+                      .label = t.name, .raw_label = true,
                       .sub = "by " + t.author + (t.nsfw ? " - NSFW" : ""),
                       .activate = [this, id = t.id] { OpenDesigner(id); }});
     }
@@ -397,7 +397,7 @@ void GuideDialog::ThemeDesignerRows(std::vector<Row>& rows, Page&) {
   themes::Palette& palette = d.dark ? t.dark : t.light;
   auto changed = [this] { draft_->dirty = true; };
 
-  rows.push_back({.label = "Name", .detail = t.name, .activate = [this] {
+  rows.push_back({.label = "Name", .detail = t.name, .raw_detail = true, .activate = [this] {
                     OpenKeyboard({"Theme Name", "Up to 24 characters.", draft_->theme.name, false, 24,
                                   [this](std::optional<std::string> text) {
                                     if (!draft_ || !text || text->empty()) return;

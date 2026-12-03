@@ -494,6 +494,7 @@ void AddCredit(std::string who, std::string what) {
 
 void Install(rex::ui::IUISystem& ui, Config config) {
   if (g_dialog) return;
+  ui::SetTranslation(config.translate);
   g_leaderboard_block = config.leaderboard_block;
   g_build = config.build;
   g_dialog = new GuideDialog(ui, std::move(config));
@@ -513,6 +514,7 @@ void Shutdown() {
     g_dialog = nullptr;
   }
   audio::Shutdown();
+  ui::SetTranslation({});
   g_input_held = false;
 }
 

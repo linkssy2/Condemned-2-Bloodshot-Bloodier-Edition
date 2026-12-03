@@ -8,7 +8,7 @@ struct NativeOptionsValues {
     double sound_fx = .75, music = .75, speech = 1, gamma = .5, look_speed = .5;
     bool invert_y = false, crosshairs = false, subtitles = false, vibration = true;
     uint32_t control_scheme = 0; // Authored schemes A, B, C (0..2).
-    uint32_t text_language = 1; // Resolved Xbox language ID: English (1) or Spanish (5).
+    uint32_t text_language = 1; // Resolved Xbox language ID: English (1), French (4), Spanish (5), Italian (6).
     bool operator==(const NativeOptionsValues&) const = default;
 };
 enum class NativeOptionsResult { None, Applied, Failed, RollbackFailed, Closed };

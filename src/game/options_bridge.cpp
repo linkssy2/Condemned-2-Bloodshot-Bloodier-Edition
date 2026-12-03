@@ -6,6 +6,7 @@
 #include "save_hooks.h"
 #include "menu_hooks.h"
 #include "text_language.h"
+#include "common/ui_text.h"
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -26,6 +27,7 @@ struct SaveHandoff {
 };
 SaveHandoff save_handoff;
 uint64_t catalog_history_revision=0;
+uint32_t catalog_language=0;
 struct SaveWatch {
     std::set<std::string> previous_manual;
     std::chrono::steady_clock::time_point started;
@@ -128,7 +130,7 @@ bool Install(Movie& movie,const std::string& option) {
             Value field;std::string text;const unsigned authored_depth=33+i;failure="label depth"+std::to_string(authored_depth);
             ok=movie.Invoke(clone+".getInstanceAtDepth",{Value::Number(int(authored_depth)-16384)},&field)&&field.type==4&&
                 field.text.starts_with(attached.text+'.')&&field.text.size()>attached.text.size()+1&&
-                movie.Set(field.text+".text",Value::String(labels[i%4]))&&movie.Text(field.text+".text",text)&&text==labels[i%4];
+                movie.Set(field.text+".text",Value::String(UiText(labels[i%4],NativeTextLanguage())))&&movie.Text(field.text+".text",text)&&text==UiText(labels[i%4],NativeTextLanguage());
             if(!ok)LOGR("native options: category text unavailable depth=%u type=%u path=%s",authored_depth,field.type,field.text.c_str());
         }
         ok=ok&&movie.Set(option+"._c2PcFocus",Value::Number(0))&&movie.Set(option+"._c2PcReady",Value::Bool(true))&&
@@ -146,18 +148,32 @@ bool SavesEnabled(Movie& movie,const NativeOptionsState& state) {
 }
 void Highlight(Movie& movie,const NativeOptionsState& state) {
     const auto option=Option(state);const int focus=Focus(movie,option);if(focus<0)return;
+    // GFx returns the canonical display-list path, not the c_options alias.
+    std::string clone;
+    const bool valid_clone=movie.Text(option+"._c2PcMenu",clone)&&
+        (clone.starts_with("_root.")||clone.starts_with("_level0."))&&clone.ends_with("._c2PcMenu");
+    // Refresh our literal captions too; native database refresh handles only # tokens.
+    for(unsigned i=0;i<8;++i){
+        Value field;std::string text;
+        if(movie.Invoke(option+"._c2PcMenu.getInstanceAtDepth",{Value::Number(int(33+i)-16384)},&field)&&field.type==4&&
+           valid_clone&&field.text.starts_with(clone+".")){
+            const char* caption=UiText(labels[i%4],NativeTextLanguage());
+            if(movie.Text(field.text+".text",text)&&text!=caption)movie.Set(field.text+".text",Value::String(caption));
+        }
+    }
     std::string previous;
     if(!movie.Text(option+"._c2PcHighlight",previous)||previous!=frames[focus])
         if(movie.Invoke(option+"._c2PcMenu.gotoAndStop",{Value::String(frames[focus])}))movie.Set(option+"._c2PcHighlight",Value::String(frames[focus]));
     for(int depth:{36,40}) {
         Value field;
         if(movie.Invoke(option+"._c2PcMenu.getInstanceAtDepth",{Value::Number(depth-16384)},&field)&&field.type==4&&
-           field.text.starts_with(option+"._c2PcMenu."))
+           valid_clone&&field.text.starts_with(clone+"."))
             movie.Set(field.text+"._alpha",Value::Number(SavesEnabled(movie,state)?100:30));
     }
     const std::string prompt=state.main_menu?"_root.c_Prompts":"_root.player.c_Prompts";
     if(Exists(movie,prompt)&&Exists(movie,prompt+".m_RootObject")&&Exists(movie,prompt+".m_RootObject.toolTip")){
-        std::string text;const std::string wanted=std::string("Configure ")+labels[focus]+".";
+        std::string text;const std::string source=std::string("Configure ")+labels[focus]+".";
+        const std::string wanted=UiText(source.c_str(),NativeTextLanguage());
         if(movie.Text(prompt+".m_RootObject.toolTip.txt.text",text)&&text!=wanted)
             movie.Invoke(prompt+".displayToolTip",{Value::Bool(true),Value::String(wanted)});
     }
@@ -303,6 +319,7 @@ void CaptureSaves(Movie& movie,const NativeOptionsState& state) {
     std::string record,error;double mission;
     const auto history=GetSaveHistory();
     catalog_history_revision=history.revision;
+    catalog_language=NativeTextLanguage();
     const bool refreshed=history.entries.empty()||RefreshNativeSaveCatalog(movie,error);
     if(!refreshed){native_options::PublishSaves(state.generation,{}, {},error);return;}
     if(!Checkpoint(movie,state.main_menu,record,mission,error)){
@@ -314,8 +331,8 @@ void CaptureSaves(Movie& movie,const NativeOptionsState& state) {
         const std::string name=DisplaySaveText(movie,record.substr(0,separator),true);
         const std::string date=separator==std::string::npos?"":DisplaySaveText(movie,record.substr(separator+1),false);
         const std::string level=SavedMissionName(movie,state.main_menu,mission);
-        const std::string title=!level.empty()?level:(!name.empty()?name:"Latest checkpoint");
-        std::string detail=!name.empty()&&name!=title?name:"Latest checkpoint";
+        const std::string title=!level.empty()?level:(!name.empty()?name:UiText("Latest checkpoint",NativeTextLanguage()));
+        std::string detail=!name.empty()&&name!=title?name:UiText("Latest checkpoint",NativeTextLanguage());
         if(title==detail)detail.clear();
         if(!date.empty()){if(!detail.empty())detail+='\n';detail+=date;}
         const bool loadable=CanReload(movie,state.main_menu);
@@ -327,7 +344,7 @@ void CaptureSaves(Movie& movie,const NativeOptionsState& state) {
     for(const auto& saved:history.entries){
         const int saved_mission=NativeSaveMission(movie,saved.key);
         const std::string name=saved_mission>=0?SavedMissionName(movie,state.main_menu,saved_mission):std::string();
-        const std::string kind=saved.manual?"Manual save":"Checkpoint";
+        const std::string kind=UiText(saved.manual?"Manual save":"Checkpoint",NativeTextLanguage());
         std::string detail=kind;
         if(!saved.saved_at.empty())detail+='\n'+saved.saved_at;
         entries.push_back({id++,name.empty()?kind:name,detail,reloadable&&saved_mission>=0,saved.key});
@@ -482,7 +499,7 @@ bool ProcessNativeOptions(gfx::Movie& movie) {
     const auto option=Option(state);
     if(!state.ready){if(!Capture(movie,state)){native_options::Suspend(state.generation,true);SetPcSettingsSuspended(true);}return false;}
     const auto catalog=GetNativeSavesState();
-    if(SavesEnabled(movie,state)&&Focus(movie,option)==3&&!catalog.pending&&(!catalog.ready||catalog_history_revision!=GetSaveHistory().revision))CaptureSaves(movie,state);
+    if(SavesEnabled(movie,state)&&Focus(movie,option)==3&&!catalog.pending&&(!catalog.ready||catalog_history_revision!=GetSaveHistory().revision||catalog_language!=NativeTextLanguage()))CaptureSaves(movie,state);
     const auto command=native_options::Take(state.generation);if(command.kind==native_options::CommandKind::None)return false;
     if(command.kind==native_options::CommandKind::DeleteSave){
         std::string error;bool writer_ready=false;

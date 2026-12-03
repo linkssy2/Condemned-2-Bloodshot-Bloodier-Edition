@@ -23,7 +23,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
 
 namespace Condemned2
 {
@@ -47,18 +47,20 @@ namespace Condemned2
         readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
 
         public Window Window { get { return window; } }
-        T Get<T>(string name) where T : FrameworkElement { return (T)window.FindName(name); }
+        T Get<T>(string name) where T : FrameworkElement { var element=(T)window.FindName(name); Localization.Track(element); return element; }
         internal bool Ready { get { return ready; } }
         internal bool Busy { get { return busy; } }
 
         public Launcher(string package, bool isPreview = false, bool completeUpdate = false)
         {
             root = System.IO.Path.GetFullPath(package);
+            Localization.ReadLanguage(root);
             preview = isPreview;
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.MainWindow.xaml")) {
                 if (stream == null) throw new IOException("The launcher interface is missing. Extract the complete package again.");
                 window = (Window)XamlReader.Load(stream);
             }
+            Localization.Refresh(window);
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.Icon.ico")) {
                 if (stream == null) throw new IOException("The launcher icon is missing. Extract the complete package again.");
                 var icon = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
@@ -117,7 +119,7 @@ namespace Condemned2
                 if (!busy) return;
                 e.Cancel = true;
                 if (closing) return;
-                if (MessageBox.Show(window, operation == "install-update" ? "Cancel the update and close when it has stopped safely?" : "Cancel preparation and close when it has stopped safely?", Product,
+                if (MessageBox.Show(window, Localization.Text(operation == "install-update" ? "Cancel the update and close when it has stopped safely?" : "Cancel preparation and close when it has stopped safely?"), Product,
                         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) {
                     closing = true; Cancel();
                 }
@@ -126,7 +128,8 @@ namespace Condemned2
             if (!preview) LoadPreference();
             Get<CheckBox>("ReduceMotion").Checked += delegate { Animate(); SavePreference(); };
             Get<CheckBox>("ReduceMotion").Unchecked += delegate { Animate(); SavePreference(); };
-            window.Activated += delegate { Animate(); };
+            window.Activated += delegate { if(Localization.ReadLanguage(root)) Localization.Refresh(window); Animate(); };
+            window.LayoutUpdated += delegate { Localization.Refresh(window); };
             window.Deactivated += delegate { Animate(); };
             window.StateChanged += delegate { Animate(); };
             Get<Grid>("Surface").SizeChanged += delegate {
@@ -267,7 +270,7 @@ namespace Condemned2
         {
             if (busy) return;
             var dialog = new OpenFileDialog {
-                Title = disc ? "Choose your Condemned 2 Xbox 360 ISO" : "Choose your Condemned 2 title update",
+                Title = Localization.Text(disc ? "Choose your Condemned 2 Xbox 360 ISO" : "Choose your Condemned 2 title update"),
                 Filter = disc ? "Xbox 360 disc image (*.iso)|*.iso|All files (*.*)|*.*" : "Title update package|*.*",
                 CheckFileExists = true, Multiselect = false
             };
@@ -408,7 +411,7 @@ namespace Condemned2
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.4 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.4.1 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;

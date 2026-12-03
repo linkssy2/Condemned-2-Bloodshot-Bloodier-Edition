@@ -45,7 +45,7 @@ void GuideDialog::GamerpicGamesRows(std::vector<Row>& rows, Page& page) {
     return;
   }
   auto row = [this](const GamerpicGame& g, std::string sub) {
-    return Row{.label = g.name,
+    return Row{.label = g.name, .raw_label = true,
                .sub = std::move(sub),
                .detail = std::to_string(g.count) + (g.count == 1 ? " gamerpic" : " gamerpics"),
                // The game's own tile from the archive, so games are told apart

@@ -55,7 +55,7 @@ void Write(const std::filesystem::path& file, const std::string& contents) {
 }
 }
 namespace app {
-const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish}};
+const GameInfo kGame{.settings = "settings.toml", .options = {{"motion_blur", &motion_blur, nullptr}, {"film_grain", &film_grain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}}, .load = TitleLoad, .save = TitleSave, .languages = {kEnglish, kSpanish, kFrench, kItalian}};
 std::filesystem::path ExeDir() { return test_root; }
 void* Window() { return nullptr; }
 #ifndef _WIN32
@@ -182,7 +182,7 @@ int main() {
     Check(std::abs(app::PresentationAspect() - 3440.f/1440.f) < .0001f, "match-display preserves exact panel ratio");
     app::Get().width = 640; app::Get().height = 480;
     Check(std::abs(app::PresentationAspect() - 16.f/9.f) < .0001f, "match-display keeps original geometry on narrower output");
-    for (const uint32_t language : {uint32_t(app::kEnglish), uint32_t(app::kSpanish), 0u}) {
+    for (const uint32_t language : {uint32_t(app::kEnglish), uint32_t(app::kSpanish), uint32_t(app::kFrench), uint32_t(app::kItalian), 0u}) {
         app::Get().language = language;
         Check(app::Save(&error), "text language saves through production writer");
         Check(toml::parse_file(file.string())["language"].value<uint32_t>() == language,
@@ -191,8 +191,10 @@ int main() {
         Check(app::Get().language == language, "text language round trips through production Load");
     }
     Check(app::ResolveLanguage(app::kSpanish) == app::kSpanish &&
-          app::ResolveLanguage(app::kEnglish) == app::kEnglish,
-          "shipped English and Spanish resolve to their console language IDs");
+          app::ResolveLanguage(app::kEnglish) == app::kEnglish &&
+          app::ResolveLanguage(app::kFrench) == app::kFrench &&
+          app::ResolveLanguage(app::kItalian) == app::kItalian,
+          "all shipped text languages resolve to their console language IDs");
     Check(app::ResolveLanguage(app::kJapanese) == app::kEnglish &&
           app::ResolveLanguage(999) == app::kEnglish, "unsupported languages fall back to English");
     app::Get().language = app::kSpanish;

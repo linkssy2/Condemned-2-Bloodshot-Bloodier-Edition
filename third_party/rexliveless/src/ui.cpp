@@ -27,6 +27,8 @@ struct Face {
 };
 Face g_faces[size_t(assets::Font::kCount)];
 float g_scale = 1.0f;
+std::function<std::string(std::string_view)> g_translate;
+thread_local unsigned g_raw_text=0;
 
 // Marks which baked font a public ImFont* stands for, so drawing can swap in
 // the other bake by size.
@@ -44,6 +46,11 @@ ImFont* Pick(ImFont* font, float size) {
 }
 
 }  // namespace
+
+void SetTranslation(std::function<std::string(std::string_view)> translate) { g_translate=std::move(translate); }
+std::string Translate(std::string_view text) { return g_translate&&!g_raw_text?g_translate(text):std::string(text); }
+RawTextScope::RawTextScope(bool raw):raw_(raw){if(raw_)++g_raw_text;}
+RawTextScope::~RawTextScope(){if(raw_)--g_raw_text;}
 
 void ConfigureFonts(ImFontAtlas* atlas) {
   // Latin-1, the on-screen keyboard's Œœ Šš Ÿ and €, and dashes and ellipses.
@@ -88,12 +95,14 @@ ImU32 WithAlpha(ImU32 col, float alpha) {
 }
 
 ImVec2 Measure(ImFont* font, float size, std::string_view text) {
+  const auto translated=Translate(text); text=translated;
   // Never ImGui::GetFont(): that is the host's default (e.g. a recomp's own UI font).
   font = Pick(font ? font : Regular(), size);
   return font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.data(), text.data() + text.size());
 }
 
 void Text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col, std::string_view text) {
+  const auto translated=Translate(text); text=translated;
   font = Pick(font ? font : Regular(), size);
   dl->AddText(font, size, ImVec2(std::floor(pos.x), std::floor(pos.y)), col, text.data(),
               text.data() + text.size());
@@ -101,6 +110,7 @@ void Text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col, std::
 
 void TextFit(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col,
              std::string_view text, float max_width) {
+  const auto translated=Translate(text); text=translated;
   if (Measure(font, size, text).x <= max_width) {
     Text(dl, font, size, pos, col, text);
     return;
@@ -132,16 +142,23 @@ void TextVertical(ImDrawList* dl, ImFont* font, float size, ImVec2 center, ImU32
 }
 
 std::string Upper(std::string_view text) {
-  std::string out(text);
-  for (char& c : out) {
-    if (static_cast<unsigned char>(c) < 0x80) c = char(std::toupper(static_cast<unsigned char>(c)));
+  std::string out=Translate(text);
+  for (size_t i=0;i<out.size();++i) {
+    auto c=static_cast<unsigned char>(out[i]);
+    if(c<0x80)out[i]=char(std::toupper(c));
+    else if(c==0xC3&&i+1<out.size()){
+      const auto next=static_cast<unsigned char>(out[i+1]);
+      if(next>=0xA0&&next<=0xBE&&next!=0xB7)out[i+1]=char(next-0x20);
+      ++i;
+    }
   }
   return out;
 }
 
 float CapsWidth(ImFont* font, float size, std::string_view text, float spacing) {
   const std::string upper = Upper(text);
-  return Measure(font, size, upper).x + spacing * float(std::max<size_t>(upper.size(), 1) - 1);
+  const auto count=std::count_if(upper.begin(),upper.end(),[](unsigned char c){return (c&0xC0)!=0x80;});
+  return Measure(font, size, upper).x + spacing * float(std::max<ptrdiff_t>(count, 1) - 1);
 }
 
 void Caps(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 col, std::string_view text,

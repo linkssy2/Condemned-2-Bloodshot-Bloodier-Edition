@@ -72,7 +72,7 @@ Settings& Get() { static Settings value; return value; }
 uint32_t test_system_language = kEnglish;
 uint32_t ResolveLanguage(uint32_t value) {
     if (!value) value = test_system_language;
-    return value == kSpanish ? kSpanish : kEnglish;
+    return value == kSpanish || value == kFrench || value == kItalian ? value : kEnglish;
 }
 bool test_widescreen = true;
 bool Widescreen() { return test_widescreen; }
@@ -362,6 +362,13 @@ int main() {
           GetNativeOptionsState().values.text_language==app::kEnglish,"native language-load failure preserves the saved and active language");
     Apply();CompleteNative(TakeNative());
     Check(saved_language==app::kSpanish&&!status_error,"native language-load failure remains retryable");
+    for (auto language : {app::kFrench,app::kItalian}) {
+        language_page();draft.language=language;Apply();
+        auto request=TakeNative();Check(request.values.text_language==language,"additional language reaches native reload");
+        CompleteNative(request);
+        Check(app::Get().language==language&&saved_language==language&&!status_error,
+              "additional language persists after successful native reload");
+    }
     language_page();draft.language=app::kSpanish;save_ok=false;Apply();CompleteNative(TakeNative());
     Check(app::Get().language==0&&saved_language==0&&draft.language==app::kSpanish&&status_error&&
           status.find("injected write failure")!=std::string::npos&&native_phase==NativePhase::Restoring,
@@ -382,7 +389,7 @@ int main() {
     language_page();SelectDisplay();draft.language=app::kSpanish;Apply();CompleteNative(TakeNative());save_ok=false;KeepPreview();
     CompleteNative(TakeNative());CheckRestored("failed display confirmation restores language and all other live settings");
     language_page();
-    for(uint32_t invalid:{0u,2u,4u,6u,UINT32_MAX}) {
+    for(uint32_t invalid:{0u,2u,3u,7u,UINT32_MAX}) {
         auto values=GetNativeOptionsState().values;values.text_language=invalid;
         Check(!ValidateNativeOptions(values)&&!RequestNativeOptionsApply(native_generation,values)&&!GetNativeOptionsState().pending,
               "native queue rejects automatic and unsupported language IDs before admitting a request");
@@ -1383,38 +1390,44 @@ int main() {
         Check(draft.language==0&&app::Get().language==0&&!save_calls,
               "drawing and focusing Text language preserves automatic Spanish without silently saving a choice");
         pad_press(input::kDpadRight);
-        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
-              "controller stages English from automatic Spanish in main and pause Controls");
+        Check(draft.language==app::kFrench&&app::Get().language==0&&!save_calls,
+              "controller stages French from automatic Spanish in main and pause Controls");
+        pad_press(input::kDpadRight);
+        Check(draft.language==app::kItalian,"controller reaches Italian");
+        pad_press(input::kDpadRight);
+        Check(draft.language==app::kEnglish,"controller wraps from Italian to English");
+        pad_press(input::kDpadLeft);
+        pad_press(input::kDpadLeft);
         pad_press(input::kDpadLeft);
         Check(draft.language==app::kSpanish,"controller selects explicit Spanish with the opposite arrow");
         ImRect row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];row.Translate(GImGui->NavWindow->Pos);
         Check(row.Max.y+2*body_window()->CalcFontSize()+8<=body_window()->ClipRect.Max.y,
               "focused language row leaves room for its explanation inside the menu body");
         click(row.Max.x-15,row.GetCenter().y);
-        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+        Check(draft.language==app::kFrench&&app::Get().language==0&&!save_calls,
               "actual mouse click on Text language right arrow stages the alternate language");
         click(row.Min.x+row.GetWidth()*333.f/650.f,row.GetCenter().y);
         Check(draft.language==app::kSpanish,"actual mouse click on Text language left arrow selects Spanish");
         io.AddKeyEvent(ImGuiKey_RightArrow,true);frame();io.AddKeyEvent(ImGuiKey_RightArrow,false);frame();
-        Check(draft.language==app::kEnglish,"keyboard arrow adjusts the same focused text-language row");
+        Check(draft.language==app::kFrench,"keyboard arrow adjusts the same focused text-language row");
         native_bound=false;
         click(row.Max.x-15,row.GetCenter().y);
-        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+        Check(draft.language==app::kFrench&&app::Get().language==0&&!save_calls,
               "an unbound host page disables the language row instead of promising an unsupported live switch");
         native_bound=true;frame();frame();
         Check(!ClosePcSettingsForNativeMenu(true)&&opened,"category hover cannot discard a pending language edit");
         pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Apply"));
         pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Reset PC controls"),input::kDpadRight,4);
         pad_press(input::kA);
-        Check(draft.language==app::kEnglish&&app::Get().language==0&&!save_calls,
+        Check(draft.language==app::kFrench&&app::Get().language==0&&!save_calls,
               "Reset PC controls leaves the staged language unchanged");
         pad_reach(ImGui::FindWindowByName("Condemned Options")->GetID("Apply"),input::kDpadLeft,4);
         pad_press(input::kA);
         Check(!save_calls&&app::Get().language==0&&native_phase==NativePhase::Applying,
               "controller Apply waits for the native language reload before saving");
         CompleteNative(TakeNative());
-        Check(saved_language==app::kEnglish&&app::Get().language==app::kEnglish&&
-              GetNativeOptionsState().values.text_language==app::kEnglish&&save_calls==1&&status=="Settings saved."&&!preview&&!displays,
+        Check(saved_language==app::kFrench&&app::Get().language==app::kFrench&&
+              GetNativeOptionsState().values.text_language==app::kFrench&&save_calls==1&&status=="Settings saved."&&!preview&&!displays,
               "controller Apply saves the acknowledged active text language without restarting");
         pad_press(input::kB);
     }

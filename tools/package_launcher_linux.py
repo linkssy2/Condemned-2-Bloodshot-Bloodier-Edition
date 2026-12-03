@@ -151,8 +151,9 @@ def stage(output, build=None):
     from gi.repository import Gtk, Gdk, PangoCairo, GIRepository
     repository = GIRepository.Repository.get_default()
     package = Package(output)
-    for name in ("launcher.py", "bootstrap.py"):
+    for name in ("launcher.py", "bootstrap.py", "localization.py"):
         package.file(ROOT / "launcher/linux" / name, Path("linux") / name)
+    package.file(ROOT / "src/common/ui_text.inc", "linux/ui_text.inc")
     entry = package.file(ROOT / "launcher/linux/BloodierEdition.sh", "BloodierEdition.sh")
     entry.chmod(0o755)
     for name in ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png"):

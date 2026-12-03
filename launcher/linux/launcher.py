@@ -19,9 +19,10 @@ import threading
 import time
 import uuid
 from bootstrap import recover_pending, state_directory
+from localization import Localization
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.4"
+VERSION = "0.4.1"
 RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
 VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
@@ -269,6 +270,8 @@ class Launcher:
             def do_get_preferred_height(self):
                 return (0, 0)
         self.root, self.preview = Path(root), preview
+        self.localization = Localization(self.root)
+        self.next_translation = 0
         self.ready = self.busy = self.closing = False
         self.destroyed = False
         self.error = self.worker = self.iso = self.update = None
@@ -555,6 +558,11 @@ class Launcher:
     def tick(self):
         if self.destroyed:
             return False
+        now = time.monotonic()
+        if now >= self.next_translation:
+            self.localization.read_language()
+            self.localization.refresh(self.window, self.Gtk)
+            self.next_translation = now + .25
         now = time.monotonic()
         dt = min(.1, now-self.last_tick)
         self.last_tick = now
@@ -866,8 +874,8 @@ class Launcher:
         if not self.closing:
             updating = self.worker and self.worker.action == "install_update"
             dialog = self.Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=self.Gtk.MessageType.QUESTION,
-                                           buttons=self.Gtk.ButtonsType.NONE, text="Cancel the update and close safely?" if updating else "Cancel preparation and close safely?")
-            dialog.add_buttons("Keep updating" if updating else "Keep preparing", self.Gtk.ResponseType.CANCEL, "Cancel and close", self.Gtk.ResponseType.ACCEPT)
+                                           buttons=self.Gtk.ButtonsType.NONE, text=self.localization.text("Cancel the update and close safely?" if updating else "Cancel preparation and close safely?"))
+            dialog.add_buttons(self.localization.text("Keep updating" if updating else "Keep preparing"), self.Gtk.ResponseType.CANCEL, self.localization.text("Cancel and close"), self.Gtk.ResponseType.ACCEPT)
             dialog.set_default_response(self.Gtk.ResponseType.CANCEL)
             accepted = dialog.run() == self.Gtk.ResponseType.ACCEPT
             dialog.destroy()
@@ -880,9 +888,9 @@ class Launcher:
         if self.busy:
             return
         Gtk = self.Gtk
-        dialog = Gtk.FileChooserDialog(title="Choose your Condemned 2 disc ISO" if disc else "Choose your title update", parent=self.window,
+        dialog = Gtk.FileChooserDialog(title=self.localization.text("Choose your Condemned 2 disc ISO" if disc else "Choose your title update"), parent=self.window,
                                       action=Gtk.FileChooserAction.OPEN)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Choose", Gtk.ResponseType.ACCEPT)
+        dialog.add_buttons(self.localization.text("Cancel"), Gtk.ResponseType.CANCEL, self.localization.text("Choose"), Gtk.ResponseType.ACCEPT)
         if disc:
             file_filter = Gtk.FileFilter()
             file_filter.set_name("Disc image (*.iso)")

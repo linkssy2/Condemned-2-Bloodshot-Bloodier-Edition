@@ -37,7 +37,7 @@ void GuideDialog::DrawList(ImDrawList* dl, ImVec2 l0, ImVec2 l1, float a) {
 
 float GuideDialog::RowHeight(const Row& row, float width) const {
   if (row.header) return Px(44);
-  if (!row.text.empty()) return Regular()->CalcTextSizeA(Px(22), FLT_MAX, width - Px(36), row.text.c_str()).y + Px(14);
+  if (!row.text.empty()) return Regular()->CalcTextSizeA(Px(22), FLT_MAX, width - Px(36), Translate(row.text).c_str()).y + Px(14);
   if (row.picture_aspect > 0.0f) {
     const float h = (width - Px(36)) / row.picture_aspect;
     return (row.picture_height > 0.0f ? std::min(h, Px(row.picture_height)) : h) + Px(12);
@@ -202,12 +202,13 @@ void GuideDialog::DrawRow(ImDrawList* dl, const Row& row, ImVec2 r0, ImVec2 r1, 
                           std::pair<ImVec2, ImVec2>* slider) {
   // Rows that aren't picked.
   if (row.header) {
+    RawTextScope raw_label(row.raw_label);
     Caps(dl, Semibold(), Px(14), ImVec2(r0.x + Px(18), r1.y - Px(24)), WithAlpha(color::kTextDim, a), row.label, Px(1.2f));
     return;
   }
   if (!row.text.empty()) {
     dl->AddText(Regular(), Px(22), ImVec2(r0.x + Px(18), r0.y + Px(6)), WithAlpha(row.text_color.value_or(color::kTextDim), a),
-                row.text.c_str(), nullptr, r1.x - r0.x - Px(36));
+                Translate(row.text).c_str(), nullptr, r1.x - r0.x - Px(36));
     return;
   }
   if (row.picture_aspect > 0.0f) {
@@ -223,12 +224,13 @@ void GuideDialog::DrawRow(ImDrawList* dl, const Row& row, ImVec2 r0, ImVec2 r1, 
     const float x0 = r0.x + Px(18), x1 = r1.x - Px(18);
     float label_w = x1 - x0;
     if (!row.detail.empty()) {
+    RawTextScope raw_detail(row.raw_detail);
       const std::string detail = FitCaps(row.detail, (x1 - x0) * 0.5f);
       const float dw = CapsWidth(Semibold(), Px(14), detail, Px(1.2f));
       Caps(dl, Semibold(), Px(14), ImVec2(x1 - dw, r0.y + Px(18)), WithAlpha(color::kTextDim, a), detail, Px(1.2f));
       label_w -= dw + Px(18);
     }
-    TextFit(dl, Regular(), Px(26), ImVec2(x0, r0.y + Px(8)), WithAlpha(color::kText, a), row.label, label_w);
+    {RawTextScope raw_label(row.raw_label);TextFit(dl, Regular(), Px(26), ImVec2(x0, r0.y + Px(8)), WithAlpha(color::kText, a), row.label, label_w);}
     // The track, and how much is done along it; unknown, a quarter of it sweeping across.
     const float bh = Px(10), by = r1.y - Px(24);
     dl->AddRectFilled(ImVec2(x0, by), ImVec2(x1, by + bh), WithAlpha(color::kTextDim, a * 0.35f), bh * 0.5f);
@@ -313,6 +315,7 @@ void GuideDialog::DrawRow(ImDrawList* dl, const Row& row, ImVec2 r0, ImVec2 r1, 
     right -= Px(20);
   }
   if (!row.detail.empty()) {
+    RawTextScope raw_detail(row.raw_detail);
     // (At most half the row, so the label shows.)
     const float arrow = Px(6);
     const std::string detail = FitCaps(row.detail, (r1.x - r0.x) * 0.5f);
@@ -331,9 +334,11 @@ void GuideDialog::DrawRow(ImDrawList* dl, const Row& row, ImVec2 r0, ImVec2 r1, 
 
   const float max_w = right - x;
   if (row.sub.empty()) {
+    RawTextScope raw_label(row.raw_label);
     TextFit(dl, Regular(), Px(30), ImVec2(x, cy - Px(19)), text, row.label, max_w);
   } else {
-    TextFit(dl, Regular(), Px(27), ImVec2(x, r0.y + h * 0.5f - Px(29)), text, row.label, max_w);
+    {RawTextScope raw_label(row.raw_label);TextFit(dl, Regular(), Px(27), ImVec2(x, r0.y + h * 0.5f - Px(29)), text, row.label, max_w);}
+    RawTextScope raw_sub(row.raw_sub);
     TextFit(dl, Regular(), Px(19), ImVec2(x, r0.y + h * 0.5f + Px(4)), dim, row.sub, max_w);
   }
 }

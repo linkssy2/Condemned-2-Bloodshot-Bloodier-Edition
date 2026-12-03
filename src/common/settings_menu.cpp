@@ -33,6 +33,7 @@
 #include "gpu/hdr.h"
 #include "gpu/renderer.h"
 #include "performance_diagnostics.h"
+#include "ui_text_imgui.h"
 
 namespace condemned2 {
 namespace {
@@ -170,7 +171,7 @@ void DrawSaveNotice() {
                  ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing);
     ImGui::SetWindowFontScale(24.f/ImGui::GetFont()->FontSize);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+std::min(640.f,size.x-48.f));
-    ImGui::TextUnformatted(notice.text.c_str());
+    localized_ui::TextUnformatted(notice.text.c_str());
     ImGui::PopTextWrapPos();ImGui::End();ImGui::PopStyleColor(2);
     if(font)ImGui::PopFont();
 }
@@ -370,12 +371,12 @@ void DrawNativePrompts() {
         }
         if(prompt.kind==NativePromptKind::TitleText) {
             const float font_size=prompt.height*.8f*std::min(sx,sy);
-            const ImVec2 text=face->CalcTextSizeA(font_size,10000.f,0,prompt.key.c_str());
+            const ImVec2 text=face->CalcTextSizeA(font_size,10000.f,0,UiText(prompt.key.c_str()));
             const ImVec2 at{origin.x+(prompt.x+prompt.width/2)*sx-text.x/2,
                             origin.y+(prompt.y+prompt.height/2)*sy-text.y/2};
             const int alpha=int(255.f*prompt.alpha);
-            draw->AddText(face,font_size,{at.x+sy,at.y+sy},IM_COL32(0,0,0,alpha),prompt.key.c_str());
-            draw->AddText(face,font_size,at,IM_COL32(224,231,232,alpha),prompt.key.c_str());
+            draw->AddText(face,font_size,{at.x+sy,at.y+sy},IM_COL32(0,0,0,alpha),UiText(prompt.key.c_str()));
+            draw->AddText(face,font_size,at,IM_COL32(224,231,232,alpha),UiText(prompt.key.c_str()));
             continue;
         }
         if(prompt.kind==NativePromptKind::MouseMove) {
@@ -389,7 +390,7 @@ void DrawNativePrompts() {
             DrawMousePrompt(draw,lo,{lo.x+prompt.width*sx,lo.y+prompt.height*sy},prompt.alpha,0,mouse_button);
             continue;
         }
-        const char* label = prompt.key == "Backspace" ? "Bksp" : prompt.key.c_str();
+        const char* label = prompt.key == "Backspace" ? "Bksp" : UiText(prompt.key.c_str());
         float font_size = std::clamp(prompt.height * 0.62f, 14.f, prompt.height > 48.f ? 40.f : 16.f) * std::min(sx, sy);
         ImVec2 text = mouse_button?ImVec2{}:face->CalcTextSizeA(font_size, 10000.f, 0, label);
         if((prompt.kind==NativePromptKind::InlineKeycap||prompt.kind==NativePromptKind::ResponseKeycap)&&text.x>(prompt.width-6.f)*sx) {
@@ -602,9 +603,12 @@ bool Activate() {
         (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_E));
 }
 ImU32 Ink(int r, int g, int b, int a = 255) { return IM_COL32(r,g,b,int(a * ImGui::GetStyle().Alpha)); }
-void ScreenText(ImDrawList* draw, ImVec2 position, const char* text, ImFont* face = nullptr, float size = 0) {
+void ScreenText(ImDrawList* draw, ImVec2 position, const char* text, ImFont* face = nullptr, float size = 0, float max_width = 0) {
+    const auto translated=UiDisplayText(text);text=translated.c_str();
     if (!face) face = ImGui::GetFont();
     if (!size) size = ImGui::GetFontSize();
+    const float width=face->CalcTextSizeA(size,10000,0,text).x;
+    if(max_width>0&&width>max_width)size*=max_width/width;
     const float shadow = size / 12.f;
     draw->AddText(face,size,{position.x+shadow,position.y+shadow},Ink(30,57,77),text);
     draw->AddText(face,size,position,Ink(184,211,222),text);
@@ -634,9 +638,12 @@ bool Button(const char* label, ImVec2 size, bool current = false) {
     const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     ControlFrame(draw,lo,hi,current || ImGui::IsItemHovered() || ImGui::IsItemFocused());
     const char* end = std::strstr(label,"##");
-    const std::string shown(label,end ? end : label+std::strlen(label));
-    const ImVec2 text = ImGui::CalcTextSize(shown.c_str());
-    ScreenText(draw,{lo.x+(hi.x-lo.x-text.x)*.5f,lo.y+(hi.y-lo.y-text.y)*.5f},shown.c_str());
+    const std::string original(label,end ? end : label+std::strlen(label));
+    const std::string shown=UiDisplayText(original);
+    float height=ImGui::GetFontSize();
+    ImVec2 text=ImGui::GetFont()->CalcTextSizeA(height,10000,0,shown.c_str());
+    if(text.x>hi.x-lo.x-16){height*=std::max(1.f,hi.x-lo.x-16)/text.x;text=ImGui::GetFont()->CalcTextSizeA(height,10000,0,shown.c_str());}
+    ScreenText(draw,{lo.x+(hi.x-lo.x-text.x)*.5f,lo.y+(hi.y-lo.y-text.y)*.5f},shown.c_str(),nullptr,height);
     return pressed;
 }
 void Cycle(const char* label, int& index, const std::vector<std::string>& choices, float scale, float height = 39) {
@@ -656,10 +663,10 @@ void Cycle(const char* label, int& index, const std::vector<std::string>& choice
     if (delta) index = (index + delta + int(choices.size())) % int(choices.size());
     auto* draw = ImGui::GetWindowDrawList();
     const float y = lo.y+(hi.y-lo.y-ImGui::GetFontSize())*.5f;
-    ScreenText(draw,{lo.x+12*scale,y},label);
-    const auto& value = choices[size_t(index)];
+    ScreenText(draw,{lo.x+12*scale,y},label,nullptr,0,300*scale);
+    const std::string value = UiDisplayText(choices[size_t(index)]);
     const ImVec2 text = ImGui::CalcTextSize(value.c_str());
-    ScreenText(draw,{lo.x+490*scale-text.x*.5f,y},value.c_str());
+    ScreenText(draw,{lo.x+490*scale-std::min(text.x,245*scale)*.5f,y},value.c_str(),nullptr,0,245*scale);
     const float mid = (lo.y+hi.y)*.5f;
     draw->AddTriangleFilled({lo.x+327*scale,mid},{lo.x+340*scale,mid-10*scale},{lo.x+340*scale,mid+10*scale},Ink(69,162,185));
     draw->AddTriangleFilled({hi.x-12*scale,mid},{hi.x-25*scale,mid-10*scale},{hi.x-25*scale,mid+10*scale},Ink(69,162,185));
@@ -747,11 +754,11 @@ void DisplayPage(float scale) {
         }
         Cycle("Paper white (nits)", white, white_names, scale, 28);
         draft.hdr_paper_white_nits = whites[size_t(white)];
-        ImGui::Spacing(); ImGui::TextWrapped("Match peak to your display. Paper white sets reference brightness.");
+        ImGui::Spacing(); localized_ui::TextWrapped("Match peak to your display. Paper white sets reference brightness.");
     } else {
         ImGui::Spacing();
-        if (hdr_error) ImGui::TextWrapped("%s", hdr_error);
-        ImGui::TextWrapped("Ultrawide is experimental; menus and HUD stay centered. Display and driver limits affect FPS.");
+        if (hdr_error) localized_ui::TextWrapped("%s", hdr_error);
+        localized_ui::TextWrapped("Ultrawide is experimental; menus and HUD stay centered. Display and driver limits affect FPS.");
     }
     ImGui::PopStyleVar(2);
 }
@@ -793,8 +800,8 @@ void Percentage(const char* label, uint32_t& value, int low, int high, float sca
     const auto caption=std::to_string(value)+"%"; const ImVec2 text=ImGui::CalcTextSize(caption.c_str());
     ScreenText(draw,{lo.x+(hi.x-lo.x-text.x)*.5f,mid-text.y*.5f},caption.c_str());
     if (bold_font) ImGui::PushFont(bold_font);
-    ImGui::SetCursorPosX((650*scale-ImGui::CalcTextSize(label).x)*.5f);
-    ImGui::TextUnformatted(label);
+    ImGui::SetCursorPosX(std::max(0.f,(650*scale-ImGui::CalcTextSize(UiText(label)).x)*.5f));
+    localized_ui::TextUnformatted(label);
     if (bold_font) ImGui::PopFont();
     ImGui::PopID();
 }
@@ -837,18 +844,18 @@ void GraphicsPage(float scale) {
     else if (graphics_section == 1) {
         Percentage("World field of view", draft.view.world_fov_percent, 50, 200, scale);
         Percentage("Weapon field of view", draft.view.weapon_fov_percent, 50, 150, scale);
-        ImGui::Spacing(); ImGui::TextWrapped("100%% preserves the original view. Weapon FOV changes hand and weapon framing.");
+        ImGui::Spacing(); localized_ui::TextWrapped("100%% preserves the original view. Weapon FOV changes hand and weapon framing.");
     } else if (graphics_section == 2) {
         int hud = draft.view.show_hud;
         Cycle("Status HUD", hud, {"Off", "On"}, scale); draft.view.show_hud = hud != 0;
-        ImGui::Spacing(); ImGui::TextWrapped("Prompts and subtitles stay visible with HUD Off.");
+        ImGui::Spacing(); localized_ui::TextWrapped("Prompts and subtitles stay visible with HUD Off.");
     } else if (graphics_section == 3) {
         int fill = draft.view.movie_fill;
         Cycle("Movie scaling", fill, {"Original aspect", "Fill frame"}, scale); draft.view.movie_fill = fill != 0;
         Percentage("Movie zoom", draft.view.movie_zoom_percent, 100, 150, scale);
         int borders = draft.view.cutscene_borders;
         Cycle("Cutscene borders", borders, {"Off", "On"}, scale); draft.view.cutscene_borders = borders != 0;
-        ImGui::Spacing(); ImGui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
+        ImGui::Spacing(); localized_ui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
     } else {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 2 * scale});
     ValueCycle("Render scale", draft.scale, std::array<uint32_t, 7>{50, 75, 100, 125, 150, 175, 200},
@@ -865,7 +872,7 @@ void GraphicsPage(float scale) {
     int ragdolls = draft.ragdoll_changes;
     Cycle("Ragdoll changes", ragdolls, {"Off", "On"}, scale, 30); draft.ragdoll_changes = ragdolls != 0;
     NativePercentage("Brightness",native_draft.gamma,scale);
-    ImGui::TextWrapped("Ragdoll changes add body grabs, walking pushes and weapon contacts. Off restores original interactions.");
+    localized_ui::TextWrapped("Ragdoll changes add body grabs, walking pushes and weapon contacts. Off restores original interactions.");
     ImGui::PopStyleVar();
     }
     ImGui::PopStyleVar(2);
@@ -888,18 +895,18 @@ void AudioPage(float scale) {
                {"Automatic", "Stereo", "5.1 surround", "7.1 surround", "Mono"}, scale);
     ImGui::Spacing();
     const auto output = audio::GetOutputStatus();
-    if (!output.ready) ImGui::TextWrapped("No audio output is available. Reconnect your output device to retry.");
+    if (!output.ready) localized_ui::TextWrapped("No audio output is available. Reconnect your output device to retry.");
     else {
-        ImGui::Text("Active output: %s", AudioModeName(output.active_mode));
+        localized_ui::Text("Active output: %s", AudioModeName(output.active_mode));
     }
-    if (output.pending) ImGui::TextWrapped("Output will update when audio resumes.");
-    if (output.fallback) ImGui::TextWrapped("Your current device does not support the selected layout. A supported layout is active.");
+    if (output.pending) localized_ui::TextWrapped("Output will update when audio resumes.");
+    if (output.fallback) localized_ui::TextWrapped("Your current device does not support the selected layout. A supported layout is active.");
     if (output.error) {
-        if (output.ready) ImGui::TextWrapped("The last output change failed. The previous routing is still active.");
-        ImGui::Text("Output error: %08X", uint32_t(output.error));
+        if (output.ready) localized_ui::TextWrapped("The last output change failed. The previous routing is still active.");
+        localized_ui::Text("Output error: %08X", uint32_t(output.error));
     }
     ImGui::Spacing();
-    ImGui::TextWrapped("7.1 expands the original 5.1 mix. Configure surround speakers in your system sound settings.");
+    localized_ui::TextWrapped("7.1 expands the original 5.1 mix. Configure surround speakers in your system sound settings.");
 }
 NativeSavesState SaveCatalog() {
     auto catalog=GetNativeSavesState();
@@ -983,11 +990,11 @@ void SavesPage(float scale) {
             save_delete_request=0;
         }
     }
-    ImGui::TextWrapped("Select a save to load or delete.");
+    localized_ui::TextWrapped("Select a save to load or delete.");
     ImGui::Spacing();
-    if(!catalog.error.empty())ImGui::TextWrapped("%s",catalog.error.c_str());
-    if(!catalog.ready||(!catalog.error.empty()&&catalog.entries.empty()))ImGui::TextWrapped(catalog.error.empty()?"Reading saves...":"Saves are unavailable. Reopen Saves to retry.");
-    else if(catalog.entries.empty())ImGui::TextWrapped("No saves are available yet.");
+    if(!catalog.error.empty())localized_ui::TextWrapped("%s",catalog.error.c_str());
+    if(!catalog.ready||(!catalog.error.empty()&&catalog.entries.empty()))localized_ui::TextWrapped(catalog.error.empty()?"Reading saves...":"Saves are unavailable. Reopen Saves to retry.");
+    else if(catalog.entries.empty())localized_ui::TextWrapped("No saves are available yet.");
     else {
         ImGui::BeginDisabled(catalog.pending);
         ImGui::BeginChild("saved checkpoints",{650*scale,230*scale},ImGuiChildFlags_NavFlattened,
@@ -998,17 +1005,17 @@ void SavesPage(float scale) {
             const std::string label=entry.label+"###checkpoint";
             if(Button(label.c_str(),{625*scale,39*scale},selected_save==entry.id))selected_save=entry.id;
             if(focus_first){ImGui::SetKeyboardFocusHere(-1);focus_first=false;}
-            if(!entry.detail.empty())ImGui::TextWrapped("%s",entry.detail.c_str());
-            if(!entry.loadable)ImGui::TextUnformatted("Unavailable");
+            if(!entry.detail.empty())localized_ui::TextWrapped("%s",entry.detail.c_str());
+            if(!entry.loadable)localized_ui::TextUnformatted("Unavailable");
             ImGui::Spacing();ImGui::PopID();
         }
         ImGui::EndChild();ImGui::EndDisabled();
     }
     ImGui::Spacing();
-    if(catalog.pending)ImGui::TextWrapped(save_delete_request?"Deleting selected save...":catalog.saving?"Saving current progress...":"Loading the selected save...");
-    else if(!main_menu&&!catalog.can_save)ImGui::TextWrapped("%s",catalog.save_unavailable.empty()?"Saving is not available right now.":catalog.save_unavailable.c_str());
-    else ImGui::TextWrapped(main_menu?"Your saves stay inside this game folder.":"Save now creates a new save of your current progress.");
-    if(selected_save==0)ImGui::TextWrapped("The current checkpoint is managed by the game. Archived copies can be deleted.");
+    if(catalog.pending)localized_ui::TextWrapped(save_delete_request?"Deleting selected save...":catalog.saving?"Saving current progress...":"Loading the selected save...");
+    else if(!main_menu&&!catalog.can_save)localized_ui::TextWrapped("%s",catalog.save_unavailable.empty()?"Saving is not available right now.":catalog.save_unavailable.c_str());
+    else localized_ui::TextWrapped(main_menu?"Your saves stay inside this game folder.":"Save now creates a new save of your current progress.");
+    if(selected_save==0)localized_ui::TextWrapped("The current checkpoint is managed by the game. Archived copies can be deleted.");
 }
 void ControlsPage(float scale) {
     // Keep the native-width rows inside the single page's scrollbar.
@@ -1022,34 +1029,37 @@ void ControlsPage(float scale) {
     toggle("Controller vibration",native_draft.vibration);
     NativePercentage("Controller look speed",native_draft.look_speed,scale);
     int scheme=int(native_draft.control_scheme);Cycle("Controller layout",scheme,{"A","B","C"},scale,30);native_draft.control_scheme=uint32_t(scheme);
-    int language = app::ResolveLanguage(draft.language) == app::kSpanish ? 1 : 0;
+    constexpr uint32_t text_languages[]{app::kEnglish, app::kSpanish, app::kFrench, app::kItalian};
+    int language = 0;
+    for (int i = 0; i < 4; ++i)
+        if (text_languages[i] == app::ResolveLanguage(draft.language)) language = i;
     const int previous_language = language;
     ImGui::BeginDisabled(!native_bound || !native_ready);
-    Cycle("Text language", language, {"English", "Espa\xC3\xB1ol"}, scale,30);
+    Cycle("Text language", language, {"English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Italiano"}, scale,30);
     ImGui::EndDisabled();
-    if (language != previous_language) draft.language = language ? app::kSpanish : app::kEnglish;
+    if (language != previous_language) draft.language = text_languages[language];
     ImGui::PopStyleVar();
-    ImGui::TextWrapped(native_bound && native_ready ?
-        "Choose Apply to change game text. PC settings stay in English." :
+    localized_ui::TextWrapped(native_bound && native_ready ?
+        "Choose Apply to change the language of menus, prompts and subtitles." :
         "Text language is available in the game's Options menu.");
     ImGui::Spacing();
     float multiplier = controls.sensitivity / 0.002f;
-    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Mouse sensitivity"); ImGui::SameLine(300 * scale);
+    ImGui::AlignTextToFramePadding(); localized_ui::TextUnformatted("Mouse sensitivity"); ImGui::SameLine(300 * scale);
     ImGui::SetNextItemWidth(350 * scale);
     if (ImGui::SliderFloat("##sensitivity", &multiplier, 0.1f, 5.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp))
         controls.sensitivity = multiplier * 0.002f;
-    ImGui::Checkbox("Invert mouse Y", &controls.invert_y);
-    ImGui::TextWrapped("Select a binding to change it. Cancel leaves it unchanged.");
+    localized_ui::Checkbox("Invert mouse Y", &controls.invert_y);
+    localized_ui::TextWrapped("Select a binding to change it. Cancel leaves it unchanged.");
     ImGui::Spacing();
     if (ImGui::BeginTable("bindings", 3, ImGuiTableFlags_SizingFixedFit, {660 * scale, 0})) {
-        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, 278 * scale);
-        ImGui::TableSetupColumn("Primary", ImGuiTableColumnFlags_WidthFixed, 170 * scale);
-        ImGui::TableSetupColumn("Alternate", ImGuiTableColumnFlags_WidthFixed, 170 * scale);
+        ImGui::TableSetupColumn(UiText("Action"), ImGuiTableColumnFlags_WidthFixed, 278 * scale);
+        ImGui::TableSetupColumn(UiText("Primary"), ImGuiTableColumnFlags_WidthFixed, 170 * scale);
+        ImGui::TableSetupColumn(UiText("Alternate"), ImGuiTableColumnFlags_WidthFixed, 170 * scale);
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < kInputActionCount; ++i) {
             if (InputAction(i)==InputAction::LeanLeft || InputAction(i)==InputAction::LeanRight) continue;
             ImGui::PushID(int(i)); ImGui::TableNextRow(); ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(InputActionName(InputAction(i)));
+            ImGui::AlignTextToFramePadding(); localized_ui::TextUnformatted(InputActionName(InputAction(i)));
             for (int slot = 0; slot < 2; ++slot) {
                 ImGui::TableNextColumn(); ImGui::PushID(slot);
                 auto key = slot ? controls.bindings[i].alternate : controls.bindings[i].primary;
@@ -1064,7 +1074,7 @@ void ControlsPage(float scale) {
         }
         ImGui::EndTable();
     }
-    ImGui::TextWrapped("Menu keys remain available after rebinding.");
+    localized_ui::TextWrapped("Menu keys remain available after rebinding.");
 }
 void GamepadNavigation() {
     auto pad = SettingsMenuPad();
@@ -1324,8 +1334,8 @@ void DrawSettingsMenu(double fps) {
         draw->AddRectFilled({0,0},size,IM_COL32(0,0,0,255));
         ImFont* face=font?font:ImGui::GetFont();
         constexpr float height=28.f;
-        const auto text=face->CalcTextSizeA(height,FLT_MAX,0,"Loading...");
-        draw->AddText(face,height,{(size.x-text.x)*.5f,(size.y-text.y)*.5f},IM_COL32(184,212,222,255),"Loading...");
+        const auto text=face->CalcTextSizeA(height,FLT_MAX,0,UiText("Loading..."));
+        draw->AddText(face,height,{(size.x-text.x)*.5f,(size.y-text.y)*.5f},IM_COL32(184,212,222,255),UiText("Loading..."));
         return;
     }
     DrawMainMenuHeader();
@@ -1343,8 +1353,8 @@ void DrawSettingsMenu(double fps) {
         ImGui::Begin("Frame rate", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
         ImGui::SetWindowFontScale(21.f / ImGui::GetFont()->FontSize);
-        if (std::isfinite(fps) && fps > 0) ImGui::Text("%.1f FPS", fps);
-        else ImGui::TextUnformatted("-- FPS");
+        if (std::isfinite(fps) && fps > 0) localized_ui::Text("%.1f FPS", fps);
+        else localized_ui::TextUnformatted("-- FPS");
         char label[64] = "-- ms";
         if (performance_history.count) {
             const auto cap = app::Get().fps_cap;
@@ -1418,7 +1428,7 @@ void DrawSettingsMenu(double fps) {
                       (drawing_preview?(ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing):ImGuiWindowFlags_None));
     // Child and popup fonts already inherit their immediate parent's scale.
     ImGui::SetWindowFontScale(1.f);
-    if(native_bound&&!native_ready)ImGui::TextWrapped("Reading game settings. You can select another category or go Back.");
+    if(native_bound&&!native_ready)localized_ui::TextWrapped("Reading game settings. You can select another category or go Back.");
     else switch (page) {
     case 0: GraphicsPage(scale); break;
     case 1: ControlsPage(scale); break;
@@ -1462,13 +1472,14 @@ void DrawSettingsMenu(double fps) {
         ImGui::SetWindowFontScale(18*scale/ImGui::GetFont()->FontSize);
         if (ActivePromptDevice() == PromptDevice::Controller) {
             const auto family = GetPromptState().family;
-            ImGui::Text("D-pad / left stick: move or adjust    %s: select / edit    %s: back",
+            localized_ui::Text("D-pad / left stick: move or adjust    %s: select / edit    %s: back",
                         ControllerSelectName(family), ControllerBackName(family));
-        } else ImGui::TextUnformatted("Arrow keys: move or adjust    Enter: select / edit    Esc: back");
+        } else localized_ui::TextUnformatted("Arrow keys: move or adjust    Enter: select / edit    Esc: back");
         ImGui::SetWindowFontScale(scale);
     }
     const char* hints[] = {"Adjust your graphics settings", "Adjust your controller, keyboard and mouse", "", "Adjust volume and speaker layout", "Choose a save to load"};
-    const char* message = status.empty() ? hints[page] : status.c_str();
+    const auto translated_message=UiDisplayText(status.empty() ? hints[page] : status.c_str());
+    const char* message=translated_message.c_str();
     auto* face=font ? font : ImGui::GetFont();
     float message_size=22*scale;
     ImVec2 extent=face->CalcTextSizeA(message_size,10000,0,message);
@@ -1482,10 +1493,10 @@ void DrawSettingsMenu(double fps) {
         ImGui::SetWindowFontScale(1.f);
         if (preview) {
             auto remaining = preview_deadline > app::HostTicks() ? (preview_deadline - app::HostTicks() + 999) / 1000 : 0;
-            ImGui::Text("Keep these display settings? Reverting in %llu seconds.", (unsigned long long)remaining);
+            localized_ui::Text("Keep these display settings? Reverting in %llu seconds.", (unsigned long long)remaining);
             const bool output_pending = draft.renderer != gpu::ActiveRenderer() ||
                 draft.hdr != (gpu::GetHdrStatus().state == gpu::HdrState::Active);
-            if (output_pending) ImGui::TextWrapped("Waiting for the display change. Settings have not been saved.");
+            if (output_pending) localized_ui::TextWrapped("Waiting for the display change. Settings have not been saved.");
             ImGui::BeginDisabled(output_pending);
             if (Button("Keep changes", {250 * scale, 42 * scale}) && KeepPreview()) ImGui::CloseCurrentPopup();
             ImGui::EndDisabled();
@@ -1495,15 +1506,15 @@ void DrawSettingsMenu(double fps) {
                 RevertPreview(); ImGui::CloseCurrentPopup();
             }
         } else if (binding >= 0) {
-            ImGui::Text("Bind: %s", InputActionName(InputAction(binding)));
-            ImGui::TextWrapped("Press a key or mouse button. Delete clears this slot. Escape or controller %s cancels.",
+            localized_ui::Text("Bind: %s", InputActionName(InputAction(binding)));
+            localized_ui::TextWrapped("Press a key or mouse button. Delete clears this slot. Escape or controller %s cancels.",
                                ControllerBackName(GetPromptState().family));
             // Keyboard input belongs to the binding; pointer and controller can use modal actions.
-            const bool cancel_pressed=ImGui::Button("Cancel binding", {250 * scale, 42 * scale});
+            const bool cancel_pressed=localized_ui::Button("Cancel binding", {250 * scale, 42 * scale});
             const bool cancel = (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
                 (cancel_pressed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown,false));
             ImGui::SameLine();
-            const bool clear_pressed=ImGui::Button("Clear binding", {250 * scale, 42 * scale});
+            const bool clear_pressed=localized_ui::Button("Clear binding", {250 * scale, 42 * scale});
             const bool clear = (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
                 (clear_pressed && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown,false));
             const uint32_t key = TakeSettingsKey();
@@ -1522,9 +1533,9 @@ void DrawSettingsMenu(double fps) {
             }
         } else if(save_confirmation) {
             const bool deleting=save_confirmation->deleting;
-            ImGui::TextWrapped(deleting?"Delete %s?":"Load %s?",save_confirmation->entry.label.c_str());
-            if(deleting&&!save_confirmation->entry.detail.empty())ImGui::TextWrapped("%s",save_confirmation->entry.detail.c_str());
-            ImGui::TextWrapped(deleting?"This archived save will be permanently deleted.":"Current progress that has not been saved will be lost.");
+            localized_ui::TextWrapped(deleting?"Delete %s?":"Load %s?",save_confirmation->entry.label.c_str());
+            if(deleting&&!save_confirmation->entry.detail.empty())localized_ui::TextWrapped("%s",save_confirmation->entry.detail.c_str());
+            localized_ui::TextWrapped(deleting?"This archived save will be permanently deleted.":"Current progress that has not been saved will be lost.");
             if(Button(deleting?"Cancel delete":"Cancel load",{250*scale,42*scale})||ImGui::IsKeyPressed(ImGuiKey_Escape)||
                ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)||ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
                 save_confirmation.reset();ImGui::CloseCurrentPopup();

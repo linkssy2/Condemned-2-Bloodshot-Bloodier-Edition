@@ -15,6 +15,18 @@
 #include "imgui.h"
 
 namespace rexglue_guide::ui {
+void SetTranslation(std::function<std::string(std::string_view)> translate);
+std::string Translate(std::string_view text);
+// Typed text and account data are not interface captions.
+class RawTextScope {
+ public:
+  explicit RawTextScope(bool raw=true);
+  ~RawTextScope();
+  RawTextScope(const RawTextScope&)=delete;
+  RawTextScope& operator=(const RawTextScope&)=delete;
+ private:
+  bool raw_;
+};
 
 // The app's texture hooks (Config::create_texture / destroy_texture).
 using CreateTexture = std::function<ImTextureID(uint32_t width, uint32_t height, const uint8_t* rgba)>;

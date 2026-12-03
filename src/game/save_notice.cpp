@@ -1,4 +1,6 @@
 #include "save_notice.h"
+#include "text_language.h"
+#include "common/ui_text.h"
 
 namespace condemned2 {
 bool SaveNoticeDraw::Object(const std::string& path) {
@@ -13,11 +15,10 @@ void SaveNoticeDraw::Rewrite(const std::string& field) {
     std::string text;
     if(!movie.Text(field+".text",text))return;
     constexpr const char* original="Saving content. Please don't turn off your console.";
-    // Only the shipped English checkpoint notice changes. Other messages and
-    // localizations retain their original wording and native formatting.
-    if(text!=original&&(text!="#IDS_CHECKPOINT_SAVE"||movie.Localize(text)!=original))return;
+    // Match only the checkpoint notice; preserve unrelated dialogs verbatim.
+    if(text!=original&&text!="#IDS_CHECKPOINT_SAVE"&&text!=movie.Localize("#IDS_CHECKPOINT_SAVE"))return;
     const std::string property=field+".text";
-    if(movie.Set(property,gfx::Value::String("Saving content. Please don't turn off your PC.")))
+    if(movie.Set(property,gfx::Value::String(UiText("Saving content. Please don't turn off your PC.",NativeTextLanguage()))))
         restore.emplace_back(property,gfx::Value::String(text));
 }
 void SaveNoticeDraw::Dialogs(const std::string& owner) {

@@ -14,6 +14,10 @@ void Check(bool value, const char* message) {
 
 int main() {
     using namespace gpu::capture_mesh;
+    Check(ShadowVolume(0, 0xE07C0793), "captured opposing z-fail stencil volume selected");
+    Check(!ShadowVolume(15, 0xE07C0793), "color-writing draw excluded");
+    Check(!ShadowVolume(0, 0xE07C0797), "depth-writing draw excluded");
+    Check(!ShadowVolume(0, 0x00700223), "stencil-tested light draw excluded");
     const char* invalid[]{nullptr, "", "0", "65537", "4294967296", "-1", "+1", " 1", "1 ", "1x", "1.0", "0x10"};
     for (const char* bad : invalid)
         Check(ParseCount(bad) == 0, "invalid/absent environment disables raw capture");

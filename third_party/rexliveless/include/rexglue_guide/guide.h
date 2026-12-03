@@ -30,6 +30,8 @@ struct TextInput {
 using TextInputDone = std::function<void(std::optional<std::string>)>;
 
 struct Config {
+  // Display-only localization; identifiers, account data and backend requests stay unchanged.
+  std::function<std::string(std::string_view)> translate;
   std::string bind = "F10";
   // Shown on the Games & Apps blade.
   std::string title_name;

@@ -22,7 +22,7 @@ void GuideDialog::FriendsRows(std::vector<Row>& rows, Page&) {
   std::stable_sort(sorted.begin(), sorted.end(),
                    [](const Friend* a, const Friend* b) { return a->online > b->online; });
   for (const Friend* f : sorted) {
-    rows.push_back({.label = f->profile.gamertag,
+    rows.push_back({.label = f->profile.gamertag, .raw_label = true,
                     .sub = f->online ? (f->status.empty() ? "Online" : f->status)
                                      : "Last seen " + TimeAgo(f->last_seen),
                     .gamerpic = f->profile.gamerpic,
@@ -34,7 +34,7 @@ void GuideDialog::FriendsRows(std::vector<Row>& rows, Page&) {
 
 void GuideDialog::RequestsRows(std::vector<Row>& rows, Page&) {
   for (const FriendRequest& r : backend_->friend_requests()) {
-    rows.push_back({.label = r.from.gamertag,
+    rows.push_back({.label = r.from.gamertag, .raw_label = true,
                     .sub = "Sent " + TimeAgo(r.time),
                     .gamerpic = r.from.gamerpic,
                     .activate = [this, gt = r.from.gamertag] { AnswerRequest(gt); }});

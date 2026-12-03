@@ -74,7 +74,7 @@ SOURCE_TREES = (
 )
 EXPLICIT_TEXT = {
     "docs/INTEGRATION_CREDITS.md", "docs/REXLIVELESS_PROVENANCE.md",
-    "launcher/Launcher.cs", "launcher/MainWindow.xaml", "launcher/app.manifest",
+    "launcher/Launcher.cs", "launcher/Localization.cs", "launcher/MainWindow.xaml", "launcher/app.manifest",
     "launcher/setup_backend.py", "launcher/disc_manifest.json", "launcher/release_updates.py",
     "launcher/release_download.py", "launcher/release_install.py",
     "launcher/README.md", "launcher/assets/CREDITS.md",

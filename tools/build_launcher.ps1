@@ -12,6 +12,7 @@ $Arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+',
     ('/win32icon:' + (Join-Path $ProjectRoot 'resources/condemned2.ico')),
     ('/resource:' + (Join-Path $ProjectRoot 'resources/condemned2.ico') + ',Condemned2.Icon.ico'),
     ('/resource:' + (Join-Path $Source 'MainWindow.xaml') + ',Condemned2.MainWindow.xaml'),
+    ('/resource:' + (Join-Path $ProjectRoot 'src/common/ui_text.inc') + ',Condemned2.UiText'),
     ('/out:' + $Output))
 foreach ($Reference in @('System.dll','System.Core.dll','System.Xaml.dll','System.Web.Extensions.dll',
     'WPF/PresentationFramework.dll','WPF/PresentationCore.dll','WPF/WindowsBase.dll')) {
@@ -27,7 +28,7 @@ foreach ($Asset in @('menu-background','menu-brush','menu-spiral')) {
     if (!(Test-Path -LiteralPath $Path)) { throw "The native menu artwork is missing: $Asset" }
     $Arguments += '/resource:' + $Path + ',Condemned2.' + $Asset + '.png'
 }
-$Sources = @((Join-Path $Source 'Launcher.cs'))
+$Sources = @((Join-Path $Source 'Launcher.cs'), (Join-Path $Source 'Localization.cs'))
 if ($Testing) {
     $Arguments += @('/define:LAUNCHER_TESTING', '/target:exe', '/main:Condemned2.LauncherTests')
     $Sources += Join-Path $ProjectRoot 'tools/test_launcher.cs'

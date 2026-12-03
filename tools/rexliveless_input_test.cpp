@@ -17,9 +17,11 @@ uint32_t seen_message = 0;
 uintptr_t seen_key = 0;
 intptr_t seen_flags = 0;
 bool message_handled = false;
+std::function<std::string(std::string_view)> translate;
 }
 namespace condemned2 {
 void SettingsWindow(void*) {}
+void FinalizeSettingsFonts() {}
 bool SettingsMessage(void*, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result) {
     ++message_calls; seen_message = message; seen_key = key; seen_flags = flags;
     if (result) *result = 37;
@@ -31,6 +33,8 @@ void SetPcSettingsSuspended(bool) {}
 void KeyboardPad(int, input::Pad&) {}
 }
 namespace app {
+Settings& Get(){static Settings settings;return settings;}
+uint32_t ResolveLanguage(uint32_t value){return value?value:kEnglish;}
 std::recursive_mutex& UiLock() { static std::recursive_mutex mutex; return mutex; }
 void* Window() { return nullptr; }
 #ifndef _WIN32
@@ -45,7 +49,7 @@ void DestroyUiTexture(uint64_t) {}
 }
 namespace rexglue_guide {
 void ConfigureFonts(ImFontAtlas*) {}
-void Install(rex::ui::IUISystem&, Config) {}
+void Install(rex::ui::IUISystem&, Config config) { translate=config.translate; }
 void Shutdown() {}
 bool IsOpen() { return false; }
 namespace guest { void InstallExports() {} void Shutdown() {} }
@@ -55,6 +59,15 @@ namespace live { bool Online() { return false; } }
 using namespace rexglue_guide;
 
 int main() {
+  condemned2::InitializeRexLiveless({});
+  assert(translate);
+  for(auto language:{app::kSpanish,app::kFrench,app::kItalian}){
+    app::Get().language=language;
+    assert(translate("Friends")!="Friends");
+    assert(translate("PlayerName%123")=="PlayerName%123");
+  }
+  app::Get().language=app::kEnglish;assert(translate("Friends")=="Friends");
+  condemned2::ShutdownRexLiveless();
     for (const uint32_t message : {WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP}) {
         for (const intptr_t flags : {intptr_t(0), intptr_t(1) << 30}) {
             intptr_t result = -1;

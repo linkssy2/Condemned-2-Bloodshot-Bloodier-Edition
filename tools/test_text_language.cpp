@@ -20,6 +20,7 @@ uint32_t visible_database, boot = app::kEnglish;
 uint32_t source_database, loaded_database, requested_path;
 constexpr uint32_t api=0x20000, english=0x21000, spanish=0x22000, engine=0x23000, files=0x24000, stream=0x25000;
 constexpr uint32_t engine_table=0x26000, files_table=0x27000, stream_table=0x28000;
+constexpr uint32_t french=0x29000, italian=0x2A000;
 constexpr uint32_t get_files=0x82112000, open_file=0x82112004, close_file=0x82112008, out_string=0x30000;
 void Check(bool v,const char* reason) { ++checks;if(!v){std::fprintf(stderr,"FAIL %u: %s\n",checks,reason);std::exit(1);} }
 void Commit(uint32_t at,uint32_t size) {
@@ -41,9 +42,10 @@ void Reset() {
     kernel::W32(condemned2::kApiTable+4,0x8281D950);kernel::W32(condemned2::kApiTable+8,0x8281CB08);
     kernel::W32(condemned2::kDatabase,english);kernel::W32(condemned2::kPath,condemned2::paths[0]);
     kernel::W32(english,api);kernel::W32(english+24,6000);kernel::W32(spanish,api);kernel::W32(spanish+24,6000);
+    for (auto database : {french,italian}) { kernel::W32(database,api);kernel::W32(database+24,6000); }
     kernel::W32(condemned2::kFiles,engine);kernel::W32(engine,engine_table);kernel::W32(engine_table+36,get_files);
     kernel::W32(files,files_table);kernel::W32(files_table+8,open_file);kernel::W32(stream,stream_table);kernel::W32(stream_table,close_file);
-    for(unsigned i=0;i<2;++i)std::strcpy(reinterpret_cast<char*>(memory+condemned2::paths[i]),condemned2::names[i]);
+    for(unsigned i=0;i<condemned2::paths.size();++i)std::strcpy(reinterpret_cast<char*>(memory+condemned2::paths[i]),condemned2::names[i]);
 }
 condemned2::gfx::Movie Movie() { PPCContext c{};c.r[1]=0x60000;return {c,0x11000}; }
 }
@@ -60,7 +62,7 @@ uint64_t CallGuest(PPCContext&,uint32_t fn,const uint32_t* args,size_t count) {
     if(fn==0x8281DA60){Check(a.size()==3&&a[0]==api&&a[1]==loaded_database,"candidate lookup ABI");const std::string key(reinterpret_cast<char*>(memory+a[2]));
         Check(key=="IDS_BACK"||key=="IDS_OPTIONS","known localized IDs checked");const char* text=invalid_text?"missing":key=="IDS_BACK"?"Volver":"Opciones";
         std::strcpy(reinterpret_cast<char*>(memory+out_string),text);return out_string;}
-    if(fn==0x8281CB08){++releases;Check(a.size()==2&&a[0]==api&&(a[1]==english||a[1]==spanish)&&a[1]!=R32(condemned2::kDatabase),"only retained/invalid candidate released");return 0;}
+    if(fn==0x8281CB08){++releases;Check(a.size()==2&&a[0]==api&&(a[1]==english||a[1]==spanish||a[1]==french||a[1]==italian)&&a[1]!=R32(condemned2::kDatabase),"only retained/invalid candidate released");return 0;}
     Check(false,"unexpected guest call");return 0;
 }
 }
@@ -125,5 +127,27 @@ int main() {
     kernel::W32(0x82966DC0,1);sub_826B3BF8(ctx,memory);
     Check(NativeTextLanguage()==app::kSpanish&&cache.api==0,"owner teardown preserves selected session language");
     sub_826F9858(ctx,memory);Check(ctx.r[3]==paths[1],"future native resource load selects Spanish after owner reinitialization");
+    for (const auto language : {app::kFrench, app::kItalian}) {
+        Reset(); movie=Movie(); requested_path=paths[Index(language)];
+        Check(ApplyNativeTextLanguage(movie,language,error),"additional disc language applies without restart");
+        Check(NativeTextLanguage()==language&&kernel::R32(kPath)==requested_path&&visible_database==spanish,
+              "selected language updates native resource and visible text together");
+        sub_826F9858(ctx,memory); Check(ctx.r[3]==requested_path,"resource reload keeps selected disc language");
+        Check(ApplyNativeTextLanguage(movie,app::kEnglish,error),"return to cached English");
+        Check(ApplyNativeTextLanguage(movie,language,error)&&loads==1,"selected language cache reused");
+        Reset(); movie=Movie(); requested_path=paths[Index(language)]; missing_file=true;
+        Check(!ApplyNativeTextLanguage(movie,language,error)&&NativeTextLanguage()==app::kEnglish,
+              "missing additional language preserves English");
+    }
+    Reset();movie=Movie();
+    const uint32_t databases[]{english,spanish,french,italian};
+    for (unsigned i=1;i<languages.size();++i) {
+        source_database=kernel::R32(kDatabase);loaded_database=databases[i];requested_path=paths[i];
+        Check(ApplyNativeTextLanguage(movie,languages[i],error),"load four distinct language databases in one session");
+    }
+    for (auto language : languages) Check(ApplyNativeTextLanguage(movie,language,error),"reuse each retained language");
+    Check(loads==3&&releases==0,"four-language cache stays bounded and keeps previous subtitle pointers alive");
+    kernel::W32(0x82966DC0,1);ctx.r[3]=0x82966DC0;sub_826B3BF8(ctx,memory);
+    Check(releases==3&&cache.api==0,"final teardown frees all three inactive languages");
     std::printf("PASS %u native text-language transaction checks\n",checks);
 }

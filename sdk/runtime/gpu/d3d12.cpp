@@ -817,6 +817,7 @@ private:
     uint64_t cap_input_ps_ = 0;
     bool cap_inputs_saved_ = false;
     uint32_t cap_mesh_count_ = 0;
+    bool cap_shadow_mesh_ = false;
     uint32_t cap_mesh_draws_ = 0;
     unsigned cap_remaining_ = 0;
 
@@ -3853,8 +3854,10 @@ void D3D12Backend::StartCapture() {
     cap_input_ps_ = 0;
     cap_inputs_saved_ = false;
     cap_mesh_count_ = capture_mesh::ParseCount(std::getenv("XEX_CAPTURE_MESH_COUNT"));
+    cap_shadow_mesh_ = diag::Requested("XEX_CAPTURE_SHADOW_MESH");
     cap_mesh_draws_ = 0;
     if (cap_) {
+        if (cap_shadow_mesh_) std::fprintf(cap_, "mesh_capture shadow_volume_selection enabled\n");
         std::fprintf(cap_, "mesh_capture original_count %u max_draws %u max_raw_bytes %llu\n", cap_mesh_count_,
                      capture_mesh::kMaxDraws, static_cast<unsigned long long>(capture_mesh::kMaxBytes));
         if (std::getenv("XEX_CAPTURE_MESH_COUNT") && !cap_mesh_count_)
@@ -4014,7 +4017,9 @@ void D3D12Backend::CapStreams(const DrawArgs& a, const ShaderInfo& vs, uint32_t 
 // Raw diagnostic only: no upload, readback, resource transition, or shader re-evaluation.
 void D3D12Backend::CapMesh(const State& s, const DrawArgs& a, const ShaderInfo& vs, const DrawConstants& c,
                          uint32_t min, uint32_t max, uint32_t step) {
-    auto match = capture_mesh::Select(a.count, cap_mesh_count_, cap_mesh_draws_);
+    const bool shadow = cap_shadow_mesh_ &&
+        capture_mesh::ShadowVolume(s.Reg(kRbColorMask), s.Reg(kRbDepthControl));
+    auto match = capture_mesh::Select(a.count, shadow ? a.count : cap_mesh_count_, cap_mesh_draws_);
     if (match == capture_mesh::Match::No) return;
     if (match == capture_mesh::Match::Limit) {
         std::fprintf(cap_, "     mesh skipped: per-frame matching-draw limit reached\n");
