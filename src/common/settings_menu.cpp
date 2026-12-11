@@ -51,13 +51,14 @@ struct Graphics {
     uint32_t audio_output, language;
     ViewPreferences view;
     app::Renderer renderer = app::Renderer::D3D12;
+    bool flashlight_shadows = false;
     bool operator==(const Graphics&) const = default;
 };
 Graphics ReadGraphics() {
     const auto& s = app::Get();
     return {s.display_mode, s.width, s.height, s.render_percent, s.fps_cap, s.aniso, s.msaa,
             s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), RagdollChangesEnabled(), gShowFps, s.hdr, s.hdr_peak_nits, s.hdr_paper_white_nits,
-            AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences(), s.renderer};
+            AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences(), s.renderer, FlashlightShadowsEnabled()};
 }
 void WriteGraphics(const Graphics& g) {
     auto& s = app::Get();
@@ -67,6 +68,7 @@ void WriteGraphics(const Graphics& g) {
     SetMotionBlurEnabled(g.motion_blur);
     SetFilmGrainEnabled(g.film_grain);
     SetRagdollChangesEnabled(g.ragdoll_changes);
+    SetFlashlightShadowsEnabled(g.flashlight_shadows);
     SetAmbientOcclusionQuality(g.ambient_occlusion);
     gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output; s.language = g.language;
     audio::SetOutputMode(g.audio_output);
@@ -176,7 +178,7 @@ void DrawSaveNotice() {
     if(font)ImGui::PopFont();
 }
 
-struct NativePrompt { float x, y, width, height, alpha; std::string key; NativePromptKind kind; };
+struct NativePrompt { float x, y, width, height, alpha; std::string key; NativePromptKind kind; int press = -1; };
 std::mutex prompt_lock;
 std::vector<NativePrompt> pending_prompts;
 float pending_header_alpha = 0;
@@ -225,7 +227,7 @@ void DrawMainMenuHeader() {
 int MousePromptButton(const std::string& key) {
     return key=="LMB"?1:key=="RMB"?2:key=="MMB"?3:key=="Mouse4"?4:key=="Mouse5"?5:0;
 }
-void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double time,int pressed=0) {
+void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double time,int pressed=0,int press=-1) {
     const auto flags=draw->Flags;
     if(pressed)draw->Flags&=~ImDrawListFlags_AntiAliasedLinesUseTex;
     const float scale = pressed?std::min((hi.x-lo.x)/38.f,(hi.y-lo.y)/52.f):std::min(hi.x-lo.x, hi.y-lo.y)/64.f;
@@ -234,6 +236,7 @@ void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double
                         (lo.y+hi.y)*.5f + (pressed?3.f:float(std::sin(phase*2))*3.f)*scale};
     auto point = [&](float x,float y){return ImVec2{center.x+(x-32)*scale,center.y+(y-32)*scale};};
     auto color = [&](int r,int g,int b,int a=255){return IM_COL32(r,g,b,int(a*alpha));};
+    const ImU32 button_color=press==0?color(114,60,48):press==1?color(255,219,133):color(188,43,29);
     auto body = [&] {
         draw->PathLineTo(point(32,14));
         draw->PathBezierCubicCurveTo(point(43,14),point(47,20),point(47,30),12);
@@ -259,7 +262,7 @@ void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double
         draw->PathLineTo(button(31,15));draw->PathLineTo(button(31,30));draw->PathLineTo(button(18,28));
         draw->PathBezierCubicCurveTo(button(18,20),button(22,15),button(31,15),12);
         if(pressed==2)std::reverse(draw->_Path.Data,draw->_Path.Data+draw->_Path.Size);
-        draw->PathFillConvex(color(188,43,29));
+        draw->PathFillConvex(button_color);
     }
     body();draw->PathStroke(color(24,27,26),ImDrawFlags_Closed,3.8f*scale);
     body();draw->PathStroke(color(232,231,216),ImDrawFlags_Closed,1.6f*scale);
@@ -267,12 +270,12 @@ void DrawMousePrompt(ImDrawList* draw, ImVec2 lo, ImVec2 hi, float alpha, double
     draw->PathLineTo(point(18,29));
     draw->PathBezierCubicCurveTo(point(25,32),point(39,32),point(46,29),12);
     draw->PathStroke(color(35,38,36),0,1.4f*scale);
-    draw->AddRectFilled(point(pressed?29:30,pressed?18:19),point(pressed?35:34,pressed?28:27),pressed==3?color(188,43,29):color(31,34,32),2.f*scale);
+    draw->AddRectFilled(point(pressed?29:30,pressed?18:19),point(pressed?35:34,pressed?28:27),pressed==3?button_color:color(31,34,32),2.f*scale);
     draw->AddLine(point(32,20),point(32,25),color(227,225,211),1.2f*scale);
     if(pressed==4||pressed==5) {
         for(int side=4;side<=5;++side) {
             const float y=side==4?42.f:33.f; // Mouse 4 is the rear thumb button.
-            draw->AddRectFilled(point(14,y),point(19,y+7),pressed==side?color(188,43,29):color(70,73,69),scale);
+            draw->AddRectFilled(point(14,y),point(19,y+7),pressed==side?button_color:color(70,73,69),scale);
             draw->AddRect(point(14,y),point(19,y+7),color(232,231,216),scale,0,scale);
         }
     }
@@ -387,7 +390,8 @@ void DrawNativePrompts() {
         const int mouse_button=MousePromptButton(prompt.key);
         if(prompt.kind==NativePromptKind::MouseButton) {
             const ImVec2 lo{origin.x+prompt.x*sx,origin.y+prompt.y*sy};
-            DrawMousePrompt(draw,lo,{lo.x+prompt.width*sx,lo.y+prompt.height*sy},prompt.alpha,0,mouse_button);
+            const float inset=prompt.press==1?2.f*sy:0.f;
+            DrawMousePrompt(draw,{lo.x+inset,lo.y+inset*2},{lo.x+prompt.width*sx-inset,lo.y+prompt.height*sy},prompt.alpha,0,mouse_button,prompt.press);
             continue;
         }
         const char* label = prompt.key == "Backspace" ? "Bksp" : UiText(prompt.key.c_str());
@@ -404,7 +408,7 @@ void DrawNativePrompts() {
         const ImVec2 hi{lo.x + w, lo.y + h};
         const int alpha = int(255.f * prompt.alpha);
         const bool response=prompt.kind==NativePromptKind::ResponseKeycap;
-        draw->AddRectFilled(lo, hi, response?IM_COL32(26,34,23,alpha):IM_COL32(8,12,14,alpha), (response?6.f:2.f)*sy);
+        draw->AddRectFilled(lo, hi, prompt.press==1?IM_COL32(114,60,24,alpha):response?IM_COL32(26,34,23,alpha):IM_COL32(8,12,14,alpha), (response?6.f:2.f)*sy);
         draw->AddRect(lo, hi, response?IM_COL32(194,216,164,alpha):IM_COL32(113,129,138,alpha), (response?6.f:2.f)*sy, 0, std::max(1.f, sy));
         if(mouse_button) {DrawMousePrompt(draw,lo,hi,prompt.alpha,0,mouse_button);continue;}
         const ImVec2 at{lo.x + (w - text.x) / 2, lo.y + (h - text.y) / 2};
@@ -812,7 +816,7 @@ void NativePercentage(const char* label,double& value,float scale) {
 }
 void ResetGraphicsSection() {
     const ViewPreferences original;
-    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = draft.ragdoll_changes = true; draft.ambient_occlusion = 0; native_draft.gamma=.5; }
+    if (graphics_section == 0) { draft.scale = 100; draft.aniso = draft.msaa = 0; draft.motion_blur = draft.film_grain = draft.ragdoll_changes = true; draft.ambient_occlusion = 0; draft.flashlight_shadows = false; native_draft.gamma=.5; }
     else if (graphics_section == 1) {
         draft.view.world_fov_percent = original.world_fov_percent;
         draft.view.weapon_fov_percent = original.weapon_fov_percent;
@@ -857,20 +861,22 @@ void GraphicsPage(float scale) {
         Cycle("Cutscene borders", borders, {"Off", "On"}, scale); draft.view.cutscene_borders = borders != 0;
         ImGui::Spacing(); localized_ui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
     } else {
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 2 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 1 * scale});
     ValueCycle("Render scale", draft.scale, std::array<uint32_t, 7>{50, 75, 100, 125, 150, 175, 200},
-               {"50%", "75%", "100%", "125%", "150%", "175%", "200%"}, scale, 30);
+               {"50%", "75%", "100%", "125%", "150%", "175%", "200%"}, scale, 28);
     ValueCycle("Texture filtering", draft.aniso, std::array<uint32_t, 5>{0, 2, 4, 8, 16},
-               {"Game default", "2x anisotropic", "4x anisotropic", "8x anisotropic", "16x anisotropic"}, scale, 30);
+               {"Game default", "2x anisotropic", "4x anisotropic", "8x anisotropic", "16x anisotropic"}, scale, 28);
     ValueCycle("Multisample AA", draft.msaa, std::array<uint32_t, 4>{0, 2, 4, 8},
-               {"Off", "2x", "4x", "8x"}, scale, 30);
+               {"Off", "2x", "4x", "8x"}, scale, 28);
     int blur = draft.motion_blur ? 1 : 0;
-    Cycle("Motion blur", blur, {"Off", "On"}, scale, 30); draft.motion_blur = blur != 0;
+    Cycle("Motion blur", blur, {"Off", "On"}, scale, 28); draft.motion_blur = blur != 0;
     int grain = draft.film_grain ? 1 : 0;
-    Cycle("Film grain", grain, {"Off", "On"}, scale, 30); draft.film_grain = grain != 0;
-    Cycle("Ambient occlusion", draft.ambient_occlusion, {"Off", "Low", "Medium", "High"}, scale, 30);
+    Cycle("Film grain", grain, {"Off", "On"}, scale, 28); draft.film_grain = grain != 0;
+    Cycle("Ambient occlusion", draft.ambient_occlusion, {"Off", "Low", "Medium", "High"}, scale, 28);
     int ragdolls = draft.ragdoll_changes;
-    Cycle("Ragdoll changes", ragdolls, {"Off", "On"}, scale, 30); draft.ragdoll_changes = ragdolls != 0;
+    Cycle("Ragdoll changes", ragdolls, {"Off", "On"}, scale, 28); draft.ragdoll_changes = ragdolls != 0;
+    int flashlight = draft.flashlight_shadows;
+    Cycle("Flashlight shadows", flashlight, {"Off", "On"}, scale, 28); draft.flashlight_shadows = flashlight != 0;
     NativePercentage("Brightness",native_draft.gamma,scale);
     localized_ui::TextWrapped("Ragdoll changes add body grabs, walking pushes and weapon contacts. Off restores original interactions.");
     ImGui::PopStyleVar();
@@ -1027,6 +1033,10 @@ void ControlsPage(float scale) {
     toggle("Auto aim / lock-on",controls.auto_aim);
     toggle("Subtitles",native_draft.subtitles);
     toggle("Controller vibration",native_draft.vibration);
+    int prompts=int(controls.controller_prompts);
+    Cycle("Controller prompts",prompts,{"Auto","Xbox","PlayStation","Nintendo"},scale,30);
+    controls.controller_prompts=ControllerPrompts(prompts);
+    toggle("Show fist upgrades",controls.fist_upgrades_visible);
     NativePercentage("Controller look speed",native_draft.look_speed,scale);
     int scheme=int(native_draft.control_scheme);Cycle("Controller layout",scheme,{"A","B","C"},scale,30);native_draft.control_scheme=uint32_t(scheme);
     constexpr uint32_t text_languages[]{app::kEnglish, app::kSpanish, app::kFrench, app::kItalian};
@@ -1120,7 +1130,8 @@ bool RequestDesktopQuit() {
     return true;
 }
 
-void QueueNativePrompt(float x, float y, float width, float height, std::string key, float alpha, NativePromptKind kind) {
+void QueueNativePrompt(float x, float y, float width, float height, std::string key, float alpha, NativePromptKind kind, int press) {
+    if(press < -1 || press > 1) return;
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
         !std::isfinite(alpha) || width <= 0 || height <= 0 || width > 1280 || height > 720 ||
         x < -1280 || x > 2560 || y < -720 || y > 1440 || alpha <= 0 ||
@@ -1133,7 +1144,7 @@ void QueueNativePrompt(float x, float y, float width, float height, std::string 
     std::lock_guard lock(prompt_lock);
     for (const auto& prompt : pending_prompts)
         if (prompt.x == x && prompt.y == y && prompt.width == width && prompt.height == height && prompt.key == key && prompt.kind == kind) return;
-    if (pending_prompts.size() < 128) pending_prompts.push_back({x, y, width, height, std::min(alpha, 1.f), std::move(key), kind});
+    if (pending_prompts.size() < 128) pending_prompts.push_back({x, y, width, height, std::min(alpha, 1.f), std::move(key), kind, press});
 }
 
 uint64_t CaptureNativePromptFrame() {
@@ -1240,6 +1251,8 @@ bool ClosePcSettingsForNativeMenu(bool hovering) {
         const auto live_controls = GetInputPreferences();
         if (draft != ReadGraphics() || controls.sensitivity != live_controls.sensitivity ||
             controls.invert_y != live_controls.invert_y || controls.auto_aim != live_controls.auto_aim ||
+            controls.controller_prompts != live_controls.controller_prompts ||
+            controls.fist_upgrades_visible != live_controls.fist_upgrades_visible ||
             !std::equal(controls.bindings.begin(),controls.bindings.end(),live_controls.bindings.begin(),
                 [](const auto& a,const auto& b){return a.primary==b.primary&&a.alternate==b.alternate;})) return false;
         if (native_bound) {

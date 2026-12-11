@@ -231,7 +231,8 @@ class Prompts {
         float x,y,w,h,alpha;
         std::string key;
         condemned2::NativePromptKind kind;
-        void Queue() const { condemned2::QueueNativePrompt(x,y,w,h,key,alpha,kind); }
+        int press = -1;
+        void Queue() const { condemned2::QueueNativePrompt(x,y,w,h,key,alpha,kind,press); }
     };
     static bool Readable(uint32_t p,uint32_t n) {
         return p&&p<=UINT32_MAX-n&&mem::IsCommitted(p)&&mem::IsCommitted(p+n-1);
@@ -477,7 +478,7 @@ public:
     // Only the keycap is host-drawn; native action labels and timers stay intact.
     bool Badge(const std::string& group, const std::string& key, double x, double y, double w, double h, bool hide_glyph = false,
                condemned2::NativePromptKind kind = condemned2::NativePromptKind::Keycap, const std::string& second_key = {},
-               const std::array<double,6>* local=nullptr,float local_alpha=1,std::vector<PreparedBadge>* prepared=nullptr) {
+               const std::array<double,6>* local=nullptr,float local_alpha=1,std::vector<PreparedBadge>* prepared=nullptr,int press=-1) {
         if(key.empty()||(hide_glyph&&!movie.LiveClip(group)))return false;
         std::array<std::pair<double, double>, 4> points{{{x,y},{x+w,y},{x,y+h},{x+w,y+h}}};
         if(local)for(auto& [px,py]:points) {
@@ -525,7 +526,7 @@ public:
         }
         const auto queue=[&](float x,float y,float w,float h,const std::string& bound) {
             const auto draw_kind=condemned2::IsControllerPromptToken(bound)?condemned2::NativePromptKind::ControllerButton:kind;
-            PreparedBadge badge{x,y,w,h,float(opacity),bound,draw_kind};
+            PreparedBadge badge{x,y,w,h,float(opacity),bound,draw_kind,press};
             if(prepared)prepared->push_back(std::move(badge));else badge.Queue();
         };
         if(second_key.empty())
@@ -596,11 +597,15 @@ public:
         const uint32_t label=RetainChild(group,7);
         if(!label)return;
         const bool mouse=MouseBinding(key);
+        double frame=0;
+        // Shipped sprites527/534 swap to pressed artwork at frames6/7 respectively.
+        const int press=movie.Number(trigger+"._currentframe",frame)&&std::isfinite(frame)&&
+            frame>=1&&frame<=11&&std::floor(frame)==frame ? int(frame>=(left?6:7)) : -1;
         // Center on the shipped trigger's nontransparent pixels, not its
         // offset lettering. The trigger's ancestry supplies native fades.
         const double width=mouse?52:56,height=mouse?70:56,cx=left?66:55;
         if(!Badge(trigger,key,cx-width/2,65-height/2,width,height,true,mouse?
-                  condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap)) {
+                  condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::InlineKeycap,{},nullptr,1,nullptr,press)) {
             ReleaseSprite(label);return;
         }
         HideChild(label);

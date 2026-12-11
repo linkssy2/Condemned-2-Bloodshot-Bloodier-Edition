@@ -196,7 +196,7 @@ bool SameGraphics(const condemned2::Graphics& a, const condemned2::Graphics& b) 
     const auto fields = [](const condemned2::Graphics& g) {
         return std::tie(g.mode,g.width,g.height,g.scale,g.cap,g.aniso,g.msaa,g.vsync,
                         g.motion_blur,g.film_grain,g.ragdoll_changes,g.show_fps,g.hdr,g.hdr_peak_nits,g.hdr_paper_white_nits,
-                        g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view);
+                        g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view,g.flashlight_shadows);
     };
     return fields(a) == fields(b);
 }
@@ -226,7 +226,7 @@ void Reset() {
     app::Get().aspect_mode = app::AspectMode::Widescreen;
     gMotionBlur = saved_motion_blur = true;
     gFilmGrain = saved_film_grain = true;
-    SetRagdollChangesEnabled(true); saved_ragdoll_changes = true;
+    SetRagdollChangesEnabled(true); saved_ragdoll_changes = true; SetFlashlightShadowsEnabled(false);
     SetAmbientOcclusionQuality(0); saved_ambient_occlusion = 0;
     gpu::test_hdr_state = gpu::HdrState::Unsupported;
     saved_hdr = false; saved_hdr_peak = 1000; saved_hdr_white = 200;
@@ -394,6 +394,10 @@ int main() {
         Check(!ValidateNativeOptions(values)&&!RequestNativeOptionsApply(native_generation,values)&&!GetNativeOptionsState().pending,
               "native queue rejects automatic and unsupported language IDs before admitting a request");
     }
+    Reset();Check(!ReadGraphics().flashlight_shadows,"flashlight shadows default Off");
+    draft.flashlight_shadows=true;Apply();Check(FlashlightShadowsEnabled()&&!preview&&!displays,"flashlight shadows apply without restart");
+    draft.flashlight_shadows=false;save_ok=false;Apply();Check(FlashlightShadowsEnabled()&&status_error,"failed save restores flashlight shadows");
+    Reset();draft.flashlight_shadows=true;ResetGraphicsSection();Check(!draft.flashlight_shadows,"quality reset restores flashlight shadows Off");
     Reset();Check(ReadGraphics().ragdoll_changes,"ragdoll changes default On in Graphics draft");
     draft.ragdoll_changes=false;Close();Check(RagdollChangesEnabled()&&!save_calls,"Cancel keeps current ragdoll behavior");
     Reset();draft.ragdoll_changes=false;Apply();Check(!RagdollChangesEnabled()&&!saved_ragdoll_changes&&!preview&&!displays&&save_calls==1,"ragdoll Off applies and saves without restart or display preview");
@@ -2063,6 +2067,21 @@ int main() {
     ImGui::NewFrame();PresentNativePromptFrame();DrawNativePrompts();Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"response key cannot outlive native frame request");ImGui::Render();
     test_prompt_device=PromptDevice::Controller;response_frame("E",1);Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"controller has only original tutorial art");ImGui::Render();test_prompt_device=PromptDevice::KeyboardMouse;
     float rear_button_y=0;
+    for(const char* key:{"LMB","RMB","MMB","Mouse4","Mouse5","Q"}) {
+        io.DisplaySize={1280,720};
+        std::vector<ImDrawVert> released;
+        for(int press:{0,1,0}) {
+            ImGui::NewFrame();
+            QueueNativePrompt(400,300,52,70,key,.5f,std::string(key)=="Q"?NativePromptKind::InlineKeycap:NativePromptKind::MouseButton,press);
+            PresentNativePromptFrame();DrawNativePrompts();auto* list=ImGui::GetBackgroundDrawList();
+            std::vector<ImDrawVert> vertices(list->VtxBuffer.begin(),list->VtxBuffer.end());
+            Check(!vertices.empty(),"authored click phase renders each rebound mouse/key");
+            if(released.empty())released=vertices;
+            else Check(same_mesh(released,vertices)==(press==0),"press changes visible geometry/color and release restores it exactly");
+            for(const auto& v:vertices)Check((v.col>>24)<=127,"click animation preserves native fade");
+            ImGui::Render();
+        }
+    }
     for(const auto shape:view_shapes)for(const char* key:{"LMB","RMB","MMB","Mouse4","Mouse5"}) {
         io.DisplaySize={shape.width,shape.height};ImGui::NewFrame();
         QueueNativePrompt(400,300,64,28,key,.5f,NativePromptKind::MouseButton);PresentNativePromptFrame();DrawNativePrompts();

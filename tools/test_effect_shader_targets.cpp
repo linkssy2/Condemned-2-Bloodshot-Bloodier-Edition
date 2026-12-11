@@ -18,6 +18,8 @@ struct AmbientOcclusion::Impl {};
 AmbientOcclusion::AmbientOcclusion(int (*)()) {}
 AmbientOcclusion::~AmbientOcclusion()=default;
 void AmbientOcclusion::Reset(gpu::Context&) {}
+bool AmbientOcclusion::Bound(gpu::Context&,const gpu::State&,gpu::Target*,gpu::Target*) { return false; }
+bool AmbientOcclusion::BoundScene(gpu::SceneContext&,const gpu::State&,gpu::Target*,gpu::Target*) { return false; }
 void AmbientOcclusion::Present(gpu::Context&) {}
 void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
 void AmbientOcclusion::ResetScene() {}

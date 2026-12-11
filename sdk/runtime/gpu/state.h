@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "gpu/shaders.h"
+#include "gpu/spot_shadow.h"
 
 // What the title's Direct3D keeps for a draw: its own copy of the GPU registers it set, its constant banks and its
 // fetch constants, whose addresses are CPU addresses. The renderer translates these to D3D12; nothing here models the
@@ -61,6 +62,7 @@ struct SceneProjection {
     Rect viewport{};
     bool valid = false;
     bool opaque_pass = false;
+    bool lighting_complete = false;
 };
 inline thread_local SceneProjection current_scene_projection{};
 
@@ -83,6 +85,7 @@ struct State {
     Rect predicated{};  // the tiles a predicated draw is for, empty for all of them
     float clip_planes[6][4] = {};  // SetClipPlane's, in clip space
     SceneProjection scene_projection{};
+    SpotShadow spot_shadow{};
 
     uint32_t Reg(uint32_t r) const { return regs[r - kRegFirst]; }
     float RegF(uint32_t r) const {

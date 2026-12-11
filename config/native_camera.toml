@@ -10,6 +10,7 @@ NativeRenderScene = 0x821234F8
 NativeObjectClip = 0x8213F480
 NativePreviousObjectClip = 0x821456F8
 NativeOpaqueScenePass = 0x82145600
+NativeOpaqueLightingPass = 0x82146250
 
 # Before PreRenderPlayerViewport dispatch; current player in r24.
 [[hook]]

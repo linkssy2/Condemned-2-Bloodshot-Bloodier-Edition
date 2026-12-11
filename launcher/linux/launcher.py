@@ -22,7 +22,7 @@ from bootstrap import recover_pending, state_directory
 from localization import Localization
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
 VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
@@ -127,7 +127,8 @@ class Worker:
             self.command.extend(("--version", version, "--launcher-pid", str(os.getpid())))
         if action == "launch" and diagnostics:
             self.command.append("--diagnostics")
-        for key, value in (("--iso", iso), ("--tu", update)):
+        source_option = "--game-folder" if iso and Path(iso).is_dir() else "--iso"
+        for key, value in ((source_option, iso), ("--tu", update)):
             if value and action not in ("install_update", "update_cleanup"):
                 self.command.extend((key, str(value)))
         self.handoff_ready = False
@@ -369,7 +370,7 @@ class Launcher:
         self.surface.set_overlay_pass_through(self.decorations, True)
         self.surface.add_overlay(self.controls)
         self.buttons, self.brushes = {}, {}
-        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("update", "Choose title update"),
+        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("game_folder", "Choose game folder"), ("update", "Choose title update"),
                            ("refresh", "Refresh files"), ("cancel", "Cancel"), ("folder", "Open folder"), ("log", "View log"),
                            ("check_updates", "Check for updates"), ("release", "View release"), ("install_update", "Install update")):
             button = Gtk.Button.new_with_label(text)
@@ -390,6 +391,7 @@ class Launcher:
         self.buttons["primary"].connect("clicked", lambda *_: self.run("launch" if self.ready else "prepare"))
         self.buttons["refresh"].connect("clicked", lambda *_: self.run("status"))
         self.buttons["iso"].connect("clicked", lambda *_: self.choose(True))
+        self.buttons["game_folder"].connect("clicked", lambda *_: self.choose(True, folder=True))
         self.buttons["update"].connect("clicked", lambda *_: self.choose(False))
         self.buttons["cancel"].connect("clicked", lambda *_: self.cancel())
         self.buttons["folder"].connect("clicked", lambda *_: self.open_location(self.root))
@@ -436,6 +438,9 @@ class Launcher:
             # Keep chooser actions in the scrolling menu with their source status below.
             self.controls.remove(self.buttons[name])
             box.pack_start(self.buttons[name], False, False, 0)
+            if name == "iso":
+                self.controls.remove(self.buttons["game_folder"])
+                box.pack_start(self.buttons["game_folder"], False, False, 0)
             filename, detail = label("Looking in assets…", "muted"), label("", "detail")
             filename.set_ellipsize(self.Pango.EllipsizeMode.END)
             filename.set_line_wrap(False)
@@ -446,7 +451,7 @@ class Launcher:
         self.refresh_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.controls.remove(self.buttons["refresh"])
         self.refresh_row.pack_start(self.buttons["refresh"], False, False, 0)
-        self.refresh_row.pack_start(label("ISO and update are found automatically in assets.", "detail"), False, False, 0)
+        self.refresh_row.pack_start(label("ISO, extracted game folder and update are found automatically in assets.", "detail"), False, False, 0)
         self.details.pack_start(self.refresh_row, False, False, 0)
         for name in ("check_updates", "release", "install_update"):
             update_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -519,6 +524,7 @@ class Launcher:
     def apply_layout(self, width, height):
         if self.destroyed or (width, height) == (self.width, self.height):
             return False
+        initial = self.width == 0 and self.height == 0
         self.width, self.height = width, height
         interp = self.Pixbuf.InterpType.BILINEAR
         self.backdrop.set_from_pixbuf(self.art["menu-background.png"].flip(True).scale_simple(width, height, interp))
@@ -537,6 +543,18 @@ class Launcher:
         self.place(self.footer, 0, height-120, width, 120)
         self.footer_rule.set_from_pixbuf(self.art["menu-brush.png"].scale_simple(width, 3, interp))
         self.decorations.move(self.footer_rule, 0, height-120)
+        if initial:
+            # The first allocation hides the inactive error/progress panels.
+            # GTK may retain their previous scroll offset; begin at the sources.
+            self.GLib.idle_add(self.initial_scroll)
+
+    def initial_scroll(self):
+        if not self.destroyed:
+            if self.selection == "primary":
+                self.scroller.get_vadjustment().set_value(0)
+            else:
+                self.reveal_selection(self.selection)
+        return False
 
     def select(self, name, reveal=False):
         self.selection = name
@@ -733,7 +751,7 @@ class Launcher:
                     pass
 
     def refresh_controls(self):
-        for name in ("primary", "iso", "update", "refresh"):
+        for name in ("primary", "iso", "game_folder", "update", "refresh"):
             self.buttons[name].set_sensitive(not self.busy and self.update_check is None)
         self.buttons["check_updates"].set_sensitive(not self.busy and self.update_check is None)
         self.buttons["install_update"].set_sensitive(not self.busy and self.update_check is None and self.install_version is not None)
@@ -796,7 +814,7 @@ class Launcher:
                     if isinstance(path, str) and path:
                         setattr(self, name, path)
                     filename, detail = self.source_rows[name]
-                    filename.set_text("File selected" if isinstance(path, str) and path else "Not found")
+                    filename.set_text(("Folder selected" if source.get("kind") == "folder" else "File selected") if isinstance(path, str) and path else "Not found")
                     detail.set_text(str(source.get("message", "")))
             self.description.set_text(str(row.get("message", "")))
         elif kind == "progress":
@@ -884,14 +902,17 @@ class Launcher:
                 self.cancel()
         return True
 
-    def choose(self, disc):
+    def choose(self, disc, folder=False):
         if self.busy:
             return
         Gtk = self.Gtk
-        dialog = Gtk.FileChooserDialog(title=self.localization.text("Choose your Condemned 2 disc ISO" if disc else "Choose your title update"), parent=self.window,
-                                      action=Gtk.FileChooserAction.OPEN)
+        title = "Choose the extracted folder containing default.xex." if folder else "Choose your Condemned 2 disc ISO" if disc else "Choose your title update"
+        dialog = Gtk.FileChooserDialog(title=self.localization.text(title), parent=self.window,
+                                      action=Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN)
         dialog.add_buttons(self.localization.text("Cancel"), Gtk.ResponseType.CANCEL, self.localization.text("Choose"), Gtk.ResponseType.ACCEPT)
-        if disc:
+        if folder:
+            dialog.set_create_folders(False)
+        elif disc:
             file_filter = Gtk.FileFilter()
             file_filter.set_name("Disc image (*.iso)")
             file_filter.add_pattern("*.iso")

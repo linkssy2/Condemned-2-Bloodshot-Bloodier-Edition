@@ -84,6 +84,17 @@ class WorkerTests(unittest.TestCase):
                     self.assertFalse(worker.thread.is_alive())
         self.assertNotIn("--diagnostics", launcher.Worker(self.root, "launch").command)
 
+    def test_extracted_folder_uses_its_source_option(self):
+        folder = self.root / "extracted game folder"
+        folder.mkdir()
+        worker = launcher.Worker(self.root, "prepare", folder, "title update")
+        self.assertEqual(worker.command[worker.command.index("--game-folder") + 1], str(folder))
+        self.assertEqual(worker.command[worker.command.index("--tu") + 1], "title update")
+        self.assertNotIn("--iso", worker.command)
+        iso = launcher.Worker(self.root, "prepare", "disc image.iso")
+        self.assertEqual(iso.command[iso.command.index("--iso") + 1], "disc image.iso")
+        self.assertNotIn("--game-folder", iso.command)
+
     def test_oversized_and_stderr_are_drained(self):
         final, _ = self.finish(self.worker('import sys\nprint("x"*150000)\nsys.stderr.write("e"*300000+"\\n")\nprint(\'{"event":"result","ok":true}\')'))
         self.assertIsNotNone(final["error"])
@@ -296,6 +307,7 @@ class GtkTests(unittest.TestCase):
                 self.ui.localization.read_language()
                 self.ui.localization.refresh(self.ui.window,self.ui.Gtk)
                 self.assertEqual(self.ui.buttons["primary"].get_child().get_text(),play)
+                self.assertEqual(self.ui.buttons["game_folder"].get_child().get_text(),self.ui.localization.text("Choose game folder"))
                 self.assertTrue(self.ui.buttons["primary"].get_sensitive())
                 self.shot(f"launcher-language-{language}.png")
 
@@ -308,7 +320,7 @@ class GtkTests(unittest.TestCase):
             self.shot("launcher-%dx%d.png"%(width,height))
             self.assertEqual((ui.width,ui.height),(width,height))
             self.assertLessEqual(ui.footer.get_allocation().y+ui.footer.get_allocation().height,height)
-            for name in ("primary","iso","update","refresh","folder","log","check_updates"):
+            for name in ("primary","iso","game_folder","update","refresh","folder","log","check_updates"):
                 self.assertTrue(ui.buttons[name].get_can_focus())
                 ui.buttons[name].grab_focus()
                 self.assertIs(ui.window.get_focus(),ui.buttons[name])
@@ -327,6 +339,17 @@ class GtkTests(unittest.TestCase):
         ui.event(dict(event="finished",exit_code=0,result=dict(ok=True,ready=True)))
         self.assertTrue(ui.ready)
         self.assertFalse(ui.error_box.get_visible())
+
+    def test_initial_source_choices_visible_without_scrolling(self):
+        ui = self.ui
+        self.shot("launcher-initial-source-choices.png")
+        self.assertEqual(ui.scroller.get_vadjustment().get_value(), 0)
+        for name in ("iso", "game_folder"):
+            button = ui.buttons[name]
+            self.assertTrue(button.get_mapped())
+            position = button.translate_coordinates(ui.scroller, 0, 0)
+            self.assertGreaterEqual(position[1], 0)
+            self.assertLessEqual(position[1]+button.get_allocation().height, ui.scroller.get_allocation().height)
 
     def test_updates_are_manual_async_and_preserve_preparation_state(self):
         ui = self.ui
@@ -567,6 +590,36 @@ class GtkTests(unittest.TestCase):
             self.assertEqual(detail.get_text(), "Choose a supported file")
             ui.event(dict(event="status", **{key: dict(path="", valid=False, message="Not found")}))
             self.assertEqual(filename.get_text(), "Not found")
+        ui.event(dict(event="status", iso=dict(path="/private/extracted game", kind="folder", valid=True, message="Extracted game folder found.")))
+        self.assertEqual(ui.source_rows["iso"][0].get_text(), "Folder selected")
+        self.assertIsNone(ui.source_rows["iso"][0].get_tooltip_text())
+        self.assertEqual(ui.iso, "/private/extracted game")
+
+    def test_extracted_folder_picker_keeps_selection_on_cancel(self):
+        ui = self.ui
+        with patch.object(ui.Gtk, "FileChooserDialog") as factory, patch.object(ui, "run") as run:
+            dialog = factory.return_value
+            dialog.run.return_value = ui.Gtk.ResponseType.ACCEPT
+            dialog.get_filename.return_value = "/private/extracted game"
+            ui.buttons["game_folder"].emit("clicked")
+            self.assertEqual(factory.call_args.kwargs["action"], ui.Gtk.FileChooserAction.SELECT_FOLDER)
+            self.assertIs(factory.call_args.kwargs["parent"], ui.window)
+            dialog.set_create_folders.assert_called_once_with(False)
+            dialog.add_filter.assert_not_called()
+            dialog.destroy.assert_called_once()
+            self.assertEqual(ui.iso, "/private/extracted game")
+            run.assert_called_once_with("status")
+            self.assertFalse(ui.ready)
+            run.reset_mock()
+            dialog.run.return_value = ui.Gtk.ResponseType.CANCEL
+            ui.choose(True, folder=True)
+            self.assertEqual(ui.iso, "/private/extracted game")
+            run.assert_not_called()
+        ui.preview_state("preparing")
+        self.assertFalse(ui.buttons["game_folder"].get_sensitive())
+        with patch.object(ui.Gtk, "FileChooserDialog") as factory:
+            ui.choose(True, folder=True)
+            factory.assert_not_called()
 
     def test_progress_and_missing_result(self):
         ui = self.ui
@@ -597,7 +650,9 @@ class GtkTests(unittest.TestCase):
         self.assertGreaterEqual(ui.scroller.get_allocation().x, marker_x + 64)
         self.assertGreater(len(set(hashes)), 6)
         ui.reduced.set_active(True)
-        self.shot("launcher-reduced-settle.png")
+        # GTK animates the checkbox itself before the reduced-motion state settles.
+        for _ in range(4):
+            self.shot("launcher-reduced-settle.png")
         a = self.shot("launcher-reduced-0.png")
         time.sleep(.1)
         b = self.shot("launcher-reduced-1.png")

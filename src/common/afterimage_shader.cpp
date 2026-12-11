@@ -160,9 +160,14 @@ public:
         return true;
     }
     bool Bound(gpu::Context& context, const gpu::State& state, gpu::Target* rt, gpu::Target* ds) override {
-        return BoundScene(context,state,rt,ds);
+        const bool changed=BoundTargets(context,rt);
+        return ao_.Bound(context,state,rt,ds) || changed;
     }
-    bool BoundScene(gpu::SceneContext& context, const gpu::State&, gpu::Target* rt, gpu::Target*) override {
+    bool BoundScene(gpu::SceneContext& context, const gpu::State& state, gpu::Target* rt, gpu::Target* ds) override {
+        const bool changed=BoundTargets(context,rt);
+        return ao_.BoundScene(context,state,rt,ds) || changed;
+    }
+    bool BoundTargets(gpu::SceneContext& context,gpu::Target* rt) {
         if (motion_) {
             if (!rt || rt->key != kHistoryTarget || rt->fmt != kHistoryFormat || rt->samples != 1 ||
                 (!copy_back_ && !context.SeedTarget(*rt, hdr_.SourceKey()))) {

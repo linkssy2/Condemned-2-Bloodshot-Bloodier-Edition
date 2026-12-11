@@ -7,6 +7,7 @@
 
 namespace kernel { void UseHostCores() {} uint8_t* g_base; }
 namespace logx { void Write(Level,const char*,...) {} }
+namespace gpu { void ForEachShader(const std::function<void(Shader&, const std::string&)>&) {} }
 namespace {
 unsigned checks;
 void Check(bool ok,const char* message) {
@@ -42,7 +43,7 @@ int main(){
     const auto original=state.scene_projection;
     queue->Draw(state,{});queue->Resolve(state,{});
     state.changed_regs[0]=state.changed_regs[1]=0;
-    state.scene_projection.opaque_pass=false;queue->Draw(state,{});
+    state.scene_projection.opaque_pass=false;state.scene_projection.lighting_complete=true;queue->Draw(state,{});
     state.scene_projection={};const float color[4]{};queue->Clear(state,gpu::kClearZ,color,1,0,nullptr);
     state.scene_projection={43,1.2f,.6f,0,0,3,{0,0,1920,1080},true,true};queue->Resolve(state,{});
     state.scene_projection={};gpu::current_scene_projection={};
@@ -50,13 +51,13 @@ int main(){
     Check(result->ops==std::vector<char>({'D','R','D','C','R'}),"draw/resolve/clear ordering preserved");
     Check(result->states.size()==5,"all commands delivered");
     for(unsigned i=0;i<2;++i){const auto& p=result->states[i];
-        Check(p.id==original.id&&p.valid&&p.opaque_pass&&p.tan_x==original.tan_x&&p.tan_y==original.tan_y&&
+        Check(p.id==original.id&&p.valid&&p.opaque_pass&&!p.lighting_complete&&p.tan_x==original.tan_x&&p.tan_y==original.tan_y&&
               p.offset_x==original.offset_x&&p.offset_y==original.offset_y&&p.near_z==original.near_z&&
               p.viewport.x1==0&&p.viewport.y1==0&&p.viewport.x2==1280&&p.viewport.y2==720,
               "draw and resolve own exact projection copies after producer mutations");}
-    Check(result->states[2].id==42&&result->states[2].valid&&!result->states[2].opaque_pass,
-          "later lighting loses opaque tag despite unchanged register banks");
-    Check(!result->states[3].valid&&result->states[3].id==0,"clear outside scene does not retain previous camera");
+    Check(result->states[2].id==42&&result->states[2].valid&&!result->states[2].opaque_pass&&result->states[2].lighting_complete,
+          "lighting completion copied despite unchanged register banks");
+    Check(!result->states[3].valid&&result->states[3].id==0&&!result->states[3].lighting_complete,"clear outside scene does not retain previous camera");
     Check(result->states[4].id==43&&result->states[4].near_z==3&&result->states[4].viewport.x2==1920,
           "next camera scope owns independent fields");
     std::printf("PASS: %u queued scene projection checks\n",checks);

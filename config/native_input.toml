@@ -5,6 +5,13 @@ Camera_MouseLook = 0x82306DD8
 Input_InHud = 0x822D3038
 IsMeleeWeapon = 0x82302DB0
 
+# UPGRADE_PIECE visibility dispatch, after native upgrade/model selection.
+# Change only the SHOW flag for named fist cosmetics; preserve damage and level.
+[[hook]]
+at = 0x823ADEB4
+call = "C2FistUpgradeVisibility"
+regs = ["r6", "r7"]
+
 # Release the native directional repeat before frontend +896 and base UI guards
 # can discard key-up. Keep the original return value and GFx event eligibility.
 [[hook]]

@@ -85,6 +85,7 @@ def assemble(output, build, python, launcher_binary=None):
         if not (compiler / name).is_file():
             raise RuntimeError(f"Compiler payload is incomplete: {name}")
     output.mkdir(parents=True)
+    copy(ROOT / "recomplauncher.json", output / "recomplauncher.json")
     copy(build / "Condemned2Play.exe", output / "Condemned2.exe")
     for name in RUNTIME:
         destination = "support/licenses" if name.endswith(".txt") else "game"
@@ -155,8 +156,10 @@ def assemble(output, build, python, launcher_binary=None):
     (output / "launcher").mkdir()
     (output / "launcher/portable.json").write_text('{"schema":1,"layout":2}\n', encoding="ascii")
     (output / "assets/Place your ISO and title update here.txt").write_text(
-        "Place your Condemned 2 Bloodshot Xbox 360 ISO and title update here, then open the launcher.\n"
-        "You can also select them in the launcher. Keep the entire folder together when moving it.\n", encoding="utf-8")
+        "Place your Condemned 2 Bloodshot Xbox 360 ISO or complete extracted disc folder, plus the title update, here.\n"
+        "Open the launcher, or use Choose ISO / Choose game folder to select a source elsewhere.\n"
+        "Extracted folders must include default.xex, the archives and $systemupdate. Originals are not modified.\n"
+        "Keep the entire portable folder together when moving it; updates reuse its verified installed game data.\n", encoding="utf-8")
     files = []
     for path in sorted(output.rglob("*")):
         if path.is_file():

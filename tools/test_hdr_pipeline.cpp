@@ -19,6 +19,7 @@
 #include "gpu/shaders.h"
 #include "common/hdr_scene.h"
 #include "gpu/hdr_output.h"
+#include "gpu/resolve_shader.h"
 #include "gpu/hdr_ui_shader.h"
 #include <limits>
 #include <bit>
@@ -32,6 +33,8 @@ struct AmbientOcclusion::Impl {};
 AmbientOcclusion::AmbientOcclusion(int (*)()) {}
 AmbientOcclusion::~AmbientOcclusion()=default;
 void AmbientOcclusion::Reset(gpu::Context&) {}
+bool AmbientOcclusion::Bound(gpu::Context&,const gpu::State&,gpu::Target*,gpu::Target*) { return false; }
+bool AmbientOcclusion::BoundScene(gpu::SceneContext&,const gpu::State&,gpu::Target*,gpu::Target*) { return false; }
 void AmbientOcclusion::Present(gpu::Context&) {}
 void AmbientOcclusion::Resolve(gpu::Context&,const gpu::State&,gpu::Target&,const gpu::ResolveArgs&) {}
 void AmbientOcclusion::ResetScene() {}
@@ -44,6 +47,7 @@ using Pixel=std::array<float,4>;
 #define C2_RASTER_HEIGHT 2
 #endif
 constexpr unsigned W=256,H=C2_RASTER_HEIGHT,N=W*H;
+constexpr unsigned ConstantCount=288; // Includes the display pass's 256-entry gamma ramp.
 unsigned checks;
 void Check(bool ok,const char* why) { ++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);} }
 void HR(HRESULT hr,const char* why){if(FAILED(hr))std::fprintf(stderr,"HRESULT %08X\n",unsigned(hr));Check(SUCCEEDED(hr),why);}
@@ -80,10 +84,10 @@ struct Raster {
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=W;d.Height=H;d.DepthOrArraySize=d.MipLevels=1;d.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;d.SampleDesc.Count=1;
         dev->GetCopyableFootprints(&d,0,1,0,&footprint,nullptr,nullptr,&bytes);D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};auto at=views->GetCPUDescriptorHandleForHeapStart();UINT step=dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         for(unsigned i=0;i<4;++i){HR(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,nullptr,IID_PPV_ARGS(&tex[i])),"input texture");D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=d.Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;dev->CreateShaderResourceView(tex[i].Get(),&v,at);at.ptr+=step;upload[i]=Buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);}
-        d.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;dev->GetCopyableFootprints(&d,0,1,0,&out_footprint,nullptr,nullptr,&out_bytes);d.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;HR(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_RENDER_TARGET,nullptr,IID_PPV_ARGS(&out)),"output");dev->CreateRenderTargetView(out.Get(),nullptr,rtvs->GetCPUDescriptorHandleForHeapStart());read=Buffer(out_bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);cb=Buffer(256*sizeof(Pixel),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);drawcb=Buffer(sizeof(gpu::DrawConstants),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        d.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;dev->GetCopyableFootprints(&d,0,1,0,&out_footprint,nullptr,nullptr,&out_bytes);d.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;HR(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_RENDER_TARGET,nullptr,IID_PPV_ARGS(&out)),"output");dev->CreateRenderTargetView(out.Get(),nullptr,rtvs->GetCPUDescriptorHandleForHeapStart());read=Buffer(out_bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);cb=Buffer(ConstantCount*sizeof(Pixel),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);drawcb=Buffer(sizeof(gpu::DrawConstants),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
     }
     ~Raster(){CloseHandle(event);}
-    std::vector<Pixel> Draw(const std::array<std::vector<Pixel>,4>& data,const std::array<Pixel,256>& c, bool hdr=false,
+    std::vector<Pixel> Draw(const std::array<std::vector<Pixel>,4>& data,const std::array<Pixel,ConstantCount>& c, bool hdr=false,
                             const D3D12_VIEWPORT* viewport=nullptr,const D3D12_RECT* clip=nullptr){
         HR(allocator->Reset(),"reset allocator");HR(list->Reset(allocator.Get(),pipeline.Get()),"reset list");
         const Pixel* inputs[]={data[0].data(),data[1].data(),data[2].data(),data[3].data()};
@@ -105,9 +109,9 @@ std::vector<uint32_t> Microcode(size_t p) {
     size_t info=p+be(p+24),off=p+be(p+4)+be(info),n=be(info+4)/4;
     std::vector<uint32_t> code(n);for(size_t i=0;i<n;++i)code[i]=be(off+i*4);return code;
 }
-std::array<Pixel,256> Constants(unsigned draw) {
+std::array<Pixel,ConstantCount> Constants(unsigned draw) {
     std::ifstream file("evidence/ambient-occlusion/live-captures-5/frame_18007/draws.txt");
-    std::string line;bool active=false;unsigned read=0;std::array<Pixel,256> constants{};
+    std::string line;bool active=false;unsigned read=0;std::array<Pixel,ConstantCount> constants{};
     while(std::getline(file,line)) {
         unsigned n=0;if(sscanf(line.c_str(),"%u draw",&n)==1 && !line.empty() && line[0]!=' '){if(active)break;active=n==draw;}
         unsigned index,bits[4];if(active && sscanf(line.c_str(),"     ps_bits c%u %x %x %x %x",&index,bits,bits+1,bits+2,bits+3)==5 && index<256){memcpy(constants[index].data(),bits,16);++read;}
@@ -158,6 +162,23 @@ int main(){
                 if(source>=4)Check(out[W/2][0]>1,"film >1 headroom survives native minimum instruction");
                 printf("film source%.2f => %.8f %.8f %.8f\n",source,out[W/2][0],out[W/2][1],out[W/2][2]);
             }
+            // Fire edges exercise clipping before filtering, including the five different Film UVs.
+            for(float intensity:{1.f,4.f,8.f}){
+                inputs=Inputs();for(unsigned i=0;i<N;++i)inputs[0][i]=(i%3==0)?Pixel{intensity,intensity*.3f,intensity*.1f,.37f}:
+                    (i%3==1)?Pixel{.05f,.1f,.15f,.37f}:Pixel{intensity*.2f,intensity,intensity*.5f,.37f};
+                auto proxy=inputs;for(auto& p:proxy[0])for(unsigned k=0;k<3;++k)p[k]=std::clamp(p[k],0.f,1.f);
+                auto out=hdr.Draw(inputs,c,true),ref=baseline.Draw(proxy,c,false);
+                float worst=0;
+                for(unsigned i=0;i<N;++i){
+                    const auto& raw=inputs[0][i];const auto& clipped=proxy[0][i];
+                    float gain=std::max(1.f,(raw[0]*.2126f+raw[1]*.7152f+raw[2]*.0722f)/
+                        std::max(clipped[0]*.2126f+clipped[1]*.7152f+clipped[2]*.0722f,.00001f));
+                    for(unsigned k=0;k<3;++k){Check(std::isfinite(out[i][k]),"fire-edge output remains finite");worst=std::max(worst,std::abs(out[i][k]/gain-ref[i][k]));}
+                }
+                printf("film edge intensity%.0f max native-grade error %.8f\n",intensity,worst);
+                // Hardware bilinear weights have subtexel precision; stay below one UNORM code value.
+                Check(std::isfinite(worst)&&worst<1.f/255,"HDR Film filters the same clipped texels as native SDR at fire edges");
+            }
             std::string bad=original;auto at=bad.find("float4 ft = t0.Sample(s0, uv);");bad.erase(at,1);Check(!condemned2::TransformHdrPixelSource(code.data(),code.size(),bad),"changed film translator layout refused");
         }
     }
@@ -172,18 +193,61 @@ int main(){
     const std::string present=std::string(gpu::kHdrPresentationHlsl)+R"(
 cbuffer P:register(b0){float4 c[256];};Texture2D<float4> image:register(t0);Texture2D<float4> gamma:register(t1);SamplerState samp:register(s0);
 struct O{float4 p:SV_Position;float4 v[16]:TEXCOORD0;};float4 main(O i):SV_Target{float4 raw=image.SampleLevel(samp,i.v[0].xy,0);float3 ref=gamma.SampleLevel(samp,i.v[0].xy,0).rgb;return float4(C2HdrPresent(raw.rgb,ref,c[0]),raw.a);})";
-    Raster presentGPU(present);std::array<Pixel,256> c{};auto inputs=Inputs();
+    Raster presentGPU(present);std::array<Pixel,ConstantCount> c{};auto inputs=Inputs();
+    // HDR brightness must not recolor the native graded highlight (including fire).
+    for(Pixel reference:{Pixel{1,1,1,1},Pixel{1,.9f,.6f,1},Pixel{.4f,.8f,1,1}}){
+        c[0]={1,1,200.f/80,1000.f/80};
+        inputs[0].assign(N,Pixel{4,2,1,.37f});inputs[1].assign(N,reference);
+        auto colored=presentGPU.Draw(inputs,c);
+        for(unsigned k=1;k<3;++k)Near(colored[0][k]/colored[0][0],Linear(reference[k])/Linear(reference[0]),.0001f,"HDR preserves native graded highlight chromaticity");
+        Check(colored[0][0]>Linear(reference[0])*200.f/80,"hue-preserving highlight retains HDR headroom");
+    }
     for(float white:{100.f,200.f,400.f})for(float peak:{400.f,1000.f,2000.f}){
         if(peak<white)continue;c[0]={1,1,white/80,peak/80};
         for(unsigned i=0;i<N;++i){float source=8.f*(i%W)/(W-1);inputs[0][i]={source,.5f*source,.25f*source,.37f};inputs[1][i]={std::min(source,1.f),std::min(source*.5f,1.f),std::min(source*.25f,1.f),1};}
         auto out=presentGPU.Draw(inputs,c);float previous=-1;
-        for(unsigned i=0;i<W;++i){float maximum=0;Pixel expected{};for(unsigned k=0;k<3;++k){expected[k]=Linear(inputs[1][i][k])+std::max(Linear(inputs[0][i][k])-Linear(std::min(inputs[0][i][k],1.f)),0.f);maximum=std::max(maximum,expected[k]);}
+        for(unsigned i=0;i<W;++i){float maximum=0,baseLuma=0,extraLuma=0;Pixel expected{};constexpr float luma[]={.2126f,.7152f,.0722f};for(unsigned k=0;k<3;++k){expected[k]=Linear(inputs[1][i][k]);baseLuma+=expected[k]*luma[k];extraLuma+=std::max(Linear(inputs[0][i][k])-Linear(std::min(inputs[0][i][k],1.f)),0.f)*luma[k];}
+            float gain=1+extraLuma/std::max(baseLuma,.00001f);for(unsigned k=0;k<3;++k){expected[k]*=gain;maximum=std::max(maximum,expected[k]);}
             float mapped=maximum;if(maximum>1){float range=peak/white-1;mapped=range>.0001f?1+range*(1-std::exp(-(maximum-1)/range)):1;}
             for(unsigned k=0;k<3;++k){float expectedValue=expected[k]*(maximum>1?mapped/maximum:1)*white/80;Near(out[i][k],expectedValue,.00012f,"production HDR shader matches numeric shoulder");Check(out[i][k]>=0&&out[i][k]<=peak/80+.0001f,"scRGB bounded by configured peak");}
             Check(out[i][0]+.0001f>=previous,"presentation headroom monotonic");previous=out[i][0];Near(out[i][3],.37f,0,"presentation alpha untouched");
         }
         printf("present white%.0f peak%.0f input8 = %.5f nits\n",white,peak,out[W-1][0]*80);
         c[0][1]=0;out=presentGPU.Draw(inputs,c);for(unsigned i=0;i<W;++i)for(unsigned k=0;k<3;++k)Near(out[i][k],Linear(inputs[1][i][k])*white/80,.00003f,"SDR/FMV ignores high-range scene marker");
+    }
+    // Execute every production display body at a half-texel boundary, as happens during scaling.
+    for(const std::string api:{"d3d12","d3d11","vulkan"}){
+        std::string body=gpu::kResolveHlsl;
+        if(api!="d3d12"){
+            std::ifstream file("sdk/runtime/gpu/"+api+".cpp");std::string source{std::istreambuf_iterator<char>(file),{}};
+            const std::string marker="const char* kPassHlsl = R\"(";const auto begin=source.find(marker),end=source.find(")\";",begin);
+            Check(begin!=std::string::npos&&end!=std::string::npos,"production display shader found");
+            body=source.substr(begin+marker.size(),end-begin-marker.size());
+        }
+        const std::string entry=api=="d3d12"?"ps":"resolve";
+        const std::string signature="float4 "+entry+"(O i) : SV_Target {";
+        const auto at=body.find(signature);Check(at!=std::string::npos,"production display entry found");
+        body.insert(at+signature.size(),"\n i.uv = i.uv * float2("+std::to_string(W)+","+std::to_string(H)+") + float2(0.5,0);\n");
+        Raster display("#define MS 0\n#define FILTER 1\n#define DISPLAY_GAMMA 1\n#define HDR_OUTPUT 1\n#define "+entry+" main\n"+gpu::kHdrPresentationHlsl+body);
+        c={};const unsigned ramp=api=="d3d12"?2:4;
+        c[2][0]=std::bit_cast<float>(0x688u); // Identity guest swizzle for DX11/Vulkan.
+        for(unsigned i=0;i<256;++i)c[ramp+i]={i/255.f,i/255.f,i/255.f,1};
+        c[ramp+256]={1,1,200.f/80,1000.f/80};
+        inputs=Inputs();for(unsigned i=0;i<N;++i)inputs[0][i]=i%2?Pixel{0,0,0,.37f}:Pixel{8,1,1,.37f};
+        auto result=display.Draw(inputs,c);
+        printf("%s scaled HDR edge RGB %.8f %.8f %.8f\n",api.c_str(),result[0][0],result[0][1],result[0][2]);
+        for(unsigned i=0;i<N-1;++i)if(i%W<W-1){
+            Near(result[i][1],result[i][0],.0001f,"scaled HDR white edge must not become red");
+            Near(result[i][2],result[i][0],.0001f,"scaled HDR white edge must not become pink");
+            Check(result[i][0]>200.f/80&&result[i][0]<=1000.f/80,"scaled fire edge retains bounded HDR brightness");
+            Near(result[i][3],.37f,0,"display filtering preserves alpha");
+        }
+        for(bool outputHdr:{false,true}){
+            c[ramp+256]={outputHdr?1.f:0.f,0,200.f/80,1000.f/80};
+            result=display.Draw(inputs,c);
+            for(unsigned k=0;k<3;++k){float native=k==0?1.f:.5f;
+                Near(result[0][k],outputHdr?Linear(native)*200.f/80:native,.00003f,"SDR and video display bypass HDR scene reconstruction");}
+        }
     }
     // Exact SDR UI premultiplied source to linear paper-white conversion.
     Raster ui(std::string(gpu::kHdrPresentationHlsl)+"\n#define ps main\n"+gpu::kHdrUiHlsl);c={};c[0][0]=200.f/80;

@@ -5,6 +5,9 @@ namespace condemned2 {
 extern bool gMotionBlur; // GameInfo option storage; live access uses the functions below.
 extern bool gFilmGrain;
 extern bool gRagdollChanges;
+extern bool gFlashlightShadows;
+bool FlashlightShadowsEnabled();
+void SetFlashlightShadowsEnabled(bool enabled);
 extern bool gShowFps;
 extern uint32_t gAmbientOcclusion;
 bool MotionBlurEnabled();

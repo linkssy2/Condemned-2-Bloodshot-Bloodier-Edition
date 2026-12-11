@@ -23,7 +23,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.4.2.0")]
 
 namespace Condemned2
 {
@@ -44,7 +44,7 @@ namespace Condemned2
         bool previewMotion;
         Button selectedButton;
         FrameworkElement snapshotSurface;
-        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
+        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseGameFolderButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
 
         public Window Window { get { return window; } }
         T Get<T>(string name) where T : FrameworkElement { var element=(T)window.FindName(name); Localization.Track(element); return element; }
@@ -88,6 +88,7 @@ namespace Condemned2
             Get<Button>("PrimaryButton").Click += async delegate { await Run(ready ? "launch" : "prepare"); };
             Get<Button>("RefreshButton").Click += async delegate { await Run("status"); };
             Get<Button>("BrowseIsoButton").Click += async delegate { await Browse(true); };
+            Get<Button>("BrowseGameFolderButton").Click += async delegate { await BrowseGameFolder(); };
             Get<Button>("BrowseUpdateButton").Click += async delegate { await Browse(false); };
             Get<Button>("CancelButton").Click += delegate { Cancel(); };
             Get<Button>("MinimizeButton").Click += delegate { window.WindowState = WindowState.Minimized; };
@@ -187,7 +188,7 @@ namespace Condemned2
             string backend = System.IO.Path.Combine(support, "payload", "setup_backend.py");
             if (!File.Exists(python) || !File.Exists(backend)) throw new IOException("Some launcher files are missing. Extract the complete Bloodier Edition package, then try again.");
             string arguments = "-B " + Quote(backend) + " --root " + Quote(package) + " " + action;
-            if (!String.IsNullOrEmpty(isoPath)) arguments += " --iso " + Quote(isoPath);
+            if (!String.IsNullOrEmpty(isoPath)) arguments += (Directory.Exists(isoPath) ? " --game-folder " : " --iso ") + Quote(isoPath);
             if (!String.IsNullOrEmpty(updatePath)) arguments += " --tu " + Quote(updatePath);
             if (!String.IsNullOrEmpty(cancellation)) arguments += " --cancel-file " + Quote(cancellation);
             if (action == "launch" && diagnostics) arguments += " --diagnostics";
@@ -276,6 +277,24 @@ namespace Condemned2
             };
             if (dialog.ShowDialog(window) != true) return;
             if (disc) iso = dialog.FileName; else update = dialog.FileName;
+            ready = false; await Run("status");
+        }
+        sealed class DialogOwner : System.Windows.Forms.IWin32Window
+        {
+            public IntPtr Handle { get; private set; }
+            public DialogOwner(Window owner) { Handle = new System.Windows.Interop.WindowInteropHelper(owner).Handle; }
+        }
+        async Task BrowseGameFolder()
+        {
+            if (busy) return;
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog {
+                Description = Localization.Text("Choose the extracted folder containing default.xex."),
+                ShowNewFolderButton = false,
+                SelectedPath = Directory.Exists(iso) ? iso : root
+            }) {
+                if (dialog.ShowDialog(new DialogOwner(window)) != System.Windows.Forms.DialogResult.OK) return;
+                iso = dialog.SelectedPath;
+            }
             ready = false; await Run("status");
         }
         void OpenLocation(string path)
@@ -411,7 +430,7 @@ namespace Condemned2
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.4.1 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.4.2 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;
@@ -524,7 +543,7 @@ namespace Condemned2
             string path = Field(row, "path"), message = Field(row, "message");
             if (!String.IsNullOrEmpty(path)) { if (disc) iso = path; else update = path; }
             var label = Get<TextBlock>(disc ? "IsoName" : "UpdateName");
-            label.Text = String.IsNullOrEmpty(path) ? "Not found" : "File selected";
+            label.Text = String.IsNullOrEmpty(path) ? "Not found" : Field(row, "kind") == "folder" ? "Folder selected" : "File selected";
             Get<TextBlock>(disc ? "IsoDetail" : "UpdateDetail").Text = String.IsNullOrEmpty(message) ?
                 (Flag(row, "valid") ? "Located" : "Choose a supported file") : message;
         }
@@ -582,7 +601,7 @@ namespace Condemned2
         }
         void RefreshControls()
         {
-            foreach (string name in new[] { "PrimaryButton", "RefreshButton", "BrowseIsoButton", "BrowseUpdateButton", "CheckUpdatesButton", "InstallUpdateButton" }) Get<Button>(name).IsEnabled = !busy && !checkingUpdates;
+            foreach (string name in new[] { "PrimaryButton", "RefreshButton", "BrowseIsoButton", "BrowseGameFolderButton", "BrowseUpdateButton", "CheckUpdatesButton", "InstallUpdateButton" }) Get<Button>(name).IsEnabled = !busy && !checkingUpdates;
             Get<Button>("ReleaseButton").IsEnabled = !busy;
             Get<CheckBox>("DiagnosticRun").IsEnabled = !busy;
             Get<Button>("CancelButton").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

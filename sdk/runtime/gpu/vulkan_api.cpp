@@ -134,11 +134,13 @@ bool VulkanUsable(VkPhysicalDevice pd, std::string& missing) {
     }
     constexpr VkFormatFeatureFlags depth_need =
         VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
-    VkFormatProperties fp;
-    vkGetPhysicalDeviceFormatProperties(pd, kVulkanDepthFormat, &fp);
-    if ((fp.optimalTilingFeatures & depth_need) != depth_need) {
-        missing = "a sampled D32 S8 depth";
-        return false;
+    for (VkFormat format : {VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT}) {
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(pd, format, &fp);
+        if ((fp.optimalTilingFeatures & depth_need) != depth_need) {
+            missing = format == VK_FORMAT_D24_UNORM_S8_UINT ? "a sampled D24 S8 depth" : "a sampled D32 S8 depth";
+            return false;
+        }
     }
     const VkPhysicalDeviceLimits& l = p.limits;
     bool limits = l.maxPerStageDescriptorSampledImages >= kMinSampledImages &&

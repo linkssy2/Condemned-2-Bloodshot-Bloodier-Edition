@@ -53,7 +53,7 @@ int main(){
 
     for(uint32_t i=0;i<1024;++i){PF(0x100+i*4,.99f);PF(0x1200+i*4,.8f);}
     auto prepare=[] {
-        g_order.clear();g_voices.clear();g_done.clear();g_master=nullptr;
+        g_order.clear();g_voices.clear();g_done.clear();g_master=nullptr;g_submix_order_dirty=true;
         auto sub=std::make_unique<Voice>();sub->handle=0x3000;sub->channels=1;sub->volume=2;sub->mix.resize(kFrame);sub->outputs.push_back({nullptr,{{0,0,1,{}}}});
         Voice* sink=sub.get();g_voices[sub->handle]=std::move(sub);
         for(uint32_t i=0;i<2;++i){auto v=std::make_unique<Voice>();v->handle=0x1000+i*0x1000;v->source=true;v->started=true;v->type=kTypeFloat;
@@ -63,6 +63,25 @@ int main(){
     };
     PPCContext ctx{};std::array<float,kFrame*kMasterChannels> baseline{},observed{};
     prepare();g_graph_active=false;MixFrame(ctx,baseline.data());
+    // A bus created later may feed an existing bus (ambient/effect routing).
+    prepare();
+    auto late=std::make_unique<Voice>();late->handle=0x5000;late->channels=1;late->mix.resize(kFrame);
+    late->outputs.push_back({g_voices[0x3000].get(),{{0,0,1,{}}}});
+    g_voices[0x1000]->outputs[0].dest=late.get();g_order.push_back(late.get());g_voices[late->handle]=std::move(late);
+    MixFrame(ctx,observed.data());
+    Check(std::memcmp(baseline.data(),observed.data(),sizeof baseline)==0,"later-created submix must reach earlier downstream bus in the same block");
+    Check(g_submix_order.size()==2&&g_submix_order[0]->handle==0x5000&&g_submix_order[1]->handle==0x3000,"bus processing follows sends, not allocation order");
+    auto& upstream=*g_voices[0x5000];auto& downstream=*g_voices[0x3000];
+    ReplaceOutputs(upstream,upstream.outputs);
+    Check(!g_submix_order_dirty,"same-route volume updates do not rebuild graph");
+    ReplaceOutputs(upstream,DefaultOutputs(1));
+    ReplaceOutputs(downstream,{{&upstream,{{0,0,1,{}}}}});UpdateSubmixOrder();
+    Check(g_submix_order.size()==2&&g_submix_order[0]==&downstream&&g_submix_order[1]==&upstream,"rerouting reverses bus schedule immediately");
+    ReplaceOutputs(upstream,{{&downstream,{{0,0,1,{}}}}});UpdateSubmixOrder();
+    Check(g_submix_order.size()==2&&g_submix_order[0]!=g_submix_order[1],"cyclic sends remain bounded without duplicate processing");
+    Remove(0x5000);UpdateSubmixOrder();
+    Check(g_submix_order.size()==1&&g_submix_order[0]==&downstream&&downstream.outputs.empty(),"removal clears cached and incoming references");
+    prepare();MixFrame(ctx,baseline.data());
     const auto position=g_voices[0x1000]->frame;const auto played=g_voices[0x1000]->played;
     prepare();g_graph_active=true;AudioGraphBlock graph;graph.index=1;const auto memory_before=memory;
     MixFrame(ctx,observed.data(),nullptr,&graph);

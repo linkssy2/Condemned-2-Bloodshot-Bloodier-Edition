@@ -42,7 +42,7 @@ condemned2::ViewPreferences view_preferences;
 std::function<void()> during_draw;
 std::function<void()> during_mouse;
 std::function<void(const std::string&,const std::string&)> during_set_text;
-struct QueuedPrompt { float x, y, w, h, alpha; std::string key; condemned2::NativePromptKind kind; };
+struct QueuedPrompt { float x, y, w, h, alpha; std::string key; condemned2::NativePromptKind kind; int press; };
 std::vector<QueuedPrompt> queued;
 std::vector<float> headers;
 void Check(bool value, const char* reason) {
@@ -118,8 +118,8 @@ uint32_t KeyboardBindingKey(const InputPreferences& preferences,InputAction acti
     return 0;
 }
 void QueueMainMenuHeader(float alpha) { headers.push_back(alpha); }
-void QueueNativePrompt(float x, float y, float w, float h, std::string key, float alpha, NativePromptKind kind) {
-    queued.push_back({x,y,w,h,alpha,std::move(key),kind});
+void QueueNativePrompt(float x, float y, float w, float h, std::string key, float alpha, NativePromptKind kind, int press) {
+    queued.push_back({x,y,w,h,alpha,std::move(key),kind,press});
 }
 std::string InputKeyName(uint32_t key) {
     if (key == 9) return "Tab";
@@ -936,7 +936,13 @@ int main() {
     for(int frame:{1,2,6,10,11}) {
         properties[left_trigger+"._currentframe"]=Value::Number(frame);const auto before=properties;queued.clear();Run();
         Check(queued.size()==2&&equal(before),"draw replacement never changes authored up/down/end frame or advances the animation");
+        Check(queued[0].press==int(frame>=6)&&queued[1].press==0,"left click follows authored pressed frame independently of right");
     }
+    for(int frame=1;frame<=11;++frame) {
+        properties[right_trigger+"._currentframe"]=Value::Number(frame);queued.clear();Run();
+        Check(queued.size()==2&&queued[1].press==int(frame>=7),"right click follows its distinct authored pressed frame");
+    }
+    properties[right_trigger+"._currentframe"]=Value::Number(1);
     properties[left_trigger+"._alpha"]=Value::Number(0);queued.clear();Run();
     Check(queued.size()==1&&queued[0].x==229,"fully faded left trigger cannot leave a replacement; right remains");
     properties[left_trigger+"._alpha"]=Value::Number(100);properties[chain_left+"._alpha"]=Value::Number(100);

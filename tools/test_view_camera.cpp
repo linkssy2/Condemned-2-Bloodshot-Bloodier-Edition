@@ -51,7 +51,7 @@ void Reset(){
 }
 namespace mem { bool IsCommitted(uint32_t at){return committed && std::find(std::begin(pages),std::end(pages),at&~4095u)!=std::end(pages);} }
 namespace condemned2 { ViewPreferences GetViewPreferences(){return preferences;} int AmbientOcclusionQuality(){return ao_quality;} }
-namespace app { float PresentationAspect(){return presentation_aspect;} }
+namespace app { float PresentationAspect(){return presentation_aspect;} Settings& Get(){static Settings settings;return settings;} }
 #include "../src/game/view_camera_hooks.cpp"
 
 PPC_EXTERN_FUNC(__imp__sub_822D88A8){++frame_calls;if(frame_script)frame_script(ctx);ctx.r[3]=0x12345678;}
@@ -79,6 +79,7 @@ PPC_EXTERN_FUNC(__imp__sub_821234F8){
     if(render_script)render_script(ctx);ctx.r[3]=1;
 }
 PPC_EXTERN_FUNC(__imp__sub_82145600){if(opaque_script)opaque_script(ctx);ctx.r[3]=0x4321;}
+PPC_EXTERN_FUNC(__imp__sub_82146250){}
 PPC_EXTERN_FUNC(__imp__sub_8213F480){
     ++object_calls;ctx.r[1]=stack;
     for(unsigned i=0;i<16;++i)WriteFloat(stack+96+4*i,(i+1.f)/(i<4?current_scale:i<8?current_vertical_scale:1));
@@ -297,6 +298,10 @@ int main(){
             Check(c.r[3]==0x4321,"native opaque-pass return preserved");
             Check(gpu::current_scene_projection.id==snapshot.id&&!gpu::current_scene_projection.opaque_pass,
                   "leaving opaque pass restores metadata and excludes later light/HUD passes");
+            c.lr=reject==12?0:0x82141CFC;c.r[4]=reject==13?scene+4:scene;
+            sub_82146250(c,kernel::g_base);
+            Check(gpu::current_scene_projection.lighting_complete==(reject==0),
+                  "only matching world lighting completion enables contact composition");
         };
         opaque_script=[&](PPCContext&){
             const auto p=gpu::current_scene_projection;
@@ -307,7 +312,7 @@ int main(){
                 last_scene_id=p.id;
             }
         };Frame();
-        Check(!gpu::current_scene_projection.valid&&!gpu::current_scene_projection.opaque_pass,
+        Check(!gpu::current_scene_projection.valid&&!gpu::current_scene_projection.opaque_pass&&!gpu::current_scene_projection.lighting_complete,
               "main frame exit leaves no stale scene metadata");
     }
     Reset();ao_quality=2;

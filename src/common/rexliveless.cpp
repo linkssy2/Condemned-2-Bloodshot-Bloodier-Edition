@@ -23,7 +23,7 @@ bool installed = false;
 
 void Observe(int port, const input::Pad& pad) {
     rexglue_guide::ObservePad(port, pad.buttons, pad.left_trigger, pad.right_trigger,
-                            pad.lx, pad.ly, int(pad.family));
+                            pad.lx, pad.ly, int(ControllerPromptFamily(pad.family)));
 }
 }
 

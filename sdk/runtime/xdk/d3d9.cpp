@@ -396,6 +396,7 @@ void ReadRegisters(uint32_t dev, gpu::State& s, uint32_t* raw = nullptr) {
     s.tiled_height = g_tiling.on ? uint32_t(g_tiling.extent.y2) : 0;
     s.predicated = g_tiling.on ? SelectedTiles() : gpu::Rect{};
     s.scene_projection = gpu::current_scene_projection;
+    s.spot_shadow = gpu::current_spot_shadow;
     if constexpr (kDevClipPlanes != xdk::kUnknown) {
         for (uint32_t i = 0; i < 6; i++) {
             for (uint32_t k = 0; k < 4; k++) s.clip_planes[i][k] = GF(dev + kDevClipPlanes + (i * 4 + k) * 4);

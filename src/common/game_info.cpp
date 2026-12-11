@@ -19,8 +19,8 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xex with its folders beside it.",
     .images = {{"default.xex", "Condemned2"}},  // each recompiled xex and its exe, for title launches
-    .options = {{"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}},
-    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); condemned2::SetRagdollChangesEnabled(condemned2::gRagdollChanges); },
+    .options = {{"flashlight_shadows", &condemned2::gFlashlightShadows, nullptr}, {"motion_blur", &condemned2::gMotionBlur, nullptr}, {"film_grain", &condemned2::gFilmGrain, nullptr}, {"ragdoll_changes", &condemned2::gRagdollChanges, nullptr}, {"show_fps", &condemned2::gShowFps, nullptr}, {"ambient_occlusion", nullptr, &condemned2::gAmbientOcclusion}},
+    .load = [](const void* table) { condemned2::LoadInputSettings(table); condemned2::LoadViewSettings(table); condemned2::SetAmbientOcclusionQuality(condemned2::AmbientOcclusionQuality()); condemned2::SetRagdollChangesEnabled(condemned2::gRagdollChanges); condemned2::SetFlashlightShadowsEnabled(condemned2::gFlashlightShadows); },
     .save = [](void* table) { condemned2::SaveInputSettings(table); condemned2::SaveViewSettings(table); },
     // This TU keeps its camera and GFx stage at 16:9 even in SD video mode.
     // Preserve its proportions on every display, including legacy aspect=4:3 settings.

@@ -3,6 +3,61 @@
 [symbols]
 # Type-5 material scalar upload; only exact k_fFilmGrain is overridden.
 NativeMaterialScalarUpload = 0x821425C0
+NativePlayerFlashlightUpdate = 0x823DF4A0
+NativeShadowCasterCollection = 0x82149B60
+NativeFlashlightGeometryReplay = 0x8213E6C8
+
+[[hook]]
+at = 0x8214AAEC
+call = "SelectFlashlightMapLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214B524
+call = "SelectFlashlightMapLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214BC30
+call = "SelectFlashlightMapLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214DFB0
+call = "SelectFlashlightMapLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8213ECC8
+call = "SelectFlashlightMapModel"
+regs = ["r28"]
+
+[[hook]]
+at = 0x8214AA50
+call = "SelectFlashlightShadowLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214B458
+call = "SelectFlashlightShadowLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214BB64
+call = "SelectFlashlightShadowLight"
+regs = ["r30"]
+
+[[hook]]
+at = 0x8214DEE4
+call = "SelectFlashlightShadowLight"
+regs = ["r30"]
+
+# Skip only the local body in its own flashlight's model-shadow submission.
+[[hook]]
+at = 0x82149F24
+call = "SkipFlashlightSelfShadow"
+on_true = 0x82149F28
+regs = ["r4"]
 
 [[hook]]
 at = 0x8212FA98

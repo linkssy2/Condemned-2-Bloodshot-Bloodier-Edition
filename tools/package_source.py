@@ -58,6 +58,7 @@ REX_TESTS = {
     "tools/rexliveless_matchmaking_fixture.py",
 }
 ROOT_FILES = {
+    "recomplauncher.json",
     ".gitattributes", ".gitignore", "CMakeLists.txt", "CMakePresets.json",
     "build.bat", "release.bat", "Play Condemned 2.cmd", "VC-RUNTIME.txt",
     "README.md", "CONTROLS.md", "LICENSE", "LICENSE.md", "NOTICE", "NOTICE.md",

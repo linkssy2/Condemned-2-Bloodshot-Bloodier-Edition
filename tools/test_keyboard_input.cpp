@@ -797,6 +797,31 @@ int main() {
     aim_preferences.auto_aim=true;condemned2::SetInputPreferences(aim_preferences);condemned2::SaveInputSettings(&saved);
     aim_preferences.auto_aim=false;condemned2::SetInputPreferences(aim_preferences);condemned2::LoadInputSettings(&saved);
     Check(condemned2::AutoAimEnabled(),"auto aim on round trips through production settings callbacks");
+    using condemned2::ControllerPrompts;
+    auto cosmetic=condemned2::DefaultInputPreferences();
+    Check(cosmetic.controller_prompts==ControllerPrompts::Auto&&cosmetic.fist_upgrades_visible,
+          "cosmetic defaults: automatic prompts and visible fist upgrades");
+    for(auto choice:{ControllerPrompts::Auto,ControllerPrompts::Xbox,ControllerPrompts::PlayStation,ControllerPrompts::Nintendo}) {
+        cosmetic.controller_prompts=choice;cosmetic.fist_upgrades_visible=false;
+        Check(condemned2::SetInputPreferences(cosmetic),"prompt override accepted");
+        for(auto detected:{input::PadFamily::Xbox,input::PadFamily::PlayStation,input::PadFamily::Nintendo}) {
+            auto expected=choice==ControllerPrompts::Auto?detected:choice==ControllerPrompts::Xbox?input::PadFamily::Xbox:
+                choice==ControllerPrompts::PlayStation?input::PadFamily::PlayStation:input::PadFamily::Nintendo;
+            Check(condemned2::ControllerPromptFamily(detected)==expected,"Guide prompt override preserves Auto detection");
+        }
+        Check(condemned2::GetPromptState().family==condemned2::GetGpsPromptSnapshot().family,"UI and GPU prompt families agree");
+        toml::table persisted;condemned2::SaveInputSettings(&persisted);
+        condemned2::SetInputPreferences(condemned2::DefaultInputPreferences());condemned2::LoadInputSettings(&persisted);
+        Check(condemned2::GetInputPreferences().controller_prompts==choice&&!condemned2::FistUpgradesVisible(),"both cosmetic options survive reload");
+    }
+    cosmetic.controller_prompts=ControllerPrompts(99);
+    Check(!condemned2::SetInputPreferences(cosmetic),"invalid prompt enum rejected");
+    for(auto text:{"controller_prompts=99","controller_prompts=-1","controller_prompts='Xbox'","fist_upgrades_visible='false'"}) {
+        auto invalid=toml::parse(text);condemned2::LoadInputSettings(&invalid);
+        Check(condemned2::GetInputPreferences().controller_prompts==ControllerPrompts::Nintendo&&!condemned2::FistUpgradesVisible(),"invalid cosmetic settings preserve selection");
+    }
+    condemned2::SetInputPreferences(condemned2::DefaultInputPreferences());
+    Check(condemned2::FistUpgradesVisible(),"reset restores visible upgrades");
     using condemned2::InputAction;
     auto index = [](InputAction a) { return size_t(a); };
     Reset(true);

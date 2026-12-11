@@ -223,7 +223,11 @@ struct Harness final : gpu::Context {
         list->RSSetViewports(1,&vp);list->RSSetScissorRects(1,&sc);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);
         gpu::State state{};state.scene_projection={++scene_id,tan_x,tan_x*float(h)/float(w),0,0,10,{0,0,int(w),int(h)},valid,true};
         gpu::ResolveArgs args{};args.source=4;args.dst_format=22;args.rect={0,0,int(w),int(h)};
-        effect.Resolve(*this,state,depth,args);if(duplicate)effect.Resolve(*this,state,depth,args);
+        effect.Resolve(*this,state,depth,args);
+        Check(allocations==0,"base pass only arms AO before lighting");
+        state.scene_projection.lighting_complete=true;
+        effect.Bound(*this,state,&color,&depth);
+        if(duplicate)effect.Bound(*this,state,&color,&depth);
         Check(allocations==((level&&valid)?1u:0u),"AO descriptor allocation tracks enabled eligible scene exactly once");
         auto readable=color.res;auto readstate=color.state;
         if(samples>1) {
@@ -252,6 +256,7 @@ struct Harness final : gpu::Context {
         std::printf("case %ux%u MSAA%u shape=%d quality=%d valid=%d duplicate=%d tanX=%g RGBred min=%u max=%u dark=%u alpha=94\n",w,h,samples,pattern,level,valid,duplicate,tan_x,min,max,dark);std::fflush(stdout);
         std::printf("pixels red corners=%u,%u,%u,%u center=%u changed=%u flat_dark=%u hash=%016llX\n",pixels[0][0],pixels[w-1][0],pixels[(h-1)*w][0],pixels.back()[0],pixels[(h/2)*w+w/2][0],changed,flat_dark,static_cast<unsigned long long>(hash));std::fflush(stdout);
         Check(!alpha_bad,"native alpha unchanged");Check(!bright,"AO cannot brighten native RGB");
+        Check(min>=145,"contact strength preserves at least roughly 71 percent of opaque lighting");
         if(!level||!valid||pattern==2)Check(!changed,"disabled, ineligible and clear scenes unchanged");
         else if(pattern==0) Check(!flat_dark,"flat plane neutral including odd edges and wide/narrow frusta");
         if(level&&valid&&pattern==1)Check(min<198&&dark>10,"concave corner gains measurable contact shading");
@@ -300,7 +305,14 @@ void TestNativePlan() {
     gpu::State state{};
     state.scene_projection={1,1,97.f/129,0,0,10,{0,0,129,97},true,true};
     gpu::ResolveArgs args{};args.source=4;args.dst_format=22;args.rect={0,0,129,97};
-    auto run=[&] { effect.ResolveScene(c,state,depth,&color,args); };
+    auto run=[&] {
+        state.scene_projection.lighting_complete=false;
+        const auto before=c.calls;
+        effect.ResolveScene(c,state,depth,&color,args);
+        Check(c.calls==before,"native base resolve only arms AO");
+        state.scene_projection.lighting_complete=true;
+        effect.BoundScene(c,state,&color,&depth);
+    };
     for(int q:{1,2,3})for(unsigned samples:{1u,2u,4u,8u}) {
         quality=q;depth.samples=color.samples=samples;effect.ResetScene();
         unsigned before=c.calls;run();run();Check(c.calls==before+1,"native AO once per scene");

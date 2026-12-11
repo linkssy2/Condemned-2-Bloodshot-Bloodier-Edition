@@ -3,6 +3,7 @@
 #include "gpu/compiler.h"
 #include "gpu/depth_formats.h"
 #include "core/log.h"
+#include "core/diag.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -14,12 +15,24 @@
 namespace condemned2 {
 namespace {
 using Microsoft::WRL::ComPtr;
+FFX_CACAO_Settings ContactSettings(int quality) {
+    auto settings = FFX_CACAO_DEFAULT_SETTINGS;
+    // Shared world-space tuning for every level and API; cap contact reduction at about 28%.
+    settings.radius = 60.f;
+    settings.shadowMultiplier = 2.f;
+    settings.shadowClamp = .2f;
+    settings.fadeOutFrom = 2000.f;
+    settings.fadeOutTo = 10000.f;
+    settings.qualityLevel = static_cast<FFX_CACAO_Quality>(quality);
+    settings.generateNormals = FFX_CACAO_TRUE;
+    return settings;
+}
 constexpr uint32_t kSrvs = 2, kUavs = 4, kDescriptors = kSrvs + kUavs;
 constexpr const char* kEntries[] = {"ResolveDepth", "ResolveDepthMS", "FFX_CACAO_PrepareNativeDepthsAndMips",
     "FFX_CACAO_PrepareNativeNormals", "FFX_CACAO_GenerateQ0", "FFX_CACAO_GenerateQ1",
     "FFX_CACAO_GenerateQ2", "FFX_CACAO_EdgeSensitiveBlur2", "FFX_CACAO_Apply", "FFX_CACAO_NonSmartApply"};
-// A single triangle, multiplying only RGB of the native base-lighting target.
-// Later additive lights, translucency, the guest HUD and native HDR alpha are preserved.
+// Bounded contact shading of the lit opaque scene, before later scene draws/HUD.
+// Native HDR alpha is preserved.
 constexpr const char* kComposite = R"(
 Texture2D<float> ao : register(t0);
 float4 vs(uint id : SV_VertexID) : SV_Position {
@@ -27,8 +40,8 @@ float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(uv * float2(2,-2) + float2(-1,1), 0, 1);
 }
 float4 ps(float4 pos : SV_Position) : SV_Target {
-    // Keep contact shading restrained in this already-dark game.
-    float visibility = lerp(1.0, ao.Load(int3(int2(pos.xy),0)), 0.65);
+    // CACAO's clamp bounds the contact reduction; open surfaces remain neutral.
+    float visibility = ao.Load(int3(int2(pos.xy),0));
     return float4(visibility.xxx, 1);
 }
 )";
@@ -46,7 +59,7 @@ struct AmbientOcclusion::Impl {
     int quality = 0;
     bool failed = false, reported = false;
     uint32_t width = 0, height = 0;
-    uint64_t last_scene = 0;
+    uint64_t last_scene = 0, armed_scene = 0;
     ComPtr<ID3D12RootSignature> root;
     std::array<ComPtr<ID3D12PipelineState>, 10> compute;
     ComPtr<ID3D12PipelineState> composite;
@@ -61,6 +74,7 @@ struct AmbientOcclusion::Impl {
         }
         width = height = 0;
         last_scene = 0;
+        armed_scene = 0;
     }
     void Fail(gpu::Context& context, const char* reason) {
         LOGR("AO: CACAO disabled for this session: %s; native lighting preserved", reason);
@@ -223,11 +237,7 @@ struct AmbientOcclusion::Impl {
             }
         }
         FFX_CACAO_Constants constants{};
-        auto settings = FFX_CACAO_DEFAULT_SETTINGS;
-        settings.radius = 20.f;
-        settings.fadeOutFrom = 2000.f; settings.fadeOutTo = 10000.f;
-        settings.qualityLevel = static_cast<FFX_CACAO_Quality>(quality);
-        settings.generateNormals = FFX_CACAO_TRUE;
+        const auto settings = ContactSettings(quality);
         FFX_CACAO_BufferSizeInfo sizes{};
         FFX_CACAO_UpdateBufferSizeInfo(width, height, FFX_CACAO_FALSE, &sizes);
         const FFX_CACAO_Matrix4x4 projection{{{1.f/scene.tan_x,0,0,0}, {0,1.f/scene.tan_y,0,0},
@@ -281,6 +291,13 @@ struct AmbientOcclusion::Impl {
         Uav(context, table(11), 0, ao);
         Dispatch(context, table(11), quality == 1 ? 9 : 8, base, (width+7)/8, (height+7)/8);
         Read(context, ao);
+        if (diag::Enabled()) {
+            gpu::Target mask{};
+            mask.res = ao.resource; mask.state = ao.state; mask.fmt = ao.format;
+            mask.w = mask.width = width; mask.h = mask.height = height; mask.samples = 1;
+            context.Capture(mask, "ao_visibility", 1);
+            ao.state = mask.state;
+        }
         Srv(context, table(12), 0, ao.resource.Get(), ao.format);
         context.Transition(color.res.Get(), color.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto* list = context.List();
@@ -295,7 +312,7 @@ struct AmbientOcclusion::Impl {
         context.RestoreGraphicsRoot();
         context.Capture(color, "ao_after", 1);
         if (!reported) {
-            LOGR("AO: FidelityFX CACAO active, quality=%d %ux%u depth_samples=%u near=%g radius=%g (before direct lights/HUD)",
+            LOGR("AO: FidelityFX CACAO active, quality=%d %ux%u depth_samples=%u near=%g radius=%g (after opaque lights, before later scene draws/HUD)",
                 quality,width,height,depth.samples,scene.near_z,settings.radius);
             reported = true;
         }
@@ -338,7 +355,18 @@ void AmbientOcclusion::Resolve(gpu::Context& context, const gpu::State& state, g
     if (!color || !color->res || color->w != depth.w || color->h != depth.h || color->samples != depth.samples ||
         scene.viewport.x1 != 0 || scene.viewport.y1 != 0 || scene.viewport.x2 != int(depth.width) || scene.viewport.y2 != int(depth.height) ||
         args.rect.x1 != 0 || args.rect.y1 != 0 || args.rect.x2 != int(depth.width) || args.rect.y2 != int(depth.height)) return;
+    if (!scene.lighting_complete) { impl_->armed_scene=scene.id; return; }
+    if (impl_->armed_scene!=scene.id) return;
     impl_->Run(context, depth, *color, scene);
     impl_->last_scene = scene.id;
+}
+bool AmbientOcclusion::Bound(gpu::Context& context,const gpu::State& state,gpu::Target* color,gpu::Target* depth) {
+    const auto& scene=state.scene_projection;
+    if(!color || !depth || !scene.lighting_complete || impl_->armed_scene!=scene.id || impl_->last_scene==scene.id) return false;
+    auto tagged=state; tagged.scene_projection.opaque_pass=true;
+    gpu::ResolveArgs args{}; args.source=4; args.dst_format=22; args.rect=scene.viewport;
+    const auto before=impl_->last_scene;
+    Resolve(context,tagged,*depth,args);
+    return impl_->last_scene!=before;
 }
 }

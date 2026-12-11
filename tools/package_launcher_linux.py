@@ -151,6 +151,8 @@ def stage(output, build=None):
     from gi.repository import Gtk, Gdk, PangoCairo, GIRepository
     repository = GIRepository.Repository.get_default()
     package = Package(output)
+    package.file(ROOT / "launcher/linux/recomplauncher.json", "recomplauncher.json")
+    package.file(ROOT / "launcher/linux/recomplauncher.sh", "linux/recomplauncher.sh").chmod(0o755)
     for name in ("launcher.py", "bootstrap.py", "localization.py"):
         package.file(ROOT / "launcher/linux" / name, Path("linux") / name)
     package.file(ROOT / "src/common/ui_text.inc", "linux/ui_text.inc")

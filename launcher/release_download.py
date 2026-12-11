@@ -74,7 +74,7 @@ def owned(name, platform):
         return False
     if name.startswith(("compiler/work/", "game/compiler/work/")) or name in {"compiler/work", "game/compiler/work"}:
         return False
-    if name in MANIFESTS[platform]:
+    if name in MANIFESTS[platform] or name == "recomplauncher.json":
         return True
     if platform == "windows":
         return (name in {"Condemned 2 Bloodier Edition.exe", "Condemned2.exe", "support/Read me.md",

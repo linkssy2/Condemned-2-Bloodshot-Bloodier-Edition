@@ -1,4 +1,5 @@
 #include "hdr_scene.h"
+#include "gpu/hdr_output.h"
 #include "core/log.h"
 #include <algorithm>
 #include <cstring>
@@ -74,11 +75,12 @@ bool TransformHdrPixelSource(const uint32_t* code,size_t count,std::string& sour
     }
     if(program!=HdrProgram::Film)return true;
     const std::string from="float4 ft = t0.Sample(s0, uv);";
-    const std::string to=from+"\n            if (g_ext.z == 1.0) ft.rgb = saturate(ft.rgb);";
+    const std::string to=from+"\n            if (g_ext.z == 1.0) ft.rgb = C2HdrSampleSdr(t0, s0, uv, size).rgb;";
     size_t found=0,at=0;
     while((at=source.find(from,at))!=std::string::npos){++found;at+=from.size();}
     if(found!=5){LOGR("HDR: refused changed native film shader layout (%zu samples)",found);return false;}
     at=0;while((at=source.find(from,at))!=std::string::npos){source.replace(at,from.size(),to);at+=to.size();}
+    source.insert(0,gpu::kHdrPresentationHlsl);
     return true;
 }
 bool HdrScene::Same(const gpu::Surface&a,const gpu::Surface&b) const {

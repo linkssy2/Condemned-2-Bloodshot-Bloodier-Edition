@@ -357,7 +357,17 @@ float4 resolve(O i) : SV_Target {
     if(colour.x > 0.5) c.a = round(saturate(c.a)*255.0)/255.0;
 #if DISPLAY_GAMMA
     float3 original = c.rgb;
-    float3 p = saturate(c.rgb) * 255;
+    float4 reference = c;
+#if FILTER && !MS
+    if (hdr_params.x > 0.5 && hdr_params.y > 0.5) {
+        reference = C2HdrSampleSdr(img, ls, i.uv / size, size);
+        reference = opts.y != 0 ? 1 - reference.xxxx : reference;
+        reference.rgb *= opts.z != 0 ? opts.z : 1;
+        reference *= opts.w != 0 ? opts.w : 1;
+        reference = Swizzle(reference);
+    }
+#endif
+    float3 p = saturate(reference.rgb) * 255;
     uint3 lo = uint3(p), hi = min(lo + 1, 255);
     float3 t = p - lo;
     c.r = lerp(gamma_ramp[lo.r].r, gamma_ramp[hi.r].r, t.r);
@@ -369,7 +379,7 @@ float4 resolve(O i) : SV_Target {
 }
 #if !MS
 float4 ao_composite(O i) : SV_Target {
-    float visibility=lerp(1.0,img.Load(int3(int2(i.p.xy),0)).r,0.65);
+    float visibility=img.Load(int3(int2(i.p.xy),0)).r;
     return float4(visibility.xxx,1);
 }
 float4 ui_composite(O i) : SV_Target {

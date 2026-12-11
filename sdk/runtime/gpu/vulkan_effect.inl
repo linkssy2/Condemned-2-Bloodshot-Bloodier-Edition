@@ -13,6 +13,7 @@ void VulkanBackend::DropEffect() {
     e={};
 }
 bool VulkanBackend::ExecuteEffect(const ComputeEffect& plan,const gpu::Target& depth,const gpu::Target& color) {
+    HitchScope trace(g_hitch.ao);
     auto find=[&](const gpu::Target& t)->Target* {
         const auto& s=t.surface;
         auto i=targets_.find(TargetMapKey(s.base,s.format,s.samples,t.depth,t.width,t.key));
@@ -74,6 +75,7 @@ bool VulkanBackend::ExecuteEffect(const ComputeEffect& plan,const gpu::Target& d
         if(!EnsurePass(Pass::Ao,destination->fmt,destination->samples))return false;
         e.id=plan.id;e.w=depth.w;e.h=depth.h;
     }
+    if(cap_) CapSave(*destination,"ao_before");
     std::vector<Alloc> constants;
     for(const auto& data:plan.constants) {
         auto a=Take(CurrentFrame().consts,data.size(),ubo_align_);if(!a.cpu)return false;
@@ -109,5 +111,7 @@ bool VulkanBackend::ExecuteEffect(const ComputeEffect& plan,const gpu::Target& d
     auto& output=e.textures[plan.output];Transition(output,kReadOnly);
     PassConstants c;VkViewport vp{0,0,float(color.w),float(color.h),0,1};RECT sc{0,0,LONG(color.w),LONG(color.h)};
     RunPass(Pass::Ao,destination->img,destination->img.attach,destination->fmt,output.view,c,vp,sc,destination->samples);
-    EndRendering();Unbind();return true;
+    EndRendering();Unbind();
+    if(cap_) CapSave(*destination,"ao_after");
+    Unbind();return true;
 }

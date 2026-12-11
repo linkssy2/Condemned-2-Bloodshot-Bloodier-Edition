@@ -116,6 +116,8 @@ namespace Condemned2
                 foreach(string name in new[]{"IsoName","UpdateName"})
                     Check(Find<TextBlock>(ui,name).Text=="File selected" && Find<TextBlock>(ui,name).ToolTip==null,"source filenames stay out of the menu and tooltips");
                 Check(Find<TextBlock>(ui,"UpdateDetail").Text=="Unsupported title update SHA256.","short source labels preserve validation errors");
+                ui.ApplyEvent(Row("event","status","iso",Row("path",@"E:\private\extracted game","kind","folder","valid",true,"message","Extracted game folder found.")));
+                Check(Find<TextBlock>(ui,"IsoName").Text=="Folder selected" && Find<TextBlock>(ui,"IsoName").ToolTip==null,"extracted source has a distinct private label");
                 ui.ApplyEvent(Row("event","status","iso",Row("path","","valid",false)));
                 Check(Find<TextBlock>(ui,"IsoName").Text=="Not found","missing source remains distinguishable");
                 ui.ApplyEvent(Row("event","status","ready",true)); Check(!ui.Ready,"status alone cannot authorize Play");
@@ -137,8 +139,10 @@ namespace Condemned2
                     Check(Find<Button>(view,"PrimaryButton").IsEnabled==(state!="preparing"),state+" action availability");
                     Check(Find<Button>(view,"CancelButton").Visibility==(state=="preparing"?Visibility.Visible:Visibility.Collapsed),state+" cancel visibility");
                     Check(Find<Border>(view,"ErrorPanel").Visibility==(state=="error"?Visibility.Visible:Visibility.Collapsed),state+" error visibility");
-                    foreach(string name in new[]{"PrimaryButton","BrowseIsoButton","BrowseUpdateButton","RefreshButton","CheckUpdatesButton","ReduceMotion","DiagnosticRun"})
+                    foreach(string name in new[]{"PrimaryButton","BrowseIsoButton","BrowseGameFolderButton","BrowseUpdateButton","RefreshButton","CheckUpdatesButton","ReduceMotion","DiagnosticRun"})
                         Check(Find<Control>(view,name).Focusable,name+" keyboard accessible");
+                    Check(Find<Button>(view,"BrowseGameFolderButton").IsEnabled==(state!="preparing"),state+" folder chooser availability");
+                    Check(!String.IsNullOrEmpty(AutomationProperties.GetName(Find<Button>(view,"BrowseGameFolderButton"))),"folder chooser accessible name");
                     Check(!String.IsNullOrEmpty(AutomationProperties.GetName(Find<Button>(view,"PrimaryButton"))),"primary accessible name");
                     view.RenderSnapshot(Path.Combine(fixture,state+".png"),state);
                     Check(new FileInfo(Path.Combine(fixture,state+".png")).Length>10000,"real WPF snapshot "+state);
@@ -217,6 +221,11 @@ namespace Condemned2
                 File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(fixture,"payload","python","python.exe"));
                 File.WriteAllText(Path.Combine(fixture,"payload","setup_backend.py"),"fixture only");
                 var worker=Launcher.Worker(fixture,"status",@"E:\disc image.iso",null,null);
+                Check(worker.Arguments.Contains(" --iso "+Launcher.Quote(@"E:\disc image.iso")) && !worker.Arguments.Contains("--game-folder"),"ISO selection keeps existing worker option");
+                string extracted=Path.Combine(fixture,"extracted game folder"); Directory.CreateDirectory(extracted);
+                var folderWorker=Launcher.Worker(fixture,"prepare",extracted,@"E:\title update",null);
+                Check(folderWorker.Arguments.Contains(" --game-folder "+Launcher.Quote(extracted)) && !folderWorker.Arguments.Contains(" --iso "),"folder selection uses the quoted game-folder option");
+                Check(folderWorker.Arguments.Contains(" --tu "+Launcher.Quote(@"E:\title update")),"folder preparation retains the title update");
                 Check(!Launcher.Worker(fixture,"launch",null,null,null).Arguments.Contains("--diagnostics"),"ordinary Play has no diagnostic option");
                 Check(Launcher.Worker(fixture,"launch",null,null,null,true).Arguments.EndsWith(" --diagnostics"),"checked diagnostic run reaches game launch");
                 foreach(string action in new[]{"status","check","prepare"})
@@ -285,6 +294,9 @@ namespace Condemned2
                     Localization.ReadLanguage(fixture);
                     var button=Find<Button>(renamed,"PrimaryButton");Localization.Track(button);
                     Check(button.Content.ToString()==choice[1],"launcher follows root game language and can return to English");
+                    var folderButton=Find<Button>(renamed,"BrowseGameFolderButton");Localization.Track(folderButton);
+                    Check(folderButton.Content.ToString()==Localization.Text("Choose game _folder"),"folder action follows the selected language");
+                    Check(AutomationProperties.GetName(folderButton)==Localization.Text("Choose the extracted folder containing default.xex."),"folder action accessible name follows the selected language");
                     button.Content="Try again";Check(button.Content.ToString()==Localization.Text("Try again"),"status changes translate immediately");
                     button.Content="Play";
                     Check(Localization.Text("85% / user-profile-123") == "85% / user-profile-123","runtime values and identifiers stay intact");

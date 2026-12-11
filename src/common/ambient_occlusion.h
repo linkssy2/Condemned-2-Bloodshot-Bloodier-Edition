@@ -14,6 +14,8 @@ public:
     void Resolve(gpu::Context&, const gpu::State&, gpu::Target&, const gpu::ResolveArgs&);
     void ResolveScene(gpu::SceneContext&, const gpu::State&, gpu::Target&, gpu::Target*, const gpu::ResolveArgs&);
     void ResetScene();
+    bool Bound(gpu::Context&, const gpu::State&, gpu::Target*, gpu::Target*);
+    bool BoundScene(gpu::SceneContext&, const gpu::State&, gpu::Target*, gpu::Target*);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

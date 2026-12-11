@@ -48,7 +48,16 @@ float4 ps(O i) : SV_Target {
 #endif
 #if DISPLAY_GAMMA
     float3 original = c.rgb;
-    float3 p = saturate(c.rgb) * 255;
+    float4 reference = c;
+#if HDR_OUTPUT && FILTER && !MS
+    if (hdr_params.x != 0 && hdr_params.y > 0.5) {
+        reference = C2HdrSampleSdr(img, ls, i.uv / size, size);
+        reference = opts.y != 0 ? 1 - reference.xxxx : reference;
+        reference.rgb *= opts.z != 0 ? opts.z : 1;
+        reference *= opts.w != 0 ? opts.w : 1;
+    }
+#endif
+    float3 p = saturate(reference.rgb) * 255;
     uint3 lo = uint3(p), hi = min(lo + 1, 255);
     float3 t = p - lo;
     c.r = lerp(gamma_ramp[lo.r].r, gamma_ramp[hi.r].r, t.r);

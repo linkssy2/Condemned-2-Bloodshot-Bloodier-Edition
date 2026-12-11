@@ -42,6 +42,7 @@ int main() {
             if(!gpu::CompileHlsl(source,profile,bytes,target)) {
                 std::fprintf(stderr,"shader %zu target %u failed\n",count,unsigned(target)); return 1;
             }
+
         }
         ++count;
         if(count%100==0) { std::printf("Compiled %zu game shaders for all targets\n",count); std::fflush(stdout); }

@@ -1,4 +1,5 @@
 #include "gpu/shaders.h"
+#include "gpu/spot_shadow_shader.h"
 #include "core/log.h"
 
 #include <algorithm>
@@ -1164,6 +1165,32 @@ std::string TranslateShader(ShaderStage stage, const uint32_t* code, size_t dwor
     info = {};
     if (!ValidShaderTarget(target)) return {};
     auto source = Translator(stage, code, dwords, opt, info, target).Translate();
+    if (opt.spot_shadow) {
+        if (target != ShaderTarget::Dxil || opt.spot_shadow > 2) return {};
+        auto replace = [&](const char* from, const std::string& to) {
+            const auto at=source.find(from);
+            if(at==std::string::npos || source.find(from,at+1)!=std::string::npos)return false;
+            source.replace(at,std::char_traits<char>::length(from),to);return true;
+        };
+        source=std::string(kSpotShadowProjection)+source;
+        if(stage==ShaderStage::Vertex) {
+            if(opt.spot_shadow==1) {
+                if(!replace("    v.pos = pos;", "    v.pos = SpotProject(o_pos);\n    v.clip0=0; v.clip1=0;"))return {};
+                // Use the normalized console clip position, before host viewport/depth conversion.
+                if(!replace("    pos.xyz = pos.xyz * g_ndc_scale.xyz + g_ndc_offset.xyz * pos.w;",
+                            "    float4 shadowClip=pos;\n    pos.xyz = pos.xyz * g_ndc_scale.xyz + g_ndc_offset.xyz * pos.w;"))return {};
+                if(!replace("SpotProject(o_pos)","SpotProject(shadowClip)"))return {};
+            } else {
+                if(!replace("    float4 pos : SV_Position;","    float4 pos : SV_Position;\n    float4 shadow : TEXCOORD16;"))return {};
+                if(!replace("    pos.xyz = pos.xyz * g_ndc_scale.xyz + g_ndc_offset.xyz * pos.w;",
+                            "    v.shadow=SpotProject(pos);\n    pos.xyz = pos.xyz * g_ndc_scale.xyz + g_ndc_offset.xyz * pos.w;"))return {};
+            }
+        } else if(opt.spot_shadow==2) {
+            source.insert(std::char_traits<char>::length(kSpotShadowProjection),kSpotShadowReceiver);
+            if(!replace("    float4 pos : SV_Position;","    float4 pos : SV_Position;\n    float4 shadow : TEXCOORD16;"))return {};
+            if(!replace("    POut o;","    oC[0].rgb *= SpotVisibility(i.shadow);\n    POut o;"))return {};
+        }
+    }
     if (stage == ShaderStage::Pixel && g_shader_hooks &&
         !g_shader_hooks->TransformPixelSource(code, dwords, source)) return {};
     return source;

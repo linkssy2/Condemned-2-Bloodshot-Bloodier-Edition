@@ -1,0 +1,205 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "linkssy2/Condemned-2-Bloodshot-Bloodier-Edition",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Condemned 2 Bloodshot Xbox 360 disc image",
+      "help": "Use your own supported region-free disc dump. Setup verifies the game files.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "update",
+      "role": "update",
+      "label": "Supported title update",
+      "help": "Choose the title-update file used by Bloodier Edition. Setup verifies its SHA-256.",
+      "formats": [
+        {
+          "type": "file"
+        }
+      ]
+    }
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{install}/assets"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}/launcher/logs"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "id": "fps_cap",
+      "label": "Frame limit",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Uncapped",
+          "set": {
+            "fps_cap": "0"
+          }
+        },
+        {
+          "label": "30 FPS",
+          "set": {
+            "fps_cap": "30"
+          }
+        },
+        {
+          "label": "60 FPS",
+          "set": {
+            "fps_cap": "60"
+          }
+        },
+        {
+          "label": "85 FPS",
+          "set": {
+            "fps_cap": "85"
+          }
+        },
+        {
+          "label": "120 FPS",
+          "set": {
+            "fps_cap": "120"
+          }
+        },
+        {
+          "label": "144 FPS",
+          "set": {
+            "fps_cap": "144"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "vsync": "true"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hdr",
+      "label": "HDR",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "hdr": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "hdr": "true"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ambient_occlusion",
+      "label": "Ambient occlusion (CACAO)",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "ambient_occlusion": "0"
+          }
+        },
+        {
+          "label": "Low",
+          "set": {
+            "ambient_occlusion": "1"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "ambient_occlusion": "2"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "ambient_occlusion": "3"
+          }
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "support/payload/python/python.exe"
+    ],
+    "args": [
+      "-B",
+      "{install}/support/payload/setup_backend.py",
+      "--root={install}",
+      "--recomplauncher",
+      "launch"
+    ]
+  },
+  "prepare": {
+    "program": [
+      "support/payload/python/python.exe"
+    ],
+    "args": [
+      "-B",
+      "{install}/support/payload/setup_backend.py",
+      "--root={install}",
+      "--recomplauncher",
+      "prepare",
+      "--iso={input:game}",
+      "--tu={input:update}"
+    ],
+    "label": "Verify your disc, prepare game code and shaders",
+    "keeps_copy": true,
+    "done": [
+      "{install}/game/Condemned2.dll",
+      "{install}/game/cache/shaders.bin"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [
+        {
+          "path": "{install}/game/settings.toml"
+        }
+      ]
+    }
+  ],
+  "saves": [
+    "{install}/game/hdd",
+    "{install}/game/settings.toml"
+  ]
+}

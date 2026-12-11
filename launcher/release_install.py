@@ -356,6 +356,8 @@ def process_running(pid):
 
 
 def prepare(root, selected, version, notify=emit, cancel=lambda: None):
+    if os.environ.get("RECOMPLAUNCHER") == "1":
+        raise ValueError("Updates are managed by RecompLauncher.")
     root = root_path(root)
     stage = download.safe(root, STAGE)
     if stage.exists():

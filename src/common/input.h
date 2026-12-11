@@ -49,11 +49,14 @@ enum class InputAction : uint32_t {
 };
 inline constexpr size_t kInputActionCount = size_t(InputAction::Count);
 struct InputBinding { uint32_t primary = 0, alternate = 0; };
+enum class ControllerPrompts : uint32_t { Auto, Xbox, PlayStation, Nintendo };
 struct InputPreferences {
     float sensitivity = 0.002f;
     bool invert_y = false;
     bool auto_aim = true;
     std::array<InputBinding, kInputActionCount> bindings{};
+    ControllerPrompts controller_prompts = ControllerPrompts::Auto;
+    bool fist_upgrades_visible = true;
 };
 // First keyboard binding, excluding mouse buttons; zero means unbound.
 uint32_t KeyboardBindingKey(const InputPreferences& preferences, InputAction action);
@@ -78,6 +81,8 @@ GpsPromptSnapshot GetGpsPromptSnapshot();
 InputPreferences DefaultInputPreferences();
 InputPreferences GetInputPreferences();
 bool AutoAimEnabled();
+bool FistUpgradesVisible(); // Lock-free cosmetic policy; never changes upgrade levels.
+input::PadFamily ControllerPromptFamily(input::PadFamily detected);
 // Physical Use hold only; no tap latch or native edge consumption. Primary
 // controller A and bound keys release across focus/menu/tutorial transitions.
 bool InteractHeld();

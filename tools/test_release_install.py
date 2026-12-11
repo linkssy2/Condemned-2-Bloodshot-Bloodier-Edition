@@ -101,6 +101,42 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(update.cleanup(self.root))
         self.assertFalse((self.root / update.STAGE).exists())
 
+    def test_folder_source_and_installation_metadata_survive_package_update(self):
+        installed = "assets/.installed/" + "a" * 32
+        source_files = {
+            "assets/Disc/default.xex": b"original executable",
+            "assets/Disc/Layer00.Arch00": b"original archive",
+            "assets/Disc/$systemupdate/su20076000_00000000": b"original console update",
+        }
+        manifest = json.dumps(dict(schema=1, title_id="534507EF", source_kind="folder",
+                                   iso="assets/Disc", tu="assets/TU_supported")).encode()
+        preserved = dict(source_files, **{
+            "assets/TU_supported": b"original title update",
+            installed + "/default.xex": b"installed updated executable",
+            installed + "/Layer00.Arch00": b"installed archive",
+            installed + "/.setup-manifest.json": manifest,
+            "launcher/active.json": json.dumps(dict(game=installed,
+                manifest_sha256=hashlib.sha256(manifest).hexdigest())).encode(),
+            "game/hdd/save.bin": b"folder install checkpoint",
+            "game/settings.toml": b"folder install settings",
+        })
+        (self.root / "assets/My disc.iso").unlink()
+        for name, contents in preserved.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+            for platform in ("windows", "linux"):
+                self.assertFalse(update.download.owned(name, platform), (platform, name))
+        value, _ = self.prepare()
+        self.assertTrue(set(preserved).isdisjoint(value["files"]))
+        self.assertEqual(update.apply(self.root), "0.3")
+        self.assertEqual((self.root / "game/Condemned2.exe").read_bytes(), b"new game")
+        update.retire(self.root)
+        self.assertTrue(update.cleanup(self.root))
+        for name, contents in preserved.items():
+            self.assertEqual((self.root / name).read_bytes(), contents, name)
+        self.assertFalse((self.root / "assets/My disc.iso").exists())
+
     def test_recovery_runner_preserves_python_subdirectories(self):
         value, _ = self.prepare()
         for name in ("python/Lib/os.py", "python/DLLs/_ssl.pyd", "python/python312._pth"):

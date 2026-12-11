@@ -269,6 +269,97 @@ class SetupTests(unittest.TestCase):
 
     def prepare(self): return self.service.prepare(self.iso,self.tu)
 
+    def extracted_folder(self, destination=None, upper=False):
+        folder = destination or self.external / "extracted disc"
+        for name, data in FILES.items():
+            path = folder / (name.upper() if upper else name)
+            path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data)
+        return folder
+
+    def test_extracted_folder_copies_verified_files_and_preserves_source(self):
+        folder = self.extracted_folder(upper=True)
+        nested = folder / "GAME" / "nested.bin"; nested.parent.mkdir(); nested.write_bytes(b"nested asset")
+        self.expected["game/nested.bin"] = dict(path="game/nested.bin", size=12, sha256=sha(b"nested asset"))
+        (folder / "unrelated.txt").write_bytes(b"do not import")
+        before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        status = self.service.status(folder, self.tu)
+        self.assertTrue(status["iso"]["valid"]); self.assertEqual(status["iso"]["kind"], "folder")
+        self.assertFalse((self.root / "assets").exists())
+        with patch.object(self.service, "inspect_iso", side_effect=AssertionError("folder must not read an ISO")):
+            self.assertTrue(self.service.prepare(folder, self.tu)["ready"])
+        stage = self.root / self.active()["game"]
+        self.assertEqual((stage / "game/nested.bin").read_bytes(), b"nested asset")
+        self.assertFalse((stage / "unrelated.txt").exists())
+        self.assertEqual(before, {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()})
+        manifest = backend.read_json(stage / ".setup-manifest.json")
+        self.assertEqual(manifest["source_kind"], "folder"); self.assertEqual(manifest["iso"], str(folder))
+        self.assertEqual(self.service.discover("iso"), folder)
+        self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    def test_extracted_folder_discovery_direct_nested_and_ambiguous(self):
+        folder = self.extracted_folder(self.root / "assets" / "disc", upper=True)
+        self.assertEqual(self.service.discover("iso"), folder)
+        self.extracted_folder(self.root / "assets")
+        with self.assertRaisesRegex(backend.SetupError, "More than one"):
+            self.service.discover("iso")
+        self.assertEqual(self.service.discover("iso", folder), folder)
+        (folder / "DEFAULT.XEX").unlink()
+        self.assertEqual(self.service.discover("iso"), self.root / "assets")
+        (self.root / "assets" / "disc.iso").write_bytes(self.iso.read_bytes())
+        with self.assertRaisesRegex(backend.SetupError, "More than one"):
+            self.service.discover("iso")
+
+    def test_incomplete_or_wrong_extracted_disc_rejected_before_installation(self):
+        folder = self.extracted_folder()
+        (folder / "autoexec.cfg").unlink()
+        with self.assertRaisesRegex(backend.SetupError, "incomplete"):
+            self.service.prepare(folder, self.tu)
+        self.assertFalse((self.root / "assets/.installed").exists())
+        self.extracted_folder(); (folder / "default.xex").write_bytes(b"XEX2modified")
+        with self.assertRaisesRegex(backend.SetupError, "supported Condemned 2 edition"):
+            self.service.prepare(folder, self.tu)
+        self.assertEqual(self.helpers, [])
+
+    def test_corrupt_extracted_archive_preserves_existing_install_and_source(self):
+        self.prepare(); active = (self.service.state / "active.json").read_bytes()
+        folder = self.extracted_folder()
+        archive = folder / "Layer01.Arch02"; archive.write_bytes(b"!" * archive.stat().st_size)
+        with self.assertRaisesRegex(backend.SetupError, "Disc file failed verification"):
+            self.service.prepare(folder, self.tu)
+        self.assertEqual((self.service.state / "active.json").read_bytes(), active)
+        self.assertEqual(archive.read_bytes(), b"!" * len(FILES["Layer01.Arch02"]))
+        self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
+
+    def test_extracted_source_size_change_during_import_is_rejected(self):
+        folder = self.extracted_folder(); pending = self.service.pending_stage
+        def change_source():
+            stage = pending(); (folder / "Layer01.Arch02").write_bytes(b"changed")
+            return stage
+        with patch.object(self.service, "pending_stage", side_effect=change_source):
+            with self.assertRaisesRegex(backend.SetupError, "Extracted source changed"):
+                self.service.prepare(folder, self.tu)
+        self.assertFalse((self.service.state / "active.json").exists()); self.assert_userdata()
+
+    def test_extracted_copy_cancellation_resumes_safely(self):
+        folder = self.extracted_folder()
+        with patch.object(backend.CheckedReader, "read", side_effect=backend.Cancelled("cancelled")):
+            with self.assertRaises(backend.Cancelled): self.service.prepare(folder, self.tu)
+        self.assertFalse((self.service.state / "active.json").exists())
+        self.assertFalse(list((self.root / "assets").rglob(".xdvdfs-*")))
+        self.assertTrue(self.service.prepare(folder, self.tu)["ready"])
+        self.assertEqual((folder / "default.xex").read_bytes(), BASE); self.assert_userdata()
+
+    @unittest.skipUnless(backend.LINUX, "Case collisions and symlinks on Linux")
+    def test_extracted_case_collision_and_redirected_file_rejected(self):
+        folder = self.extracted_folder(); (folder / "DEFAULT.XEX").write_bytes(BASE)
+        with self.assertRaisesRegex(backend.SetupError, "Ambiguous"):
+            self.service.prepare(folder, self.tu)
+        (folder / "DEFAULT.XEX").unlink(); (folder / "autoexec.cfg").unlink()
+        (folder / "autoexec.cfg").symlink_to(self.iso)
+        with self.assertRaisesRegex(backend.SetupError, "linked or redirected"):
+            self.service.prepare(folder, self.tu)
+        self.assertFalse((self.service.state / "active.json").exists())
+
     def active(self): return backend.read_json(self.root/".launcher/active.json")
 
     def assert_userdata(self):
@@ -704,6 +795,17 @@ raise SystemExit("interruption point was not reached")
         self.assertEqual(self.service.discover("tu"),self.root/"assets/update.bin")
         self.assert_userdata()
 
+    def test_folder_cli_routes_prepare_and_rejects_conflicting_sources(self):
+        folder = self.extracted_folder()
+        with patch.object(backend, "Backend", return_value=self.service), patch.object(backend, "emit"):
+            self.assertEqual(backend.main(["prepare", "--game-folder", str(folder), "--tu", str(self.tu)]), 0)
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+        with patch.object(backend, "Backend") as create, patch.object(sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as rejected:
+                backend.main(["prepare", "--game-folder", str(folder), "--iso", str(self.iso)])
+        self.assertEqual(rejected.exception.code, 2)
+        create.assert_not_called()
+
     def test_repeated_updates_keep_one_generation_and_preserve_user_sources(self):
         for _ in range(3):
             self.assertTrue(self.prepare()["ready"])
@@ -718,8 +820,8 @@ raise SystemExit("interruption point was not reached")
         # Explicit Prepare still recompiles even when runtime readiness was already true.
         self.assertEqual(self.helpers.count("compiling"), 3)
 
-    def runtime_update_fixture(self, remove_sources=True):
-        self.prepare()
+    def runtime_update_fixture(self, remove_sources=True, source=None):
+        self.service.prepare(source or self.iso, self.tu)
         # 0.2.1 records have no commit identity. Their supported retail data can
         # still be reused without mistaking that old pointer for a new commit.
         active = backend.read_json(self.service.state / "active.json")
@@ -750,7 +852,7 @@ raise SystemExit("interruption point was not reached")
         self.service.run_helper = revised
         if remove_sources:
             for path in (self.iso, self.tu, self.root / "assets/owned.iso", self.root / "assets/update.bin"):
-                path.unlink()
+                path.unlink(missing_ok=True)
         return stage, before
 
     def assert_retail_unchanged(self, stage, before):
@@ -770,6 +872,37 @@ raise SystemExit("interruption point was not reached")
         self.assertTrue(self.service.install_state(deep=True)["ready"])
         self.assert_retail_unchanged(stage, before); self.assert_userdata()
         self.assertIn("commit_id", backend.read_json(self.service.state / "active.json"))
+
+    def test_folder_runtime_update_reuses_data_after_originals_removed(self):
+        folder = self.extracted_folder()
+        stage, before = self.runtime_update_fixture(source=folder)
+        self.assertTrue(folder.resolve().is_relative_to(self.folder.resolve())); shutil.rmtree(folder)
+        with patch.object(self.service, "discover", side_effect=AssertionError("must not require original folder")), \
+             patch.object(backend.disc, "extract_file", side_effect=AssertionError("must not recopy game data")), \
+             patch.object(backend.update, "extract", side_effect=AssertionError("must not reapply title update")):
+            self.assertTrue(self.service.prepare(folder, self.root / "assets/update.bin")["ready"])
+        self.assertEqual(self.helpers, ["shaders", "compiling"])
+        self.assert_retail_unchanged(stage, before); self.assert_userdata()
+        manifest = backend.read_json(stage / ".setup-manifest.json")
+        self.assertEqual(manifest["source_kind"], "folder"); self.assertEqual(manifest["iso"], str(folder))
+        self.assertTrue(self.service.install_state(deep=True)["ready"])
+
+    def test_folder_install_remains_portable_and_update_respects_new_choice(self):
+        folder = self.extracted_folder(self.root / "assets/disc")
+        stage, before = self.runtime_update_fixture(source=folder, remove_sources=False)
+        relative = stage.relative_to(self.root)
+        moved = self.root.with_name("moved portable")
+        self.assertTrue(moved.resolve().is_relative_to(self.folder.resolve()))
+        self.root.rename(moved); self.root = moved
+        helper = self.service.run_helper
+        self.service = backend.Backend(moved); self.service.run_helper = helper
+        self.assertEqual(self.service.discover("iso"), moved / "assets/disc")
+        bad = self.extracted_folder(); (bad / "default.xex").write_bytes(b"XEX2modified")
+        with self.assertRaisesRegex(backend.SetupError, "supported Condemned 2 edition"):
+            self.service.prepare(bad, self.tu)
+        self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
+        self.assertTrue(self.service.prepare(moved / "assets/disc", moved / "assets/update.bin")["ready"])
+        self.assert_retail_unchanged(moved / relative, before); self.assert_userdata()
 
     def test_runtime_update_reuses_frontend_autodetected_source_paths(self):
         stage, before = self.runtime_update_fixture(remove_sources=False)

@@ -10,6 +10,7 @@
 #include "gpu/ui_textures.h"
 #include "gpu/backend_common.h"
 #include "gpu/compiler.h"
+#include "gpu/depth_formats.h"
 #include "gpu/latency.h"
 #include "gpu/shaders.h"
 #include "gpu/texturedumper.h"
@@ -71,7 +72,6 @@ constexpr uint32_t kPassViews = 9;    // t0 to t8
 constexpr uint32_t kPassSamplers = 2;  // s0 and s1
 constexpr uint32_t kQueries = 16384;  // per draw occlusion queries in flight, several frames of counted draws
 constexpr VkFormat kSwapFormat = VK_FORMAT_B8G8R8A8_UNORM;
-constexpr VkFormat kDepthFormat = kVulkanDepthFormat;
 constexpr VkImageLayout kAttachment = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
 constexpr VkImageLayout kReadOnly = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
 constexpr VkImageLayout kCopySource = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -105,6 +105,8 @@ static_assert(sizeof(FlowConstants) <= 256 && sizeof(DrawConstants) <= 512 && 32
 
 VkFormat Vk(DXGI_FORMAT f) {
     switch (f) {
+        case DXGI_FORMAT_D24_UNORM_S8_UINT: return VK_FORMAT_D24_UNORM_S8_UINT;
+        case DXGI_FORMAT_D32_FLOAT_S8X24_UINT: return VK_FORMAT_D32_SFLOAT_S8_UINT;
         case DXGI_FORMAT_R8G8B8A8_UNORM:
         case DXGI_FORMAT_R8G8B8A8_TYPELESS: return VK_FORMAT_R8G8B8A8_UNORM;
         case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: return VK_FORMAT_R8G8B8A8_SRGB;
@@ -689,7 +691,17 @@ float4 resolve(O i) : SV_Target {
     if(colour.x > 0.5) c.a = round(saturate(c.a)*255.0)/255.0;
 #if DISPLAY_GAMMA
     float3 original = c.rgb;
-    float3 p = saturate(c.rgb) * 255;
+    float4 reference = c;
+#if FILTER && !MS
+    if (hdr_params.x > 0.5 && hdr_params.y > 0.5) {
+        reference = C2HdrSampleSdr(img, ls, i.uv / size, size);
+        reference = opts.y != 0 ? 1 - reference.xxxx : reference;
+        reference.rgb *= opts.z != 0 ? opts.z : 1;
+        reference *= opts.w != 0 ? opts.w : 1;
+        reference = Swizzle(reference);
+    }
+#endif
+    float3 p = saturate(reference.rgb) * 255;
     uint3 lo = uint3(p), hi = min(lo + 1, 255);
     float3 t = p - lo;
     c.r = lerp(gamma_ramp[lo.r].r, gamma_ramp[hi.r].r, t.r);
@@ -701,7 +713,7 @@ float4 resolve(O i) : SV_Target {
 }
 #if !MS
 float4 ao_composite(O i) : SV_Target {
-    float visibility=lerp(1.0,img.Load(int3(int2(i.p.xy),0)).r,0.65);
+    float visibility=img.Load(int3(int2(i.p.xy),0)).r;
     return float4(visibility.xxx,1);
 }
 float4 ui_composite(O i) : SV_Target {
@@ -750,6 +762,21 @@ struct Perf {
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 };
 Perf g_perf;
+
+// Opt-in CPU attribution. These durations include driver calls, not GPU execution time.
+struct HitchTrace {
+    double pipeline=0, shader=0, ao=0, wait=0, cache=0;
+    uint32_t pipelines=0;
+    std::chrono::steady_clock::time_point start{};
+};
+HitchTrace g_hitch;
+struct HitchScope {
+    double& total;
+    bool enabled=diag::Enabled();
+    std::chrono::steady_clock::time_point start{};
+    explicit HitchScope(double& value):total(value) { if(enabled)start=std::chrono::steady_clock::now(); }
+    ~HitchScope() { if(enabled)total+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count(); }
+};
 
 void LogPerf() {
     Perf& p = g_perf;
@@ -1752,6 +1779,7 @@ void VulkanBackend::LoadPipelineCache() {
 // written whole through a temporary file, so a crash mid write keeps the last one; on a build thread unless waited
 // for, one write at a time as the build threads may hold two
 void VulkanBackend::SavePipelineCache(bool wait) {
+    HitchScope trace(g_hitch.cache);
     size_t size = 0;
     if (!cache_ || vkGetPipelineCacheData(device_, cache_, &size, nullptr) != VK_SUCCESS || !size) return;
     auto data = std::make_shared<std::vector<char>>(size);
@@ -1783,7 +1811,7 @@ void VulkanBackend::SavePipelineCache(bool wait) {
 
 bool VulkanBackend::CreateImage(const ImageDesc& d, Image& out) {
     out = {};
-    bool depth = d.format == kDepthFormat;
+    bool depth = VulkanDepthFormat(d.format);
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.flags = d.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     if (d.mutable_format) ci.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
@@ -2046,6 +2074,7 @@ uint64_t VulkanBackend::Completed() {
 // after a lost GPU nothing it was given finishes
 void VulkanBackend::WaitValue(uint64_t v) {
     if (lost_ || v <= Completed()) return;
+    HitchScope trace(g_hitch.wait);
     VkSemaphoreWaitInfo wi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
     wi.semaphoreCount = 1;
     wi.pSemaphores = &timeline_;
@@ -2278,7 +2307,7 @@ Target* VulkanBackend::EnsureTarget(const Edram& sf, bool depth, uint32_t width,
     t.width = width;
     t.height = std::max(height, old.height);
     t.scale = EdgeScale(scale_, t.width, t.height);
-    t.scene_format = depth ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : ColorFormat(sf.format);
+    t.scene_format = depth ? DepthViewFormat(sf.format) : ColorFormat(sf.format);
     if(g_extension) {
         g_extension->MakeTarget(surface,depth,guest_w_,guest_h_,t.scale,t.scene_format);
         g_extension->TargetSamples(surface,depth,t.samples);
@@ -2320,9 +2349,9 @@ bool VulkanBackend::MakeTargetImage(Target& t) {
     d.h = std::max(t.h, 1u);
     d.samples = t.samples;
     if (t.depth) {
-        d.format = kDepthFormat;
+        d.format = Vk(t.scene_format);
         d.usage = kTargetUsage | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        t.fmt = kDepthFormat;
+        t.fmt = d.format;
     } else {
         d.format = Vk(t.key ? t.scene_format : ColorResourceFormat(t.surface.format));
         d.usage = kTargetUsage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -2355,11 +2384,11 @@ uint32_t VulkanBackend::Samples(uint32_t want) {
     static constexpr VkFormat kFormats[] = {
         VK_FORMAT_R8G8B8A8_UNORM,        VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16_SFLOAT,
         VK_FORMAT_R16G16B16A16_SFLOAT,   VK_FORMAT_R32_SFLOAT,               VK_FORMAT_R32G32_SFLOAT,
-        kDepthFormat,
+        VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT,
     };
     uint32_t n = std::clamp(want, 1u, 8u);
     auto has = [&](VkFormat f) {
-        VkImageUsageFlags usage = kTargetUsage | (f == kDepthFormat ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+        VkImageUsageFlags usage = kTargetUsage | (VulkanDepthFormat(f) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                                                      : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         VkImageFormatProperties p{};
         VkResult r = vkGetPhysicalDeviceImageFormatProperties(physical_, f, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
@@ -2509,6 +2538,7 @@ Variant* VulkanBackend::FindVariant(Shader* s, const ShaderOptions& opt) {
     auto& v = Host(s).variants[key];
     if (v) return v.get();
     v = std::make_unique<Variant>();
+    HitchScope trace(g_hitch.shader);
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Spirv);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : L"ps_6_0";
     g_perf.shaders++;
@@ -2544,7 +2574,11 @@ VkPipeline VulkanBackend::EnsurePipeline(const PipelineKey& k) {
     if (last_pipeline_ && std::memcmp(&last_key_, &k, sizeof(k)) == 0) return last_pipeline_;
     uint64_t key = Hash64(&k, sizeof(k));
     auto [it, added] = pipelines_.try_emplace(key, VK_NULL_HANDLE);
-    if (added) it->second = MakePipeline(k);
+    if (added) {
+        HitchScope trace(g_hitch.pipeline);
+        it->second = MakePipeline(k);
+        if(diag::Enabled())++g_hitch.pipelines;
+    }
     last_key_ = k;
     last_pipeline_ = it->second;
     return it->second;
@@ -3568,7 +3602,7 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     pk.color_mask = k.color_mask;
     pk.alpha_to_coverage = Bits(k.color_control, 4, 1);
     std::copy(std::begin(bound.colors), std::end(bound.colors), pk.colors);
-    pk.depth = bound.ds ? kDepthFormat : VK_FORMAT_UNDEFINED;
+    pk.depth = bound.ds ? bound.ds->fmt : VK_FORMAT_UNDEFINED;
     pk.samples = bound.samples;
     pk.topology = uint32_t(TopologyClass(topo));
     pk.wireframe = wireframe_ && Bits(k.su_mode, 3, 2) && Bits(k.su_mode, 5, 3) == 1;
@@ -4074,6 +4108,14 @@ void VulkanBackend::Present(const uint32_t front[6], uint64_t ui_frame) {
     ApplySettings();
     frame_hdr_ = false;
     if(g_extension) g_extension->PresentScene(*this);
+    if(diag::Enabled()) {
+        const auto end=std::chrono::steady_clock::now();
+        const double ms=std::chrono::duration<double,std::milli>(end-g_hitch.start).count();
+        if(g_hitch.start.time_since_epoch().count() && (ms>25 || g_hitch.pipeline>2 || g_hitch.ao>2))
+            LOGR("Vulkan hitch: frame=%llu interval_ms=%.3f pipeline_cpu_ms=%.3f pipelines=%u shader_cpu_ms=%.3f ao_record_cpu_ms=%.3f gpu_wait_cpu_ms=%.3f cache_cpu_ms=%.3f (CPU scopes may overlap; not GPU timings)",
+                 static_cast<unsigned long long>(frame_),ms,g_hitch.pipeline,g_hitch.pipelines,g_hitch.shader,g_hitch.ao,g_hitch.wait,g_hitch.cache);
+        g_hitch={};g_hitch.start=end;
+    }
 }
 
 // a render scale or MSAA setting changed: every target made again

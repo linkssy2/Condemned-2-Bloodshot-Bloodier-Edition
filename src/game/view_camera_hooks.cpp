@@ -20,6 +20,7 @@ PPC_EXTERN_FUNC(__imp__sub_821234F8);
 PPC_EXTERN_FUNC(__imp__sub_8213F480);
 PPC_EXTERN_FUNC(__imp__sub_821456F8);
 PPC_EXTERN_FUNC(__imp__sub_82145600);
+PPC_EXTERN_FUNC(__imp__sub_82146250);
 
 namespace {
 struct ViewFrame {
@@ -241,6 +242,15 @@ PPC_FUNC(sub_82145600) {
     if(match) projection.opaque_pass=true; else projection={};
     Restore scene_projection(gpu::current_scene_projection,projection);
     __imp__sub_82145600(ctx,base);
+}
+PPC_FUNC(sub_82146250) {
+    const bool match=view.rendering&&view.capture_projection&&view.scene&&
+        uint32_t(ctx.lr)==0x82141CFC&&uint32_t(ctx.r[4])==view.scene&&
+        SameProjection(gpu::current_scene_projection,ReadSceneProjection(view.scene));
+    __imp__sub_82146250(ctx,base);
+    // Subsequent world draws follow the opaque lighting pass; the enclosing
+    // main-scene scope clears this marker before other views and the HUD.
+    if(match) gpu::current_scene_projection.lighting_complete=true;
 }
 PPC_FUNC(sub_8213F480) {
     const uint32_t caller=uint32_t(ctx.lr);

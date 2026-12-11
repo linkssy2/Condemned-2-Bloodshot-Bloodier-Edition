@@ -85,6 +85,17 @@ def emit(event, message="", **fields):
     print(json.dumps(dict(event=event, message=message, **fields)), flush=True)
 
 
+def recomplauncher_report(event, message="", **fields):
+    """RecompLauncher's UTF-8 progress protocol; never mix in GUI JSON."""
+    message = " ".join(message.splitlines())
+    if event == "progress":
+        value = fields.get("progress")
+        value = max(0.0, min(1.0, value)) if isinstance(value, (int, float)) else 0.0
+        print(f"progress {value:.3f} {message}", flush=True)
+    elif message:
+        print(message, flush=True)
+
+
 def require(condition, message):
     if not condition:
         raise SetupError(message)
@@ -631,13 +642,23 @@ class Backend:
     def discover(self, kind, selected=None):
         if selected:
             path = no_links(selected)
-            require(kind != "iso" or path.suffix.lower() == ".iso", "Select an ISO disc image.")
+            require(kind != "iso" or path.is_dir() or path.suffix.lower() == ".iso",
+                    "Select an ISO disc image or extracted game folder.")
             return path
+        if kind == "iso":
+            recorded = self.recorded_folder()
+            if recorded is not None:
+                return recorded
         if not self.assets.is_dir():
             return None
         candidates = []
+        if kind == "iso" and self.is_disc_folder(self.assets):
+            candidates.append(self.assets)
         for path in sorted(self.assets.iterdir(), key=lambda p: p.name.casefold()):
-            if path.name.startswith(".import-"):
+            if path.name.startswith("."):
+                continue
+            if kind == "iso" and self.is_disc_folder(path):
+                candidates.append(no_links(path))
                 continue
             candidate = kind == "iso" and path.suffix.lower() == ".iso"
             if kind == "tu" and path.is_file() and path.suffix.lower() != ".iso" and path.stat().st_size <= 64 * 1024 * 1024:
@@ -649,6 +670,60 @@ class Backend:
                     candidates.append(path)
         require(len(candidates) <= 1, f"More than one {kind.upper()} source is in assets. Select the one to install.")
         return candidates[0] if candidates else None
+
+    @staticmethod
+    def is_disc_folder(path):
+        no_links(path)
+        return path.is_dir() and any(p.name.casefold() == "default.xex" for p in path.iterdir())
+
+    def folder_source_path(self, name):
+        require(isinstance(name, str) and name, "Invalid extracted source record.")
+        path = Path(name)
+        return no_links(path) if path.is_absolute() else inside(self.root, name)
+
+    def recorded_folder(self):
+        active_path = inside(self.state, "active.json")
+        if not active_path.exists():
+            return None
+        try:
+            active = read_json(active_path)
+            require(GENERATION.fullmatch(active.get("game", "")), "Invalid installation record.")
+            manifest_path = inside(self.root, active["game"] + "/.setup-manifest.json")
+            require(verify_file(manifest_path, active.get("manifest_sha256"), self.cancelled), "Installed manifest changed.")
+            manifest = read_json(manifest_path)
+            if manifest.get("source_kind") == "folder":
+                return self.folder_source_path(manifest.get("iso"))
+        except Cancelled:
+            raise
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # Broken installation metadata must not choose a source for repair.
+        return None
+
+    def inspect_folder(self, path):
+        path = no_links(path)
+        require(path.is_dir(), "Extracted game folder is missing. Select the folder containing default.xex.")
+        directories, files = {}, {}
+        for key, expected in self.expected.items():
+            self.cancelled()
+            current = path
+            for part in expected["path"].split("/"):
+                if current not in directories:
+                    require(current.is_dir(), f"Extracted game folder is incomplete: {expected['path']}")
+                    entries = {}
+                    for child in current.iterdir():
+                        folded = child.name.casefold()
+                        require(folded not in entries, f"Ambiguous extracted file names in {current.name}.")
+                        entries[folded] = child
+                    directories[current] = entries
+                child = directories[current].get(part.casefold())
+                require(child is not None, f"Extracted game folder is incomplete: {expected['path']}")
+                current = no_links(child)
+            require(current.is_file() and current.stat().st_size == expected["size"],
+                    f"Unsupported extracted file size: {expected['path']}")
+            files[key] = dict(path=expected["path"], source=current, size=expected["size"], offset=0)
+        require(verify_file(files["default.xex"]["source"], self.expected["default.xex"]["sha256"], self.cancelled),
+                "This disc executable is not the supported Condemned 2 edition.")
+        return files
 
     def inspect_iso(self, stream):
         total = os.fstat(stream.fileno()).st_size
@@ -666,10 +741,15 @@ class Backend:
         return files
 
     def inspect_source(self, kind, selected=None):
+        path = selected
         try:
             path = self.discover(kind, selected)
             if path is None:
-                return dict(path="", valid=False, message=f"Place your {'disc ISO' if kind == 'iso' else 'title update'} in assets or select it.")
+                message = "Place your disc ISO or extracted game folder in assets, or select it." if kind == "iso" else "Place your title update in assets or select it."
+                return dict(path="", valid=False, message=message)
+            if kind == "iso" and path.is_dir():
+                self.inspect_folder(path)
+                return dict(path=str(path), kind="folder", valid=True, message="Extracted game folder found.")
             with (iso_source(path, self.cancelled) if kind == "iso" else source_file(path)) as stream:
                 if kind == "iso":
                     self.inspect_iso(stream)
@@ -679,7 +759,7 @@ class Backend:
         except Cancelled:
             raise
         except (OSError, ValueError, KeyError) as error:
-            return dict(path=str(selected or ""), valid=False, message=str(error))
+            return dict(path=str(path or ""), valid=False, message=str(error))
 
     def install_state(self, deep=False, *, game_only=False):
         active_path = inside(self.state, "active.json")
@@ -689,7 +769,7 @@ class Backend:
             except (OSError, ValueError) as error:
                 return dict(ready=False, message=str(error))
         if not active_path.exists():
-            return dict(ready=False, message="Install the game from your ISO and title update.")
+            return dict(ready=False, message="Install the game from your ISO or extracted folder and title update.")
         try:
             active = read_json(active_path)
             require(active.get("schema") == 1 and active.get("title_id") == "534507EF" and
@@ -1379,10 +1459,15 @@ class Backend:
             return None
         for selected, kind in ((iso, "iso"), (tu, "tu")):
             name = manifest.get(kind)
-            if not isinstance(name, str) or not name.startswith("assets/"):
-                return None
-            original = inside(self.root, name)
-            if original.parent != self.assets or selected and no_links(selected) != original:
+            if kind == "iso" and manifest.get("source_kind") == "folder":
+                original = self.folder_source_path(name)
+            else:
+                if not isinstance(name, str) or not name.startswith("assets/"):
+                    return None
+                original = inside(self.root, name)
+                if original.parent != self.assets:
+                    return None
+            if selected and no_links(selected) != original:
                 return None
         require(read_json(stage / ".setup-owner.json") ==
                 dict(schema=1, product="Condemned2", transaction=stage.name),
@@ -1454,23 +1539,30 @@ class Backend:
                 self.progress("checking", "Reusing verified installed game data", force=True)
                 log_dir = inside(self.state, "logs"); log_dir.mkdir(parents=True, exist_ok=True)
                 return self.prepare_runtime(stage, relative, manifest["files"], manifest["iso"], manifest["tu"],
-                                            log_dir / (uuid.uuid4().hex + ".log"), reuse=True)
+                                            log_dir / (uuid.uuid4().hex + ".log"), reuse=True,
+                                            source_kind=manifest.get("source_kind", "iso"))
             iso_path, tu_path = self.discover("iso", iso), self.discover("tu", tu)
-            require(iso_path and tu_path, "Select the disc ISO and the supported title update first.")
-            iso_stream = held.enter_context(iso_source(iso_path, self.cancelled))
+            require(iso_path and tu_path, "Select the disc ISO or extracted game folder and the supported title update first.")
+            folder = iso_path.is_dir()
+            iso_stream = None if folder else held.enter_context(iso_source(iso_path, self.cancelled))
             tu_stream = held.enter_context(source_file(tu_path))
             self.progress("validating", "Checking the disc edition and title update", force=True)
-            files = self.inspect_iso(iso_stream)
+            files = self.inspect_folder(iso_path) if folder else self.inspect_iso(iso_stream)
             require(digest(tu_stream, self.cancelled) == TU_SHA, "Unsupported title update SHA256.")
-            identities = [fingerprint(iso_stream), fingerprint(tu_stream)]
+            streams = [tu_stream] if folder else [iso_stream, tu_stream]
+            identities = [fingerprint(stream) for stream in streams]
             relative, stage = self.pending_stage()
             transaction = stage.name
             required = 1024 ** 3 + sum(item["size"] for key, item in files.items()
                                       if not inside(stage, ".setup/base/default.xex" if key == "default.xex" else self.expected[key]["path"]).exists())
-            required += sum(os.fstat(stream.fileno()).st_size for path, stream in
-                            ((iso_path, iso_stream), (tu_path, tu_stream)) if path.parent != self.assets and not (self.assets / path.name).exists())
+            imports = [(tu_path, tu_stream)] if folder else [(iso_path, iso_stream), (tu_path, tu_stream)]
+            required += sum(os.fstat(stream.fileno()).st_size for path, stream in imports
+                            if path.parent != self.assets and not (self.assets / path.name).exists())
             require(shutil.disk_usage(self.root).free >= required, "Not enough free space for staged installation and source copies.")
-            imported_iso = self.import_source(iso_path, iso_stream, "iso")
+            if folder:
+                source_name = iso_path.relative_to(self.root).as_posix() if iso_path != self.root and iso_path.is_relative_to(self.root) else str(iso_path)
+            else:
+                source_name = "assets/" + self.import_source(iso_path, iso_stream, "iso").name
             imported_tu = self.import_source(tu_path, tu_stream, "tu")
             if imported_tu != tu_path:
                 held.enter_context(source_file(imported_tu))
@@ -1486,13 +1578,20 @@ class Backend:
                 def progress(count):
                     nonlocal read
                     read += count
-                    self.progress("extracting", f"Extracting {expected['path']}", (done + read) / max(total, 1))
-                sha = disc.extract_file(CheckedReader(iso_stream, self.cancelled, progress), entry, target)
+                    self.progress("extracting", f"{'Copying' if folder else 'Extracting'} {expected['path']}", (done + read) / max(total, 1))
+                if folder:
+                    with source_file(entry["source"]) as stream:
+                        identity = fingerprint(stream)
+                        require(identity[2] == entry["size"], f"Extracted source changed: {entry['path']}")
+                        sha = disc.extract_file(CheckedReader(stream, self.cancelled, progress), entry, target)
+                        require(fingerprint(stream) == identity, f"Extracted source changed: {entry['path']}")
+                else:
+                    sha = disc.extract_file(CheckedReader(iso_stream, self.cancelled, progress), entry, target)
                 require(sha == expected["sha256"], f"Disc file failed verification: {expected['path']}")
                 done += entry["size"]
                 if key != "default.xex":
                     installed.append(dict(path=expected["path"], size=entry["size"], sha256=sha, mtime_ns=target.stat().st_mtime_ns))
-            require(identities == [fingerprint(iso_stream), fingerprint(tu_stream)], "A source changed during installation.")
+            require(identities == [fingerprint(stream) for stream in streams], "A source changed during installation.")
             self.progress("updating", "Verifying and applying the title update", force=True)
             patch_file = inside(stage, ".setup/update/default.xexp")
             if patch_file.exists() and not self.verify_staged(stage, patch_file, PATCH_SHA):
@@ -1508,10 +1607,10 @@ class Backend:
             require(self.verify_staged(stage, stage / "default.xex", UPDATED_SHA), "Updated executable failed verification.")
             installed.append(dict(path="default.xex", size=(stage / "default.xex").stat().st_size,
                                   sha256=UPDATED_SHA, mtime_ns=(stage / "default.xex").stat().st_mtime_ns))
-            return self.prepare_runtime(stage, relative, installed, "assets/" + imported_iso.name,
-                                        "assets/" + imported_tu.name, log)
+            return self.prepare_runtime(stage, relative, installed, source_name,
+                                        "assets/" + imported_tu.name, log, source_kind="folder" if folder else "iso")
 
-    def prepare_runtime(self, stage, relative, installed, iso, tu, log, *, reuse=False):
+    def prepare_runtime(self, stage, relative, installed, iso, tu, log, *, reuse=False, source_kind="iso"):
         runtime = inside(self.root, self.runtime_path)
         shader = inside(self.root, self.shader_path)
         shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
@@ -1542,7 +1641,7 @@ class Backend:
                     check = verify_file(target, item["sha256"], self.cancelled) if reuse else self.verify_staged(stage, target, item["sha256"])
                     require(check,
                             f"Installed file failed verification: {item['path']}. " +
-                            ("Reinstall from your ISO to repair game data." if reuse else "Retry to replace its staged copy."))
+                            ("Reinstall from your ISO or extracted folder to repair game data." if reuse else "Retry to replace its staged copy."))
                     item["mtime_ns"] = target.stat().st_mtime_ns
                 prepared = [dict(path=str(path.relative_to(self.root)).replace("\\", "/"), size=path.stat().st_size,
                                  sha256=file_hash(path, self.cancelled)) for path in (runtime, code)]
@@ -1552,7 +1651,7 @@ class Backend:
                     temporary[".setup/previous-manifest.json"] = file_hash(stage / ".setup-manifest.json", self.cancelled)
                 manifest_path = stage / ".setup/runtime-manifest.json" if reuse else stage / ".setup-manifest.json"
                 manifest = dict(schema=1, title_id="534507EF", files=installed, prepared=prepared,
-                                temporary=temporary, iso=iso, tu=tu)
+                                temporary=temporary, iso=iso, tu=tu, source_kind=source_kind)
                 if reuse:
                     require(not manifest_path.exists(), "A staged runtime manifest still needs recovery.")
                     code_record = read_json(self.state / "code.json")
@@ -1566,7 +1665,7 @@ class Backend:
             raise
         return dict(ready=True, message=self.cleanup_message("Installation complete. Ready to play."))
 
-    def launch(self, diagnostics=False):
+    def launch(self, diagnostics=False, wait=False):
         with self.lock():
             result = self.install_state(deep=True)
             require(result["ready"], result["message"])
@@ -1583,24 +1682,36 @@ class Backend:
                     output = streams.enter_context((run / "runtime.log").open("xb"))
                     env.update(C2_DIAGNOSTICS="1", XEX_CAPTURE_DIR=str(run))
                 process = subprocess.Popen([str(executable)], cwd=self.runtime_root, close_fds=True,
-                                           start_new_session=LINUX, env=env, stdin=subprocess.DEVNULL,
+                                           start_new_session=LINUX and not wait, env=env, stdin=subprocess.DEVNULL,
                                            stdout=output, stderr=output)
-            return dict(ready=True, message=message, pid=process.pid)
+        result = dict(ready=True, message=message, pid=process.pid)
+        if wait:
+            result["exit_code"] = process.wait()
+        return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("status", "check", "prepare", "cancel", "launch"))
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
-    parser.add_argument("--iso", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--iso", type=Path)
+    source.add_argument("--game-folder", dest="iso", type=Path, help="Install from a complete extracted disc folder")
     parser.add_argument("--tu", type=Path)
     parser.add_argument("--cancel-file", type=Path)
     parser.add_argument("--diagnostics", action="store_true", help="Record diagnostics for this game launch only")
+    parser.add_argument("--recomplauncher", action="store_true", help="Headless setup/play with RecompLauncher progress and session tracking")
     args = parser.parse_args(argv)
     if args.diagnostics and args.action != "launch":
         parser.error("--diagnostics is only valid with launch")
+    report = recomplauncher_report if args.recomplauncher else emit
+    if args.recomplauncher:
+        os.environ["RECOMPLAUNCHER"] = "1"
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
     try:
-        backend = Backend(args.root, args.cancel_file)
+        backend = Backend(args.root, args.cancel_file, reporter=report)
         if args.action == "cancel":
             require(backend.cancel_file is not None, "A cancellation token is required.")
             backend.state.mkdir(parents=True, exist_ok=True)
@@ -1608,20 +1719,26 @@ def main(argv=None):
                 pass
             result = dict(ready=False, message="Cancellation requested.")
         elif args.action == "prepare":
-            result = backend.prepare(args.iso, args.tu)
+            # Explicit new inputs still go through the full disc/TU validation.
+            if args.recomplauncher and args.iso is None and args.tu is None and backend.install_state(deep=True)["ready"]:
+                result = dict(ready=True, message="Already built")
+            else:
+                result = backend.prepare(args.iso, args.tu)
+            if args.recomplauncher:
+                report("progress", result["message"], progress=1.0)
         elif args.action == "launch":
-            result = backend.launch(args.diagnostics)
+            result = backend.launch(args.diagnostics, wait=True) if args.recomplauncher else backend.launch(args.diagnostics)
         else:
             result = backend.status(args.iso, args.tu, args.action == "check")
         ok = args.action != "check" or result["ready"]
-        emit("result", result["message"], ok=ok, ready=result["ready"], cancelled=False)
-        return 0 if ok else 1
+        report("result", result["message"], ok=ok, ready=result["ready"], cancelled=False)
+        return result.get("exit_code", 0) if ok else 1
     except Cancelled as error:
-        emit("result", str(error), ok=False, ready=False, cancelled=True)
+        report("result", str(error), ok=False, ready=False, cancelled=True)
         return 2
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        emit("error", str(error), ready=False)
-        emit("result", str(error), ok=False, ready=False, cancelled=False)
+        report("error", str(error), ready=False)
+        report("result", str(error), ok=False, ready=False, cancelled=False)
         return 1
 
 

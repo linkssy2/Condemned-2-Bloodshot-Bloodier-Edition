@@ -55,6 +55,7 @@ bool D3D11Backend::ExecuteEffect(const ComputeEffect& plan,const gpu::Target& de
     }
     // Allocate every constant before touching the game surface. The compute passes
     // only write their own scratch images until the final, validated composite.
+    if(cap_) CapSave(*destination,"ao_before");
     std::vector<Alloc> constants;
     Reserve(consts_,kDrawConsts);
     for(const auto& data:plan.constants) {
@@ -82,5 +83,7 @@ bool D3D11Backend::ExecuteEffect(const ComputeEffect& plan,const gpu::Target& de
     ctx_->CSSetShader(nullptr,nullptr,0);
     PassConstants c;D3D11_VIEWPORT vp{0,0,float(color.w),float(color.h),0,1};RECT sc{0,0,LONG(color.w),LONG(color.h)};
     RunPass(Pass::Ao,destination->rtv.Get(),e.output.Get(),c,vp,sc);
+    Unbind();
+    if(cap_) CapSave(*destination,"ao_after");
     Unbind();return true;
 }

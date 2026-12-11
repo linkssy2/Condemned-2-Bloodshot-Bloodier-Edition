@@ -177,9 +177,11 @@ void LoadInstanceFunctions(VkInstance instance);
 // the name of the first function the driver lacks, null when it has them all
 const char* LoadDeviceFunctions(VkDevice device);
 
-constexpr VkFormat kVulkanDepthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;  // the title's depth targets
+constexpr bool VulkanDepthFormat(VkFormat format) {
+    return format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+}
 // what a renderer cannot draw without: Vulkan 1.3's dynamic rendering, synchronization 2 and timeline semaphores, a
-// swap chain, push descriptors for its passes, BC textures, independent blending, clip distances, a stencilled float
+// swap chain, push descriptors for its passes, BC textures, independent blending, clip distances, fixed and float
 // depth to draw and sample, and descriptor limits past the title's 32 textures a stage; why not in missing
 bool VulkanUsable(VkPhysicalDevice pd, std::string& missing);
 // the dedicated GPU first on hybrid laptops, as Direct3D asks for the high performance one

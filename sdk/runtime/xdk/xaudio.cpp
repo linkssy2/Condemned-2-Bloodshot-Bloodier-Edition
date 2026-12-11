@@ -223,7 +223,9 @@ struct Done {
 
 std::recursive_mutex g_lock;
 std::unordered_map<uint32_t, std::unique_ptr<Voice>> g_voices;  // by the handle the title holds
-std::vector<Voice*> g_order;                                     // creation order, submixes mix in it
+std::vector<Voice*> g_order;                                     // creation order
+std::vector<Voice*> g_submix_order;
+bool g_submix_order_dirty = true;
 Voice* g_master = nullptr;                                       // made when a title first asks for it
 std::unordered_map<uint32_t, Callback> g_callbacks;
 std::vector<Done> g_done;  // packets the mixer finished, their callbacks run outside g_lock
@@ -339,6 +341,10 @@ std::vector<Output> DefaultOutputs(uint32_t channels) {
 }
 
 void ReplaceOutputs(Voice& voice, std::vector<Output> outputs) {
+    if (!voice.source && (outputs.size() != voice.outputs.size() ||
+        !std::equal(outputs.begin(), outputs.end(), voice.outputs.begin(),
+                    [](const Output& a, const Output& b) { return a.dest == b.dest; })))
+        g_submix_order_dirty = true;
     // Reassigning the same route must not reset its last rendered gain.
     for (size_t o = 0; o < std::min(outputs.size(), voice.outputs.size()); ++o) {
         if (outputs[o].dest != voice.outputs[o].dest) continue;
@@ -348,6 +354,26 @@ void ReplaceOutputs(Voice& voice, std::vector<Output> outputs) {
             if (next[m].in == old[m].in && next[m].out == old[m].out) next[m].gain = old[m].gain;
     }
     voice.outputs = std::move(outputs);
+}
+
+// A downstream bus must consume every upstream bus before it is sent to master.
+// Rebuild only when routing changes, not on per-frame channel/gain updates.
+void UpdateSubmixOrder() {
+    if (!g_submix_order_dirty) return;
+    g_submix_order_dirty = false;
+    g_submix_order.clear();
+    std::unordered_map<Voice*, size_t> incoming;
+    for (Voice* v : g_order) if (!v->source) incoming.emplace(v, 0);
+    for (Voice* v : g_order) if (!v->source)
+        for (const auto& output : v->outputs)
+            if (auto it = incoming.find(output.dest); it != incoming.end()) ++it->second;
+    for (Voice* v : g_order) if (!v->source && incoming[v] == 0) g_submix_order.push_back(v);
+    for (size_t i = 0; i < g_submix_order.size(); ++i)
+        for (const auto& output : g_submix_order[i]->outputs)
+            if (auto it = incoming.find(output.dest); it != incoming.end() && --it->second == 0)
+                g_submix_order.push_back(output.dest);
+    // Invalid cyclic graphs retain bounded, once-per-block processing.
+    for (Voice* v : g_order) if (!v->source && incoming[v] != 0) g_submix_order.push_back(v);
 }
 
 std::unique_ptr<Reverb> MakeReverb(uint32_t in, uint32_t out) {
@@ -709,8 +735,8 @@ void MixFrame(PPCContext& ctx, float* out, AudioGainUpdates* gain_updates = null
             }
             Route(*v, r.samples.data(), r.channels, master);
         }
-    for (Voice* v : g_order) {
-        if (v->source) continue;
+    UpdateSubmixOrder();
+    for (Voice* v : g_submix_order) {
         buf = v->mix;
         AudioGraphVoice sample;
         if(graph){sample=GraphVoice(*v);sample.input=v->trace_input.Read(buf.data(),kFrame,v->channels,graph->index);}
@@ -976,6 +1002,7 @@ void Remove(uint32_t handle) {
     for (Voice* o : g_order)
         std::erase_if(o->outputs, [v](const Output& out) { return out.dest == v; });
     g_order.erase(std::remove(g_order.begin(), g_order.end(), v), g_order.end());
+    g_submix_order_dirty = true;
     g_voices.erase(h);
     mem::FreeSystem(h);
 }
@@ -1198,6 +1225,7 @@ static uint32_t CreateSubmixVoice(PPCContext& ctx, uint32_t init, uint32_t voice
     std::lock_guard lock(g_lock);
     uint32_t output = R32(init + kSubmixOutput);
     v->outputs = output ? ReadOutputs(output) : DefaultOutputs(v->channels);
+    g_submix_order_dirty = true;
     uint32_t h = NewHandle();
     if (!h) return kFail;
     v->handle = h;

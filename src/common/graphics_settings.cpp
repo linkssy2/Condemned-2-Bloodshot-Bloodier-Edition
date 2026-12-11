@@ -7,7 +7,9 @@ namespace condemned2 {
 bool gMotionBlur = true;
 bool gFilmGrain = true;
 bool gRagdollChanges = true;
+bool gFlashlightShadows = false;
 namespace {
+std::atomic<bool> flashlight_shadows{false};
 std::atomic<bool> ragdoll_changes{true};
 std::atomic<uint64_t> ragdoll_revision{0};
 }
@@ -30,6 +32,12 @@ void SetFilmGrainEnabled(bool enabled) {
     gFilmGrain = enabled;
 }
 bool RagdollChangesEnabled() { return ragdoll_changes.load(std::memory_order_acquire); }
+bool FlashlightShadowsEnabled() { return flashlight_shadows.load(std::memory_order_acquire); }
+void SetFlashlightShadowsEnabled(bool enabled) {
+    std::lock_guard lock(app::UiLock());
+    gFlashlightShadows = enabled;
+    flashlight_shadows.store(enabled, std::memory_order_release);
+}
 uint64_t RagdollChangesRevision() { return ragdoll_revision.load(std::memory_order_acquire); }
 void SetRagdollChangesEnabled(bool enabled) {
     std::lock_guard lock(app::UiLock());

@@ -1,11 +1,12 @@
 """Find published Bloodier Edition releases and verified platform download metadata."""
 import json
+import os
 import re
 import sys
 import urllib.error
 import urllib.request
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 REPOSITORY = "linkssy2/Condemned-2-Bloodshot-Bloodier-Edition"
 RELEASES_URL = "https://github.com/" + REPOSITORY + "/releases"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases?per_page=100"
@@ -77,6 +78,9 @@ def select_release(rows, platform=None):
 
 
 def check_updates(open_url=urllib.request.urlopen, platform=None):
+    if os.environ.get("RECOMPLAUNCHER") == "1":
+        return dict(ok=True, version=VERSION, available=False, installable=False,
+                    latest=VERSION, url=RELEASES_URL, message="Updates are managed by RecompLauncher.")
     request = urllib.request.Request(API_URL, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "BloodierEdition/" + VERSION,
         "X-GitHub-Api-Version": "2026-03-10",

@@ -2,16 +2,19 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4.1 release notes](docs/RELEASE_NOTES_0.4.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4.2 release notes](docs/RELEASE_NOTES_0.4.2.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.4.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.4.2 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.4.1
+## New in 0.4.2
 
-HDR highlight color correction; French and Italian text support; Spanish/French/Italian menus, prompts, launchers and F10 Guide; language-refresh fixes for the Options sidebar. See the [0.4.1 release notes](docs/RELEASE_NOTES_0.4.1.md).
+Installation from complete extracted disc folders alongside ISO installation; further HDR bright-edge corrections; the Vulkan sleeve-flicker fix; RecompLauncher integration; optional **Flashlight shadows**, off by default; repeated-input prompt and audio-routing corrections. See the [0.4.2 release notes](docs/RELEASE_NOTES_0.4.2.md). The language and menu improvements from [0.4.1](docs/RELEASE_NOTES_0.4.1.md) remain included.
+
+> [!IMPORTANT]
+> **Updating to 0.4.2 requires a manual package update.** The updater shipped with public 0.4.1 rejects the new `recomplauncher.json` file before replacing anything. Follow the [same-folder upgrade steps](docs/INSTALL.md#upgrading-to-042) to keep installed game data, saves and settings.
 
 ## Included from 0.3
 
@@ -56,27 +59,27 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.4.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.4.1-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.4.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.4.2-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.4.2-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.4.2-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The release includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation.
 
 ## Getting started
 
-The steps below are for a **first installation**. From 0.2.1 or later, use **Check for updates**, then **Install update** when a newer compatible release is available. Back up saves/settings first. Launchers from 0.1 or 0.2 need one manual upgrade: replace the files in the same folder with the matching platform package's contents, then choose **Prepare game**. Do not nest the archive's versioned folder. Temporary space is needed; superseded installer-owned game data is removed after successful preparation. See the [full upgrade steps](docs/INSTALL.md#upgrading-to-03).
+The steps below are for a **first installation**. To update an existing installation to 0.4.2, close the game and launcher, back up saves/settings, and merge the matching platform package's **contents into the same folder**, replacing matching package files. Keep **assets**, installation state, saves and settings; do not nest the archive's versioned folder or delete the existing installation. Open the updated launcher and choose **Prepare game**. See the [full upgrade steps](docs/INSTALL.md#upgrading-to-042).
 
 ### Windows
 
 1. Download the **Windows release ZIP**, then extract the whole folder into a **new, empty, writable folder**.
-2. Put your own supported Xbox 360 disc image and matching title update in **assets**, or select them in the launcher.
+2. Supply your own supported Xbox 360 ISO or [complete extracted disc folder](docs/INSTALL.md#using-an-extracted-disc-folder), plus the matching title update. Put them in **assets**, or use **Choose ISO** / **Choose game folder** and the title-update chooser.
 3. Open **Condemned 2 Bloodier Edition.exe** and choose **Prepare game**.
 4. Once preparation finishes, choose **Play**. **Condemned2.exe** can also start the prepared game directly.
 
 ### Native Linux — experimental
 
 1. Download the **Linux experimental `.tar.gz`** and extract it **on Linux** into a new writable folder on a native Linux filesystem, such as ext4. This preserves the bundled tools' executable permissions.
-2. Create an **assets** folder if needed and put your supported ISO and title update there, or select them in the launcher.
+2. Create an **assets** folder if needed. Supply your supported ISO or [complete extracted disc folder](docs/INSTALL.md#using-an-extracted-disc-folder), plus the matching title update, through **assets** or the launcher's source choosers.
 3. Open a terminal in the extracted folder and run **`./BloodierEdition.sh`**.
 4. Choose **Prepare game**, wait for setup and shader preparation, then choose **Play**. Python and compilation tools are bundled.
 
@@ -84,7 +87,7 @@ See the [Linux requirements and install guide](docs/INSTALL.md#experimental-nati
 
 See [installation and save-transfer instructions](docs/INSTALL.md) before moving an existing installation.
 
-For a clean installation, bring only your original ISO and title update. Leave old prepared data and installation metadata behind; transfer saves separately after setup.
+For a clean installation, bring your original ISO or complete extracted disc folder, plus the matching title update. Leave old prepared data and installation metadata behind; transfer saves separately after setup. Folder imports are verified and copied into **assets/.installed** without changing the originals. Runtime updates reuse that managed copy even if the original folder is no longer available.
 
 The package includes presentation artwork, fonts, and icons. It does **not** include the ISO, title update, playable game data, or a prebuilt guest-code DLL/SO. Preparation uses the game files you provide.
 
@@ -92,8 +95,8 @@ The package includes presentation artwork, fonts, and icons. It does **not** inc
 
 | Platform | Status |
 | --- | --- |
-| Windows 10/11 x64 | Primary 0.3 release target; Direct3D 12 |
-| Native Linux x86-64 | Experimental 0.3 build; separate native package |
+| Windows 10/11 x64 | Primary 0.4.2 release target; Direct3D 12 |
+| Native Linux x86-64 | Experimental 0.4.2 build; separate native package |
 | Steam Deck | Not yet validated on the device |
 
 The Linux build uses SDL, FAudio, and Vulkan through native vkd3d, without Wine or Proton. Version 0.3 includes the Guide, ragdoll setting, investigation prompts and controller families alongside the launcher updater, AO/HDR settings and earlier fixes. Native builds and focused component checks passed, including the local matchmaking fixture. Actual Linux multiplayer, physical-controller acceptance of the new prompts, and HDR output on a native Linux display remain unverified. Earlier Linux builds reached menus and gameplay under WSLg. Broader Linux and Steam Deck testing is still needed for presentation, performance, controls, audio, and suspend/resume behavior. Read the [Linux status and requirements](linux/README.md).

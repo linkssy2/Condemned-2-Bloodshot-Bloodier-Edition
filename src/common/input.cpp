@@ -141,10 +141,22 @@ std::array<uint32_t,9> GpsPromptKeys(const InputPreferences& value) {
 // so there is no renderer -> UiLock path or reversed lock order.
 std::mutex gps_prompt_mutex;
 std::array<uint32_t,9> gps_prompt_keys=GpsPromptKeys(preferences);
+ControllerPrompts controller_prompts=ControllerPrompts::Auto;
+std::atomic<bool> fist_upgrades_visible{true};
+input::PadFamily EffectivePromptFamily(input::PadFamily detected) {
+    switch(controller_prompts) {
+    case ControllerPrompts::Xbox: return input::PadFamily::Xbox;
+    case ControllerPrompts::PlayStation: return input::PadFamily::PlayStation;
+    case ControllerPrompts::Nintendo: return input::PadFamily::Nintendo;
+    default: return detected;
+    }
+}
 void PublishGpsPromptKeys() {
     const auto next=GpsPromptKeys(preferences);
     std::lock_guard lock(gps_prompt_mutex);
     gps_prompt_keys=next;
+    controller_prompts=preferences.controller_prompts;
+    fist_upgrades_visible.store(preferences.fist_upgrades_visible,std::memory_order_release);
 }
 
 bool TraceEnabled() {
@@ -730,11 +742,11 @@ uint32_t KeyboardBindingKey(const InputPreferences& value, InputAction action) {
 }
 PromptState GetPromptState() {
     std::lock_guard lock(app::UiLock());
-    return {ActivePromptDevice(), gameplay, melee, preferences, prompt_family};
+    return {ActivePromptDevice(), gameplay, melee, preferences, EffectivePromptFamily(prompt_family)};
 }
 GpsPromptSnapshot GetGpsPromptSnapshot() {
     std::lock_guard lock(gps_prompt_mutex);
-    return {gps_prompt_keys,ActivePromptDevice(),prompt_family};
+    return {gps_prompt_keys,ActivePromptDevice(),EffectivePromptFamily(prompt_family)};
 }
 
 InputPreferences DefaultInputPreferences() {
@@ -744,6 +756,11 @@ InputPreferences DefaultInputPreferences() {
 }
 InputPreferences GetInputPreferences() { std::lock_guard lock(app::UiLock()); return preferences; }
 bool AutoAimEnabled() { std::lock_guard lock(app::UiLock()); return preferences.auto_aim; }
+bool FistUpgradesVisible() { return fist_upgrades_visible.load(std::memory_order_acquire); }
+input::PadFamily ControllerPromptFamily(input::PadFamily detected) {
+    std::lock_guard lock(gps_prompt_mutex);
+    return EffectivePromptFamily(detected);
+}
 bool InteractContextActive(bool refresh_tutorial) {
     if(refresh_tutorial)RefreshTutorialInput();
     std::lock_guard lock(app::UiLock());
@@ -825,6 +842,8 @@ bool SetInputPreferences(const InputPreferences& value, std::string* error) {
     std::lock_guard lock(app::UiLock());
     if (error) error->clear();
     auto fail = [&](std::string reason) { if (error) *error = std::move(reason); return false; };
+    if(uint32_t(value.controller_prompts)>uint32_t(ControllerPrompts::Nintendo))
+        return fail("Unsupported controller prompt style.");
     if (!std::isfinite(value.sensitivity) || value.sensitivity <= 0 || value.sensitivity > 0.1f)
         return fail("Mouse sensitivity must be greater than zero and at most 0.1.");
     std::array<int, 256> owner;
@@ -1010,6 +1029,10 @@ void LoadInputSettings(const void* value) {
         preferences.sensitivity = float(*v);
     if (auto v = table["mouse_invert_y"].value<bool>()) preferences.invert_y = *v;
     if (table["auto_aim"].is_boolean()) preferences.auto_aim = *table["auto_aim"].value<bool>();
+    if(auto v=table["controller_prompts"].value<uint32_t>();v&&*v<=uint32_t(ControllerPrompts::Nintendo))
+        preferences.controller_prompts=ControllerPrompts(*v);
+    if(auto v=table["fist_upgrades_visible"].value<bool>()) preferences.fist_upgrades_visible=*v;
+    PublishGpsPromptKeys();
     if (auto bindings = table["input_bindings"].as_table()) {
         InputPreferences next = preferences;
         bool valid = true;
@@ -1043,6 +1066,8 @@ void SaveInputSettings(void* value) {
     table.insert_or_assign("mouse_sensitivity", double(preferences.sensitivity));
     table.insert_or_assign("mouse_invert_y", preferences.invert_y);
     table.insert_or_assign("auto_aim", preferences.auto_aim);
+    table.insert_or_assign("controller_prompts",int64_t(preferences.controller_prompts));
+    table.insert_or_assign("fist_upgrades_visible",preferences.fist_upgrades_visible);
     toml::table bindings;
     for (size_t i = 0; i < kInputActionCount; ++i)
         bindings.insert(actions[i].key, toml::array{int64_t(preferences.bindings[i].primary), int64_t(preferences.bindings[i].alternate)});

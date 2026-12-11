@@ -14,7 +14,7 @@ $Arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+',
     ('/resource:' + (Join-Path $Source 'MainWindow.xaml') + ',Condemned2.MainWindow.xaml'),
     ('/resource:' + (Join-Path $ProjectRoot 'src/common/ui_text.inc') + ',Condemned2.UiText'),
     ('/out:' + $Output))
-foreach ($Reference in @('System.dll','System.Core.dll','System.Xaml.dll','System.Web.Extensions.dll',
+foreach ($Reference in @('System.dll','System.Core.dll','System.Xaml.dll','System.Web.Extensions.dll','System.Windows.Forms.dll',
     'WPF/PresentationFramework.dll','WPF/PresentationCore.dll','WPF/WindowsBase.dll')) {
     $Path = Join-Path $Framework $Reference
     if (!(Test-Path -LiteralPath $Path)) { throw "Missing Windows reference: $Path" }

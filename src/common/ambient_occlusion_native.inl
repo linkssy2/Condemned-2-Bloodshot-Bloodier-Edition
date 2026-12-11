@@ -1,7 +1,7 @@
 // Shared CACAO dispatch description for the native APIs. Same scene boundary,
 // constants, quality levels and texture layout as the DX12 path above.
 void AmbientOcclusion::ResetScene() {
-    impl_->last_scene=0; impl_->failed=impl_->reported=false;
+    impl_->last_scene=impl_->armed_scene=0; impl_->failed=impl_->reported=false;
     impl_->quality=impl_->quality_reader ? std::clamp(impl_->quality_reader(),0,3) : 0;
 }
 void AmbientOcclusion::ResolveScene(gpu::SceneContext& context,const gpu::State& state,
@@ -14,6 +14,8 @@ void AmbientOcclusion::ResolveScene(gpu::SceneContext& context,const gpu::State&
        color->w!=depth.w || color->h!=depth.h || color->samples!=depth.samples ||
        scene.viewport.x1 || scene.viewport.y1 || scene.viewport.x2!=int(depth.width) || scene.viewport.y2!=int(depth.height) ||
        args.rect.x1 || args.rect.y1 || args.rect.x2!=int(depth.width) || args.rect.y2!=int(depth.height)) return;
+    if(!scene.lighting_complete) { impl_->armed_scene=scene.id; return; }
+    if(impl_->armed_scene!=scene.id) return;
     gpu::ComputeEffect plan; plan.id=0x4332434143414Full;
     const uint32_t w=depth.w,h=depth.h,hw=(w+1)/2,hh=(h+1)/2;
     plan.textures={{DXGI_FORMAT_R32_FLOAT,w,h,1,1},{DXGI_FORMAT_R32_FLOAT,hw,hh,4,4},
@@ -21,9 +23,7 @@ void AmbientOcclusion::ResolveScene(gpu::SceneContext& context,const gpu::State&
         {DXGI_FORMAT_R16G16B16A16_FLOAT,hw,hh,1,4},{DXGI_FORMAT_R8G8_UNORM,hw,hh,1,4}};
     plan.shader_count=10; plan.output=2;
     plan.shader=[](uint32_t i,gpu::ShaderTarget target){return AmbientOcclusionShader(kEntries[i],2,target);};
-    auto settings=FFX_CACAO_DEFAULT_SETTINGS;
-    settings.radius=20; settings.fadeOutFrom=2000; settings.fadeOutTo=10000;
-    settings.qualityLevel=static_cast<FFX_CACAO_Quality>(quality); settings.generateNormals=FFX_CACAO_TRUE;
+    const auto settings=ContactSettings(quality);
     FFX_CACAO_BufferSizeInfo sizes{}; FFX_CACAO_UpdateBufferSizeInfo(w,h,FFX_CACAO_FALSE,&sizes);
     const FFX_CACAO_Matrix4x4 projection{{{1.f/scene.tan_x,0,0,0},{0,1.f/scene.tan_y,0,0},
         {0,0,0,1},{0,0,scene.near_z,0}}};
@@ -57,4 +57,13 @@ void AmbientOcclusion::ResolveScene(gpu::SceneContext& context,const gpu::State&
         impl_->reported=true; LOGR("AO: native FidelityFX CACAO active, quality=%d %ux%u samples=%u",quality,w,h,depth.samples);
     }
     impl_->last_scene=scene.id;
+}
+bool AmbientOcclusion::BoundScene(gpu::SceneContext& context,const gpu::State& state,gpu::Target* color,gpu::Target* depth) {
+    const auto& scene=state.scene_projection;
+    if(!color || !depth || !scene.lighting_complete || impl_->armed_scene!=scene.id || impl_->last_scene==scene.id) return false;
+    auto tagged=state; tagged.scene_projection.opaque_pass=true;
+    gpu::ResolveArgs args{}; args.source=4; args.dst_format=22; args.rect=scene.viewport;
+    const auto before=impl_->last_scene;
+    ResolveScene(context,tagged,*depth,color,args);
+    return impl_->last_scene!=before;
 }
