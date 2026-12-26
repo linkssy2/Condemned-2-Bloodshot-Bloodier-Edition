@@ -1,6 +1,6 @@
 # Installation and saves
 
-[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.4.8.md)
+[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.4.9.md)
 
 ## Windows requirements
 
@@ -66,16 +66,18 @@ The native Linux package keeps **Condemned2**, **hdd**, and **settings.toml** di
 <a id="upgrading-to-03"></a>
 <a id="upgrading-to-042"></a>
 
-## Upgrading to 0.4.8
+## Upgrading to 0.4.9
 
-From 0.4.7, use **Check for updates → Install update** once the release is published. Back up saves and settings first. The launcher verifies the package, restarts, and prepares the new runtime in the existing folder. A local test archive will not appear in the public update checker.
+**Wine and Proton.** If the updater rejects a redirected drive or home folder, use the manual steps below. The updated Windows setup checks Linux mount points above the launcher folder and still rejects links inside the package.
 
-**Use a manual package update for locally supplied 0.4.8 packages.** Public 0.4.1 also requires these steps: its updater stops with `Release manifest includes user content: recomplauncher.json` before replacing package files. That file supports RecompLauncher; do not remove it or disable update validation. Follow the steps below to retain your installed game data, saves and settings.
+From 0.4.8, use **Check for updates → Install update** once the release is published. Back up saves and settings first. The launcher verifies the package, restarts, and prepares the new runtime in the existing folder. A local test archive will not appear in the public update checker.
+
+**Use a manual package update for locally supplied 0.4.9 packages.** Public 0.4.1 also requires these steps: its updater stops with `Release manifest includes user content: recomplauncher.json` before replacing package files. That file supports RecompLauncher; do not remove it or disable update validation. Follow the steps below to retain your installed game data, saves and settings.
 
 Earlier versions can use these same manual steps. Launchers distributed with **0.1 and 0.2 only link to downloads**. A 0.4.2 or newer launcher supports [automatic installation of compatible releases](#updates-from-the-launcher) after they are published. It does not discover local build packages.
 
 1. Quit the game normally and close the launcher. Back up the complete save folder and settings file listed below.
-2. Obtain the **0.4.8 package for the same platform** as your installation. Open the archive's top-level folder and merge its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
+2. Obtain the **0.4.9 package for the same platform** as your installation. Open the archive's top-level folder and merge its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
 3. Leave **assets**, **launcher** installation state, saves, and settings in place. Do not mirror or delete the old folder. This preserves the managed game-data copy and its source metadata for both ISO and extracted-folder installations.
 4. Open the updated launcher and choose **Prepare game**. For a runtime update, setup verifies and reuses your installed game data in place, then rebuilds the shaders and game code. It does not extract or copy unchanged game data again, even if the original extracted folder is no longer available. Keep temporary space for the download, recovery copies, shaders and code. Missing or damaged installed files, or selecting different sources, require preparation from your supported ISO or complete extracted folder plus the matching title update.
 5. After successful preparation, setup removes superseded **installer-owned** game-data generations. Saves, settings, original sources, and unknown user files are preserved. There is no need to keep a second full installation folder. Launch the game and check your checkpoint before removing your save/settings backup.
@@ -83,7 +85,7 @@ Earlier versions can use these same manual steps. Launchers distributed with **0
 On Linux, this command strips the archive's versioned top folder while extracting into an existing installation. Replace the destination with your game folder, and run it only after closing the game and launcher:
 
 ```sh
-tar -xzf Condemned2-BloodierEdition-0.4.8-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
+tar -xzf Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
 ```
 
 If replacement was interrupted or a package file is missing, close the game and launcher and extract the complete package contents over the same folder again. If preparation fails, resolve the reported error and use **Try again**; do not manually delete installation state or prepared data. Replacing package files is a manual operation and is not automatically rolled back. Cleanup deliberately leaves unknown files and folders untouched.
@@ -187,7 +189,7 @@ Release packages contain no recorded logs, captures, crash dumps, or test output
 
 ## Experimental native Linux
 
-Use **Condemned2-BloodierEdition-0.4.8-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
+Use **Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
 
 1. Extract the `.tar.gz` **on Linux** into a new, empty, writable folder on a native Linux filesystem such as ext4. Keep executable permissions and the complete folder structure. Do not install or run from WSL's Windows-mounted filesystem.
 2. Create an **assets** folder inside the extracted package if it is absent. Supply your supported ISO or [complete extracted disc folder](#using-an-extracted-disc-folder), plus the matching title update, through **assets** or the launcher's source choosers. Do not copy old prepared data or installation metadata.

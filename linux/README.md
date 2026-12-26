@@ -1,16 +1,16 @@
 # Native Linux build
 
-Version 0.4.8 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
+Version 0.4.9 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
 
-Direct3D 12 now starts with smaller upload buffers and grows them as needed. A dedicated worker can build graphics pipelines while shader compilation is busy. The audio mixer can reduce extra buffering after playback stabilizes.
+Fixed an assault rifle aiming problem in Practice and Campaign. If a melee move left its zoom setting behind, the rifle could block your view with a red lens, even after a reload. Aiming now restores the scope on affected saves.
 
-Reduced the repeating checkerboard pattern around bright lights at higher render resolutions. The fix smooths the glow while keeping the original bloom intensity and exposure settings. It applies automatically in campaign and multiplayer. Native resolution is unchanged.
+On Junk Barge, the keyboard movement prompt now fits below Activate Magnet. The mouse prompt replaces the controller trigger icon without covering the label.
 
 **Mouse wheel walk speed (campaign)** is off by default. Enable it in **Options → Controls** and choose **Apply**. Scroll down to slow your keyboard movement or up to return to normal speed. Hold **Ctrl** to walk at the slowest pace or **Shift** to sprint. Release the key to resume your selected pace.
 
 Linux runs the Direct3D 12 renderer through vkd3d and Vulkan. The graphics API selector is available only on Windows.
 
-See the [0.4.8 release notes](../docs/RELEASE_NOTES_0.4.8.md) for changes and testing limits.
+See the [0.4.9 release notes](../docs/RELEASE_NOTES_0.4.9.md) for changes and testing limits.
 
 The Linux target runs the game as x86-64 ELF code. SDL3 supplies the window and input, FAudio supplies audio, and the existing renderer uses the native vkd3d Vulkan library. Wine and the Proton runtime are not needed.
 
@@ -20,9 +20,9 @@ Run `BloodierEdition.sh` in the assembled Linux package. The package includes it
 
 Place your supported ISO or complete original extracted disc folder and matching title update in the package's `assets` folder, or select them in the launcher. Use **Choose game folder** for a disc root containing **default.xex**, `Layer*.Arch*` files and every expected manifest file, including **$systemupdate**. Preparation verifies and extracts or copies the disc, applies the update, compiles native game code, prepares translated shaders, then validates the completed installation. Keep the entire package together when moving it. Settings, saves, logs and caches remain beside the game.
 
-Use **Condemned2-BloodierEdition-0.4.8-Linux-experimental.tar.gz**. Apply local packages manually. Public 0.4.1 also requires a manual package update because its updater rejects `recomplauncher.json` before replacing anything. Do not remove the file or disable validation. A 0.4.2 or newer launcher can offer **Install update** for compatible releases after publication.
+Use **Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz**. Apply local packages manually. Public 0.4.1 also requires a manual package update because its updater rejects `recomplauncher.json` before replacing anything. Do not remove the file or disable validation. A 0.4.2 or newer launcher can offer **Install update** for compatible releases after publication.
 
-Quit the game, close the launcher, and back up **hdd/** and **settings.toml**. Extract the archive's top-level folder **contents over the existing Linux installation**, replacing package files and preserving executable permissions, then run **Prepare game**. Do not nest the versioned folder or mirror/delete the existing installation. Leave saves, settings, **assets**, and installation state in place. Preparation verifies and reuses installed retail data, then rebuilds shaders and game code. Missing or corrupt installed data, or a changed source selection, requires your supported ISO or complete extracted disc folder and matching title update. Keep temporary space available for the download, backups and build output. Original source files and unknown user files remain untouched. If extraction was interrupted, repeat it with both applications closed. Preparation failures can be retried. See the [full upgrade guide](../docs/INSTALL.md#upgrading-to-048).
+Quit the game, close the launcher, and back up **hdd/** and **settings.toml**. Extract the archive's top-level folder **contents over the existing Linux installation**, replacing package files and preserving executable permissions, then run **Prepare game**. Do not nest the versioned folder or mirror/delete the existing installation. Leave saves, settings, **assets**, and installation state in place. Preparation verifies and reuses installed retail data, then rebuilds shaders and game code. Missing or corrupt installed data, or a changed source selection, requires your supported ISO or complete extracted disc folder and matching title update. Keep temporary space available for the download, backups and build output. Original source files and unknown user files remain untouched. If extraction was interrupted, repeat it with both applications closed. Preparation failures can be retried. See the [full upgrade guide](../docs/INSTALL.md#upgrading-to-049).
 
 Shader preparation compiles the translated game shaders. Driver-specific graphics pipelines are also cached as the game encounters them; preparation cannot eliminate every first-use pipeline cost on a different GPU.
 

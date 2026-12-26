@@ -19,7 +19,9 @@ constexpr uint32_t kServer=0x60000;
 constexpr uint32_t kComponent=0x70000;
 constexpr uint32_t kMenu=0x80000;
 constexpr uint32_t kConnection=0x90000,kMission=0x91000,kCamera=0x92000,kServerPlayer=0x93000;
+constexpr uint32_t kZoom=0x94000,kEquipment=0x95000,kCharacter=0x96000,kRifle=0x97000,kOverride=0x98000;
 constexpr uint32_t kPages[] = {kOutput, kPlayer, kManager, kInventory, kWeapon, kComponent, kServer+0xA000,
+    kZoom,kEquipment,kCharacter,kRifle,kOverride,
     kConnection,kMission,kCamera,kServerPlayer,0x8292B000,0x82938000,0x82940000,0x8294D000,
     kMenu,0x82932000,0x82934000,0x82935000,0x82936000,0x8294C000,0x82964000};
 using MouseDelta = decltype(condemned2::ConsumeMouseDelta());
@@ -162,6 +164,65 @@ void CampaignWalkCases() {
     simulation_paused.store(false);Check(CampaignWalkPlayer()==kServerPlayer,"resumed campaign");
     uncommitted_page=kCamera;Check(!CampaignWalkPlayer(),"unmapped camera");
     ++passed;std::puts("PASS: campaign walk speed requires a live, manually controlled campaign player");
+}
+void RifleScopeCases() {
+    using kernel::W8;
+    using kernel::W32;
+    Reset();
+    W32(0x82938A58,kConnection);W32(kConnection,0x8201A5A0);W32(kConnection+0x298,4);
+    W32(kPlayer+212,kZoom);W32(kPlayer+236,kEquipment);W32(kPlayer+308,kCharacter);
+    W32(kZoom,0x820219D8);W32(kZoom+4,kPlayer);W8(kZoom+200,1);W32(kZoom+204,3);W8(kZoom+308,1);
+    W32(kEquipment+204,kRifle);W32(kEquipment+224,kOutput);W8(kOutput,1);
+    // Native records carry their name hash at +20.
+    W32(kRifle+20,0xDB1C5767);W32(kWeapon+20,0xB7BBF8B8);
+    auto run=[](bool recover,const char* label,uint32_t zoom=kZoom) {
+        PPCContext ctx;std::memset(&ctx,0xA7,sizeof(ctx));ctx.r[3]=zoom;ctx.r[4]=1;
+        const auto before=ctx;
+        uint8_t equipment[240],state[324];
+        std::memcpy(equipment,kernel::g_base+kEquipment,sizeof(equipment));
+        std::memcpy(state,kernel::g_base+kZoom,sizeof(state));
+        if(recover)std::memset(equipment+220,0,4);
+        C2RecoverRifleScope(ctx,kernel::g_base);
+        Check(!std::memcmp(&ctx,&before,sizeof(ctx)),"scope recovery preserves guest CPU context");
+        Check(!std::memcmp(state,kernel::g_base+kZoom,sizeof(state)),"native zoom owns the entire transition");
+        Check(!std::memcmp(equipment,kernel::g_base+kEquipment,sizeof(equipment)),label);
+    };
+    W32(kEquipment+220,kOverride);
+    W32(kOverride+20,0x49906517);run(true,"orphaned grab clears only the override");
+    run(false,"ordinary rifle aim needs no recovery");
+    W32(kEquipment+220,kOverride);
+    W32(kOverride+20,0xD8FF3ADD);run(true,"orphaned strike clears only the override");
+    W32(kEquipment+220,kOverride);
+    W32(kOverride+20,0x49151A5B);run(false,"BaseScope override is preserved");
+    W32(kOverride+20,0x49906517);
+    auto reject=[&](uint32_t at,uint32_t value,const char* label) {
+        const auto old=kernel::R32(at);
+        W32(at,value);run(false,label);W32(at,old);
+    };
+    reject(kCharacter+2256,kComponent,"active synchronized action retains scripted zoom");
+    for(uint32_t phase:{0u,1u,2u})reject(kZoom+204,phase,"entering, zoomed and exiting phases are untouched");
+    for(auto at:{kZoom+200,kZoom+308}){W8(at,0);run(false,"inactive or released aim");W8(at,1);}
+    reject(kEquipment+204,kWeapon,"turret shares the optic but is not an assault rifle");
+    reject(kConnection+0x298,2,"multiplayer rifle aim");
+    reject(kConnection,0,"connection class mismatch");
+    reject(0x829644F8,1,"server input context");
+    reject(0x82936328,1,"frontend");
+    W8(0x829363E4,1);run(false,"loading");W8(0x829363E4,0);
+    simulation_paused.store(true);run(false,"paused");simulation_paused.store(false);
+    reject(kManager+604,kServerPlayer,"foreign player");
+    reject(kZoom,0,"wrong zoom component class");
+    reject(kZoom+4,kServerPlayer,"wrong zoom owner");
+    reject(kPlayer+212,0,"detached zoom component");
+    reject(kPlayer+308,0,"missing character");
+    reject(kPlayer+236,0xFFFFFFFC,"overflowing equipment pointer");
+    reject(kEquipment+220,0xFFFFFFFC,"overflowing override pointer");
+    run(false,"unmapped zoom component",0xFFFFFFFC);
+    for(auto page:{kPlayer,kManager,kConnection,kZoom,kEquipment,kCharacter,kRifle,kOverride}) {
+        uncommitted_page=page;run(false,"uncommitted guest memory prevents scope recovery");
+    }
+    uncommitted_page=0;
+    run(true,"valid aim still recovers after rejected requests");
+    ++passed;std::puts("PASS: local assault rifle recovers stale scripted zoom without changing active actions or guest context");
 }
 #ifndef C2_TEST_DIRECTION_CLEANUP
 #define C2_TEST_DIRECTION_CLEANUP 1
@@ -326,6 +387,7 @@ int main() {
               "commit test guest page");
 
     CampaignWalkCases();
+    RifleScopeCases();
     DirectionCases();
 
     for(bool dedicated:{false,true})for(bool blocked:{false,true})for(bool exact_site:{false,true}) {

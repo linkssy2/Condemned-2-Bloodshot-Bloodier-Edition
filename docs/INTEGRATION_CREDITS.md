@@ -2,6 +2,10 @@
 
 Credits for the 0.4 candidate and integrations retained from earlier releases.
 
+## Wine and Proton setup
+
+Thanks to [Darmemos](https://github.com/Darmemos) for the Wine and Proton setup fixes in [PR #22](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/pull/22).
+
 ## Audio comparison and ambience loops
 
 - [Xenia Edge](https://github.com/has207/xenia-edge), heel, and its contributors: the XMA frame-decoder and XMP research investigated during the audio comparison. Examined revision: `810fceeb2eaa787bace2b3f3b6b73c7de0abe6cc`.

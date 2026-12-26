@@ -2,11 +2,13 @@
 
 Open **Condemned 2 Bloodier Edition.exe**.
 
-This is **version 0.4.8**, an early build. Bugs and unfinished behavior are expected.
+This is **version 0.4.9**, an early build. Bugs and unfinished behavior are expected.
 
-Direct3D 12 now starts with smaller upload buffers and grows them as needed. A dedicated worker can build graphics pipelines while shader compilation is busy. The audio mixer can reduce extra buffering after playback stabilizes.
+Fixed an assault rifle aiming problem in Practice and Campaign. If a melee move left its zoom setting behind, the rifle could block your view with a red lens, even after a reload. Aiming now restores the scope on affected saves.
 
-Reduced the repeating checkerboard pattern around bright lights at higher render resolutions. The fix smooths the glow while keeping the original bloom intensity and exposure settings. It applies automatically in campaign and multiplayer. Native resolution is unchanged.
+On Junk Barge, the keyboard movement prompt now fits below Activate Magnet. The mouse prompt replaces the controller trigger icon without covering the label.
+
+The Windows launcher now recognizes verified Wine mount points above the game folder and can read your ISO when Wine or Proton returns Windows error 120. If the old launcher rejects your installation path, apply the ZIP manually and choose **Prepare game**.
 
 **Mouse wheel walk speed (campaign)** is off by default. Enable it in **Options → Controls** and choose **Apply**. Scroll down to slow your keyboard movement or up to return to normal speed. Hold **Ctrl** to walk at the slowest pace or **Shift** to sprint. Release the key to resume your selected pace.
 
@@ -49,9 +51,9 @@ Use **Reduce motion** to stop decorative animation. Windows animation preference
 
 Quit the game before selecting **Install update**. Downloads can be cancelled before the launcher hands off installation. The updater keeps recovery copies until package replacement finishes, then removes them. If installation is interrupted, reopen the launcher to recover. Saves, settings, original source files, and prepared game data remain in place. Modified package files are reported instead of overwritten. Keep enough temporary space for the download, recovery copies, and game preparation.
 
-**Use a manual package update for locally supplied 0.4.8 packages and when upgrading from public 0.4.1.** The public 0.4.1 updater rejects `recomplauncher.json` before replacing anything. Do not remove that file or disable validation. Earlier versions can use the same manual steps; launchers from 0.1 and 0.2 only link to downloads. A 0.4.2 or newer launcher supports **Install update** for compatible releases after publication. It does not discover local build packages.
+**Use a manual package update for locally supplied 0.4.9 packages and when upgrading from public 0.4.1.** The public 0.4.1 updater rejects `recomplauncher.json` before replacing anything. Do not remove that file or disable validation. Earlier versions can use the same manual steps; launchers from 0.1 and 0.2 only link to downloads. A 0.4.2 or newer launcher supports **Install update** for compatible releases after publication. It does not discover local build packages.
 
-Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Merge the Windows 0.4.8 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation or mirror/delete the old folder. Leave **assets**, **launcher** installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
+Before updating, quit the game, close the launcher, and back up **game/hdd/** and **game/settings.toml**. Merge the Windows 0.4.9 archive's top-level folder **contents over your existing installation**, replacing matching package files. Do not nest the versioned folder inside the installation or mirror/delete the old folder. Leave **assets**, **launcher** installation state, saves, and settings in place, then open the updated launcher and choose **Prepare game**.
 
 Runtime updates verify and reuse installed game data in place, then rebuild shaders and game code. Unchanged game data is not extracted or copied again, including installations prepared from a folder. The managed copy and source-selection metadata survive updates; the original extracted folder is no longer needed for these runtime updates. Keep temporary space for downloads, recovery copies, shaders and code. Missing or damaged installed files, or selecting different sources, require verification and preparation from your ISO or complete extracted folder plus the matching title update. After successful preparation, setup removes superseded installer-owned game-data folders. Your saves, settings, original sources, and unknown user files remain untouched. If package replacement is interrupted, close the game and launcher and extract the complete package again. Preparation failures can be retried with **Try again** after correcting the error. Manual package replacement is not automatically rolled back. Check your checkpoint before removing your save/settings backup.
 

@@ -744,6 +744,28 @@ raise SystemExit("interruption point was not reached")
         self.assertEqual((self.root / "assets/owned.iso").read_bytes(), before)
         self.assertTrue(self.service.install_state(deep=True)["ready"]); self.assert_userdata()
 
+    @unittest.skipUnless(os.name == "nt", "Windows handles under Wine")
+    def test_wine_iso_open_error_120_allows_install_and_reuse(self):
+        # Exercise both calls in direct_reader, retaining real file locks and reads.
+        kernel = backend.ctypes.WinDLL("kernel32", use_last_error=True)
+        def unsupported(*args):
+            backend.ctypes.set_last_error(120)
+            return 0
+        def no_reopen(*args):
+            backend.ctypes.set_last_error(120)
+            return backend.ctypes.c_void_p(-1).value
+        with patch.object(backend.ctypes.windll.ntdll, "wine_get_version", create=True), \
+                patch.object(backend.ctypes, "WinDLL", return_value=kernel):
+            for api, failure in (("GetFileInformationByHandleEx", unsupported), ("ReOpenFile", no_reopen)):
+                with self.subTest(api=api), patch.object(kernel, api, side_effect=failure) as attempt:
+                    self.assertTrue(self.service.inspect_source("iso", self.iso)["valid"])
+                    self.assertTrue(self.prepare()["ready"])
+                    self.assertTrue(self.prepare()["ready"])
+                    self.assertTrue(self.service.install_state(deep=True)["ready"])
+                    self.assertTrue(attempt.called)
+                    self.assertEqual((self.root / "assets/owned.iso").read_bytes(), self.iso.read_bytes())
+                    self.assert_userdata()
+
     def test_unknown_existing_shader_cache_cannot_be_treated_as_absent(self):
         relative, stage = self.service.pending_stage()
         cache = self.root / self.service.cache_path; cache.parent.mkdir(parents=True, exist_ok=True)

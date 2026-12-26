@@ -758,10 +758,14 @@ public:
         }
         // Exact authored bitmap-alpha bounds; action text and response timer
         // stay in the native movie while keycaps cover only the button glyphs.
-        // The antenna Release caption is a sibling of this pure trigger glyph.
+        // ShowMagnetControls owns Release even when the game hides Move or
+        // Activate independently. The caption is a sibling of the RT clip.
+        Value enabled;
+        const bool magnet=!ControllerPrompts(state)&&movie.Get(hud+".b_magnetEnabled",enabled)&&enabled.type==2&&enabled.number!=0;
         const auto right_fire=TokenKey(state,"<RFire>");
-        const bool mouse_release=antenna&&MouseBinding(right_fire);
-        Badge(hud + ".m_Root.RTriggerPrompt.RTrigger",right_fire,ControllerPrompts(state)?5.5:mouse_release?5.5:12,15,ControllerPrompts(state)?28:mouse_release?28:15,35,antenna||ControllerPrompts(state),
+        const bool mouse_release=(antenna||magnet)&&MouseBinding(right_fire);
+        const bool wide_trigger=ControllerPrompts(state)||mouse_release;
+        Badge(hud + ".m_Root.RTriggerPrompt.RTrigger",right_fire,wide_trigger?5.5:12,15,wide_trigger?28:15,35,antenna||magnet||ControllerPrompts(state),
               mouse_release?condemned2::NativePromptKind::MouseButton:condemned2::NativePromptKind::Keycap);
         Badge(hud + ".m_Root.magnet_Select.a_icon", Key(state, InputAction::Interact), -36.15, 27.6, 35, 35,true);
         if(!menu_owned) {
@@ -770,8 +774,11 @@ public:
                 const auto key=ControllerPrompts(state)?ControllerKey(state,ControllerButton::StickLeft):
                     Key(state,InputAction::MoveForward)+"/"+Key(state,InputAction::MoveLeft)+"/"+
                     Key(state,InputAction::MoveBackward)+"/"+Key(state,InputAction::MoveRight);
+                // The 64-square stick overlaps Activate as a filled keycap.
+                // Match Activate's left edge and 35-unit height at the original row center.
+                const bool pad=ControllerPrompts(state);
                 if(Readable(glyph,100)&&kernel::R32(glyph)==0x8200FF08&&kernel::R32(glyph+20)==601&&
-                   Badge(movement,key,227.55,-17.1,64,64,false,condemned2::NativePromptKind::InlineKeycap))HideChild(glyph);
+                   Badge(movement,key,pad?227.55:239.55,pad?-17.1:-2.6,64,pad?64:35,false,condemned2::NativePromptKind::InlineKeycap))HideChild(glyph);
                 else ReleaseSprite(glyph);
             }
         }

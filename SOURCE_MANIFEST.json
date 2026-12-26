@@ -45,8 +45,8 @@
     {
       "category": "source",
       "path": "README.md",
-      "sha256": "d4a30d9b5c7a726a3e149cd16137e4d828e0144bbadeb16242fbbb47c0196036",
-      "size": 17181
+      "sha256": "30c41f79ded86c4d026393f03dbe9ffea2ff80fe42f3438145d8da5387b3b49b",
+      "size": 17861
     },
     {
       "category": "source",
@@ -159,8 +159,8 @@
     {
       "category": "source",
       "path": "config/native_input.toml",
-      "sha256": "9cbdfe79b9dc1486d8297a0ab7b7668563fdb5de5395ad20870a76ae1dfb2919",
-      "size": 1593
+      "sha256": "b32f89f8e3d00fa91606dd8425e2ac3eaf55efcebef565c6572cd8f114f32d98",
+      "size": 1735
     },
     {
       "category": "source",
@@ -261,14 +261,14 @@
     {
       "category": "source",
       "path": "docs/INSTALL.md",
-      "sha256": "f9fe93b7d00ae2cfa01b4524f6779810c32f6bfb056465706bf84e410ee97043",
-      "size": 22054
+      "sha256": "c5e64a06c72f3a21dd43cc952fd557c8ec397321a218d75de601bc5aef978161",
+      "size": 22286
     },
     {
       "category": "source",
       "path": "docs/INTEGRATION_CREDITS.md",
-      "sha256": "051afab7c2fdaf36743683781080096b89bda1909c0e3c7f57eaad27f32ef6f7",
-      "size": 4446
+      "sha256": "f00e6d88053612d0dd00600f369846ad311c17463f48316c803a76d65e477f25",
+      "size": 4652
     },
     {
       "category": "source",
@@ -368,6 +368,12 @@
     },
     {
       "category": "source",
+      "path": "docs/RELEASE_NOTES_0.4.9.md",
+      "sha256": "3addf66fb5393e5278f46264758327b7603d6f131a0c3916de44d105183b6458",
+      "size": 2089
+    },
+    {
+      "category": "source",
       "path": "docs/RELEASE_NOTES_0.4.md",
       "sha256": "f139d877cbf3d1e2e5f8f35c79fce765f161bb3f1d444d0785d95eae4cc20e9b",
       "size": 3172
@@ -402,7 +408,7 @@
     {
       "category": "source",
       "path": "launcher/Launcher.cs",
-      "sha256": "0b47047dea043dc91964e63f25aeb1f437b36945936ef71ecbd6ee32fdf7e990",
+      "sha256": "f3804f12f86ea8c1f63ebaa1c3a92604c5870cab0a0605fe9f69cdddc8f65aec",
       "size": 52145
     },
     {
@@ -414,14 +420,14 @@
     {
       "category": "source",
       "path": "launcher/MainWindow.xaml",
-      "sha256": "f64e184c186de03684e058464f10a8a29811a9377034c81e97821ed0ccd68cf7",
+      "sha256": "57be2f3be84ec14b13a7cca580edd8d245bab58bd5d610f27ab08870cd466796",
       "size": 16403
     },
     {
       "category": "source",
       "path": "launcher/README.md",
-      "sha256": "0914e4e78469f24c544650f8987ecc6bfa7d5cf8fdca9071dbec268ca1e3d80e",
-      "size": 10054
+      "sha256": "aa5bac0e4ad99cbc5281849bca0e724d2f9d937e6ecf255fbd4054eb305f5c73",
+      "size": 10202
     },
     {
       "category": "source",
@@ -478,8 +484,8 @@
     {
       "category": "source",
       "path": "launcher/linux/README.md",
-      "sha256": "2c6a0591079afead60117277f37718ba185e12e4a28209f120bc667299bf1177",
-      "size": 10503
+      "sha256": "83b38b2a35d7995f516e8b6bb5360878c63c5d59b3e0afa17431c8295f80d461",
+      "size": 10390
     },
     {
       "category": "source",
@@ -496,7 +502,7 @@
     {
       "category": "source",
       "path": "launcher/linux/launcher.py",
-      "sha256": "aa4e1f0cdd9535c0f9730a1a51443d3d23faa7e3b946f2dc681056ce212d9c47",
+      "sha256": "4de58594f0600c3e38f89541ee08c5dcbe7529082f819721918c3f4865b2b1d5",
       "size": 53460
     },
     {
@@ -544,14 +550,14 @@
     {
       "category": "source",
       "path": "launcher/release_updates.py",
-      "sha256": "e8c927e65c4954ca965ffcb8567831041d8edc20eb6300e73ca00df12e09f14e",
+      "sha256": "ed5c245c7b45c6131cc02ffef72d3ac3ee2dddf7cb26f355bbefcdedd0cbbd80",
       "size": 5020
     },
     {
       "category": "source",
       "path": "launcher/setup_backend.py",
-      "sha256": "73cb9bd196c1e6971f0d203d8e9b5dec0f3d167e58ee565443b8f667e18c41e6",
-      "size": 105180
+      "sha256": "5b22cdadeb6d74cf4b1e190da7a150417d852e68e53f271515ea935b086413e6",
+      "size": 107227
     },
     {
       "category": "source",
@@ -562,8 +568,8 @@
     {
       "category": "source",
       "path": "linux/README.md",
-      "sha256": "0dee1a6b3e84ef869e547ba8103b6e2998fb9489ec0ddded86e6d0402143e52e",
-      "size": 13609
+      "sha256": "5902a017c5d398454c62079749edfab65755a67ce37141f1397768d8ca4ac7ed",
+      "size": 13496
     },
     {
       "category": "source",
@@ -2378,8 +2384,8 @@
     {
       "category": "source",
       "path": "src/game/input_hooks.cpp",
-      "sha256": "89d625dcbbb2eed0a8494ff8fde2f126ab561e61ac11c1d3b8de1909b0729ee5",
-      "size": 14203
+      "sha256": "15a9d0e7c7bd3dd95605748491c33f939eda949132ddc684239a3b2b798f1983",
+      "size": 15643
     },
     {
       "category": "source",
@@ -2511,8 +2517,8 @@
     {
       "category": "source",
       "path": "src/game/prompt_hooks.cpp",
-      "sha256": "39754f7be79323321d704eb4a0d8ce9d8f411864525087e8d18aad11ca72f9d9",
-      "size": 63720
+      "sha256": "11caa551e67ffbe20d867d2499c15cb71552129255872c48fd1afd205090cd68",
+      "size": 64240
     },
     {
       "category": "source",
@@ -4548,8 +4554,8 @@
     {
       "category": "source",
       "path": "tools/test_native_input_hooks.cpp",
-      "sha256": "3a6f82f20212b6bee87d5b6c4c7c6bbea8d8acf052425eeb2d1dd54acf21072a",
-      "size": 39618
+      "sha256": "1c2288f27cf57326197b2674854508106f86ccdcbb515d484089baa930f83af1",
+      "size": 43322
     },
     {
       "category": "source",
@@ -4566,8 +4572,8 @@
     {
       "category": "source",
       "path": "tools/test_native_prompts.cpp",
-      "sha256": "f438eef2d5977200366147d1188cb80a598490fc41352a3f5146b3293a244ea6",
-      "size": 212597
+      "sha256": "8e02b5aa5a8680ce7f234841e00c41c0cd13c8afdf23c5bc8d88a4b7cb73ba23",
+      "size": 215436
     },
     {
       "category": "source",
@@ -4746,8 +4752,8 @@
     {
       "category": "source",
       "path": "tools/test_setup_backend.py",
-      "sha256": "2d792d59f366e01874240b77076e995fcbf53a92366cfad7bf181cfd027caebd",
-      "size": 131868
+      "sha256": "a84990ef9929981f0cbe018bf8fed282b3a6b14910d0874907448f332133b03c",
+      "size": 133275
     },
     {
       "category": "source",
@@ -4874,6 +4880,12 @@
       "path": "tools/test_weapon_contact.inc",
       "sha256": "07d825de6167d2ececdbb807bee3fcadcbd932a1ddc19bef2f81c119665ba5e3",
       "size": 16762
+    },
+    {
+      "category": "source",
+      "path": "tools/test_wine_mount.py",
+      "sha256": "d3ddca4e9ed502d8be407870c0d76fb5e1108af229d7a177c600030046f6de16",
+      "size": 5187
     },
     {
       "category": "source",

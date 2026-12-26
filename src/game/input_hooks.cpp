@@ -124,6 +124,31 @@ void C2ReleaseMenuDirection(PPCContext& ctx,uint8_t*) {
     kernel::W8(timer+24,0);kernel::W8(timer+25,0);
 }
 
+// A save can restore a melee zoom record (8236BCF8) without the sync action
+// that clears it. In idle phase 3 this makes 823C3908 reject every aim attempt.
+void C2RecoverRifleScope(PPCContext& ctx,uint8_t*) {
+    using kernel::R32;
+    const auto valid=[](uint32_t p,uint32_t size){return !(p&3)&&InputRange(p,size);};
+    const uint32_t zoom=uint32_t(ctx.r[3]);
+    if(!valid(zoom,309)||R32(zoom)!=0x820219D8||R32(zoom+204)!=3||
+       !kernel::R8(zoom+200)||!kernel::R8(zoom+308))return;
+    const uint32_t player=R32(zoom+4);
+    if(!valid(player,312)||R32(player+212)!=zoom)return;
+    const uint32_t equipment=R32(player+236);
+    if(!valid(equipment,224))return;
+    const uint32_t scripted=R32(equipment+220);
+    if(!valid(scripted,24))return;
+    constexpr uint32_t GrabZoom=0x49906517,StrikeZoom=0xD8FF3ADD,RifleAssault=0xDB1C5767;
+    const uint32_t key=R32(scripted+20),weapon=R32(equipment+204);
+    if((key!=GrabZoom&&key!=StrikeZoom)||!valid(weapon,24)||R32(weapon+20)!=RifleAssault)return;
+    const uint32_t character=R32(player+308);
+    if(!valid(character,2260)||R32(character+2256)||!ClientInputContext()||!LocalInputPlayer(player)||
+       !InputRange(0x82936328,4)||!InputRange(0x829363E4,1)||!Gameplay()||!InputRange(0x82938A58,4))return;
+    const uint32_t connection=R32(0x82938A58);
+    if(valid(connection,0x29C)&&R32(connection)==0x8201A5A0&&R32(connection+0x298)==4)
+        kernel::W32(equipment+220,0);
+}
+
 // Observe only after the native attack update has selected its modifier.
 void C2ObserveGunMelee(PPCContext& ctx,uint8_t*) {
     if(!ClientInputContext())return;

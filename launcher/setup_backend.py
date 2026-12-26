@@ -102,17 +102,41 @@ def require(condition, message):
         raise SetupError(message)
 
 
+def wine_mount_ancestor(part, info):
+    """Wine reports Linux mount boundaries as Windows reparse points."""
+    if sys.platform != "win32" or part not in DEFAULT_ROOT.parents:
+        return False
+    # Wine's Z: mapping itself can look like a link. Only the drive anchor
+    # gets this exception. Directories below it still need a mount tag.
+    mount = part.as_posix()[2:]
+    if part.drive.upper() != "Z:" or mount not in ("/", "/var", "/var/home", "/home"):
+        return False
+    if mount != "/" and (not stat.S_ISDIR(info.st_mode) or
+                         getattr(info, "st_reparse_tag", None) != 0xA0000003):
+        return False
+    if not hasattr(ctypes.windll.ntdll, "wine_get_version"):
+        return False
+    mount = mount.encode("ascii")
+    try:
+        with open(r"Z:\proc\self\mountinfo", "rb") as records:
+            return any(line.split()[4:5] == [mount] for line in records)
+    except OSError:
+        return False
+
+
 def no_links(path):
-    """Reject junctions/symlinks at every existing component, including ancestors."""
+    """Reject links, allowing verified Wine mounts above the package."""
     path = Path(os.path.abspath(path))
     for part in (path, *path.parents):
         try:
             info = part.lstat()
         except FileNotFoundError:
             continue
-        require(not stat.S_ISLNK(info.st_mode) and not
-                (getattr(info, "st_file_attributes", 0) & 0x400),
-                f"Setup cannot use a linked or redirected path: {part}")
+        reparse = getattr(info, "st_file_attributes", 0) & 0x400
+        if stat.S_ISLNK(info.st_mode) or reparse:
+            require(wine_mount_ancestor(part, info),
+                    f"Setup cannot use a linked or redirected path: {part} "
+                    f"(tag {getattr(info, 'st_reparse_tag', 0):#x})")
     return path
 
 
@@ -249,6 +273,13 @@ class DirectReader:
         return bytes(result)
 
 
+class DirectAccessUnavailable(SetupError):
+    def __init__(self, operation, code):
+        self.winerror = code
+        super().__init__(f"Windows direct file access is unavailable ({operation}): "
+                         f"{ctypes.WinError(code)}. Use a supported local drive.")
+
+
 @contextmanager
 def direct_reader(stream, cancel=lambda: None):
     """Reopen the same locked file; no buffered fallback is permitted."""
@@ -280,14 +311,14 @@ def direct_reader(stream, cancel=lambda: None):
     original = msvcrt.get_osfhandle(stream.fileno())
     storage = (ctypes.c_uint32 * 7)()  # FILE_STORAGE_INFO, FileStorageInfo=0x10.
     if not info(original, 0x10, ctypes.byref(storage), ctypes.sizeof(storage)):
-        raise SetupError(f"Windows direct file access is unavailable: {ctypes.WinError(ctypes.get_last_error())}. Use a supported local drive.")
+        raise DirectAccessUnavailable("FileStorageInfo", ctypes.get_last_error())
     sector, alignment = storage[0], max(storage[:4])
     require(sector and alignment and not sector & (sector - 1) and
             not alignment & (alignment - 1) and alignment <= CHUNK,
             "Storage alignment could not be verified. Existing files were preserved; retry installation.")
     handle = reopen(original, 0x80000000, 1, 0x20000000)  # GENERIC_READ, SHARE_READ, NO_BUFFERING.
     if handle == ctypes.c_void_p(-1).value:
-        raise SetupError(f"Windows direct file access is unavailable: {ctypes.WinError(ctypes.get_last_error())}. Use a supported local drive.")
+        raise DirectAccessUnavailable("ReOpenFile", ctypes.get_last_error())
     allocation = None
     reader = None
     try:
@@ -325,12 +356,27 @@ def direct_hash(stream, cancel=lambda: None, output=None):
 
 @contextmanager
 def iso_source(path, cancel=lambda: None):
-    with source_file(path) as source:
-        if os.name == "nt":
-            with direct_reader(source, cancel) as reader:
-                yield reader
-        else:
+    with source_file(path) as source, ExitStack() as readers:
+        if os.name != "nt":
             yield source
+            return
+        try:
+            reader = readers.enter_context(direct_reader(source, cancel))
+        except DirectAccessUnavailable as error:
+            # Only Wine's ERROR_CALL_NOT_IMPLEMENTED during ISO open. Never
+            # substitute cached reads for independent verification or recovery.
+            if error.winerror != 120 or not hasattr(ctypes.windll.ntdll, "wine_get_version"):
+                raise
+            cancel()
+            identity = fingerprint(source)
+            # Duplicate the locked descriptor, never reopen by filename.
+            raw = readers.enter_context(os.fdopen(os.dup(source.fileno()), "rb", buffering=0))
+            raw.seek(0)
+            yield raw
+            cancel()
+            require(fingerprint(source) == identity, "ISO changed while reading; retry installation.")
+        else:
+            yield reader
 
 
 def verify_file(path, expected, cancel=lambda: None):

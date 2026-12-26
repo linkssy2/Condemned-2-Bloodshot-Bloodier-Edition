@@ -36,6 +36,12 @@ at = 0x82312FD0
 call = "C2CompleteGunMelee"
 regs = ["r30", "r28"]
 
+# The body is ready for held aim. Let 823C3908 start the original optic.
+[[hook]]
+at = 0x823C3AD8
+call = "C2RecoverRifleScope"
+regs = ["r3"]
+
 # Client pause packet 0xA0: first bit is pause, second is !save reason.
 # Observe normalized values before native audio/timer calls; do not skip them.
 [[hook]]

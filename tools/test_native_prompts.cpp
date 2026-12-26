@@ -784,6 +784,40 @@ int main() {
     properties[trigger+"._visible"]=Value::Bool(true);properties[release+"._alpha"]=Value::Number(25);
     during_draw=[&]{Check(queued.size()==1&&queued[0].alpha==.25f&&properties[trigger+"._visible"].number==0,"antenna Release fade never exposes the original RT texture");};Run();
     Check(properties[trigger+"._visible"].number==1,"antenna Release fade restores original glyph after native Display");
+    {
+        Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
+        const auto place=[](const std::string& path,const std::string& parent,double x,double y) {
+            Clip(path);properties[path+"._parent"]=Value::String(parent);
+            properties[path+"._x"]=Value::Number(x);properties[path+"._y"]=Value::Number(y);
+        };
+        // player_hud.gfx sprites 711, 602, 605 and 608 in the same Display.
+        const auto panel=hud+".m_Root",selection=panel+".magnet_Select",movement=panel+".magnet_Move";
+        place(panel,"_root",0,0);place(selection,panel,899.25,491.9);place(magnet,selection,275.5,-31.5);
+        place(movement,panel,899.05,535.4);place(release,panel,897.1,607.5);place(trigger,release,238.1,3);
+        const auto glyph=NativeFixtureChild(movement,14,601);
+        properties[hud+".b_magnetEnabled"]=Value::Bool(true);
+        properties[release+".promptText.text"]=Value::String("Release");
+        const auto before=properties;
+        during_draw=[&]{
+            Check(queued.size()==3&&queued[0].key=="RMB"&&queued[1].key=="E"&&queued[2].key=="W/A/S/D",
+                  "all three magnet controls use current bindings");
+            Check(!properties[trigger+"._visible"].number&&!properties[magnet+"._visible"].number&&kernel::R32(glyph+68)==0&&
+                  queued[0].kind==condemned2::NativePromptKind::MouseButton&&properties[release+".promptText.text"].text=="Release",
+                  "magnet replaces the RT, A and stick artwork while retaining the Release caption");
+            const auto &use=queued[1],&move=queued[2];
+            Check(std::abs(move.x-use.x)<.5f&&move.x>899.05-45.5+274.95+8&&move.h==use.h&&move.y>=use.y+use.h+8,
+                  "movement cap clears the authored Move Magnet text and Activate keycap");
+        };
+        Run();Check(equal(before)&&kernel::R32(glyph+68)==0x3F800000,"magnet restores all three glyphs after Display");
+        properties[movement+"._visible"]=properties[selection+"._visible"]=Value::Bool(false);
+        input_state.preferences.bindings[size_t(condemned2::InputAction::SecondaryAttack)]={'V',0};queued.clear();
+        during_draw=[&]{Check(queued.size()==1&&queued[0].key=="V"&&!properties[trigger+"._visible"].number,
+                              "magnet Release still replaces RT when movement and activation are disabled");};Run();
+        queued.clear();rejected_set=trigger+"._visible";
+        during_draw=[&]{Check(queued.empty()&&properties[trigger+"._visible"].number,"failed magnet RT suppression keeps only the native glyph");};Run();
+        rejected_set.clear();input_state.device=condemned2::PromptDevice::Controller;
+        during_draw=[&]{Check(queued.empty()&&properties[trigger+"._visible"].number,"Xbox magnet Release retains its native trigger");};Run();
+    }
     Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
     Clip(hud+".m_Root");properties[hud+".m_Root._parent"]=Value::String("_root");
     const std::string weapon_stats=hud+".m_Root.weapon_stats_m",pickup=weapon_stats+".a_icon";
