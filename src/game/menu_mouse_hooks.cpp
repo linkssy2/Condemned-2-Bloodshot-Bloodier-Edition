@@ -4,7 +4,9 @@
 #include "native_menu_geometry.h"
 #include "input_hooks.h"
 #include "common/input.h"
+#include "common/rexliveless.h"
 #include "common/settings_menu.h"
+#include "common/view_settings.h"
 #include "options_bridge.h"
 #include <algorithm>
 #include <array>
@@ -827,7 +829,7 @@ void ProcessMenuMouse(gfx::Movie& movie) {
     if (!movie) return;
     // Imported assets draw as separate movies. Only the owning shell/player
     // movie consumes events; unrelated HUD components must not steal the queue.
-    double frame;
+    double frame = 0;
     const bool player = movie.Visible("_root.player.c_Prompts") ||
         movie.Visible("_root.player.c_PlayerTutorialScreen.tutorial_m_cont.b_prompt") ||
         (movie.Visible("_root.player") && ActiveContext(movie,true) != Context::Other);
@@ -839,16 +841,25 @@ void ProcessMenuMouse(gfx::Movie& movie) {
         return;
     }
     auto batch = ConsumeMenuMouseEvents();
+    const bool intro = main && frame == 1 && SkipIntroEnabled() && FullscreenVideoActive() && !RexLivelessInputHeld();
     // Direct GFx mouse focus/activation bypasses the native action handler
     // 8234EB10, which restarts the attract timer through 8234DF48. Use that
     // same timer for real PC activity, before deferred hover is added below.
     // The menu lives at InterfaceMgr+8; retained movie aliases during gameplay,
     // fullscreen videos, loading and an already playing attract movie do not.
-    if (main && batch.activity && mem::IsCommitted(0x82936328) && kernel::R32(0x82936328) == 1 &&
+    if (main && (batch.activity || intro) && mem::IsCommitted(0x82936328) && kernel::R32(0x82936328) == 1 &&
         mem::IsCommitted(0x829363E4) && !kernel::R8(0x829363E4) &&
         mem::IsCommitted(0x829361D8) && !kernel::R8(0x829361D8) &&
-        mem::IsCommitted(0x829361E8) && !kernel::R8(0x829361E8))
-        movie.Native(0x8234DF48,{0x82935E68});
+        mem::IsCommitted(0x829361E8) && !kernel::R8(0x829361E8)) {
+        if (batch.activity) movie.Native(0x8234DF48,{0x82935E68});
+        // main.gfx HandleKeyDown (0x1288B) advances only SPLASHSCREEN on
+        // frame 1. Dispatch now so no pending button can accept the title.
+        Value current;
+        if (intro && movie.Invoke("_root.GetCurrentMenu",{},&current) && current.type == 3 && current.number == 0) {
+            movie.Invoke("_root.HandleKeyDown",{Value::Number(13)});
+            return;
+        }
+    }
     static thread_local unsigned context_reports = 0;
     if (Trace() && !batch.events.empty() && context_reports < 64) {
         ++context_reports;

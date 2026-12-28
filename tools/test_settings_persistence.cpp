@@ -117,13 +117,16 @@ int main() {
     Check(condemned2::RagdollChangesEnabled(),"ragdoll On reload reaches live atomic gate");
     Check(motion_blur, "motion blur on round trips through production Load");
     Check(film_grain,"film grain on round trips through production Load");
-    const condemned2::ViewPreferences custom_view{135, 110, false, 125, 0xDA1234, true, false, 125};
+    Check(!condemned2::SkipIntroEnabled() && app::FocusPauseSetting().load(), "original intro and focus defaults");
+    app::FocusPauseSetting().store(false);
+    const condemned2::ViewPreferences custom_view{135, 110, false, 125, 0xDA1234, true, false, 125, true};
     Check(condemned2::SetViewPreferences(custom_view) && app::Save(&error), "custom view settings saved with production writer");
-    condemned2::SetViewPreferences({}); app::Load();
+    condemned2::SetViewPreferences({}); app::FocusPauseSetting().store(true); app::Load();
+    Check(condemned2::SkipIntroEnabled() && !app::FocusPauseSetting().load(), "skip intro and focus preference survive restart");
     Check(condemned2::GetViewPreferences() == custom_view, "camera, HUD, reticle and cinematics round trip through production Load");
     for (const char* invalid : {"world_fov_percent = -1", "weapon_fov_percent = 151", "reticle_percent = 201",
                               "reticle_color = 16777217", "show_hud = 'false'", "movie_fill = 1", "cutscene_borders = []",
-                              "movie_zoom_percent = 99", "movie_zoom_percent = 151"}) {
+                              "movie_zoom_percent = 99", "movie_zoom_percent = 151", "skip_intro = 'true'"}) {
         auto invalid_view = toml::parse(std::string("[view]\n") + invalid);
         condemned2::LoadViewSettings(&invalid_view);
         Check(condemned2::GetViewPreferences() == custom_view, "malformed or unsupported view values preserve valid live settings");

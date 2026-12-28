@@ -16,6 +16,7 @@
 
 #include "app/app.h"
 #include "app/installed_game.h"
+#include "ranges.h"
 #include "core/log.h"
 #include "image_symbols.h"
 #include "kernel/crypto.h"
@@ -31,7 +32,7 @@ namespace fs = std::filesystem;
 
 // assets beside the exe or in any folder above it (the build output)
 fs::path FindAssets() {
-    auto dir = ExeDir();
+    auto dir = RuntimeDir();
     std::error_code ec;
     for (int i = 0; i < 6; i++) {
         if (fs::is_directory(dir / "assets", ec)) return dir / "assets";
@@ -66,7 +67,7 @@ std::string Sha1(const std::vector<uint8_t>& data) {
 
 bool FindGame(GameFiles& game) {
     fs::path package_root, state;
-    const bool package_valid = installed::PackageRoot(ExeDir(), package_root) && installed::StateDir(package_root, state);
+    const bool package_valid = installed::PackageRoot(RuntimeDir(), package_root) && installed::StateDir(package_root, state);
     std::error_code pointer_error;
     if (!package_valid || fs::exists(state / "active.json", pointer_error) || pointer_error) {
         fs::path prepared;
@@ -163,11 +164,21 @@ bool FindGame(GameFiles& game) {
 bool FindPreparedGame(const fs::path& directory, GameFiles& game) {
     fs::path checked, package_root;
     std::string bytes;
-    if (!installed::PackageRoot(ExeDir(), package_root) ||
+    if (!installed::PackageRoot(RuntimeDir(), package_root) ||
         !installed::Generation(package_root, directory, checked) ||
         !installed::Read(checked / IMAGE_XEX, 64 * 1024 * 1024, bytes)) return false;
     std::vector<uint8_t> xex(bytes.begin(), bytes.end());
     if (Sha1(xex) != kImageSha1) return false;
+    if (RussianInstalled()) {
+        // Windows receives a combined layer that retains the multiplayer edits.
+        auto& layer = compact::maps[0];
+        const char* digest = std::getenv("C2_RUSSIAN_SHA256");
+        const char* size = std::getenv("C2_RUSSIAN_SIZE");
+        if (!digest || !size || !installed::Read(RussianPack() / "language.ranges", 16 * 1024 * 1024, layer.bytes) ||
+            installed::Digest(layer.bytes) != digest ||
+            !layer.parse(2517228532ULL, std::strtoull(size, nullptr, 10))) return false;
+        compact::generation = checked;
+    }
     game = {checked, std::move(xex)};
     kernel::MountDisc(nullptr);
     return true;

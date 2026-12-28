@@ -13,9 +13,11 @@ struct ViewPreferences {
     bool movie_fill = false;
     bool cutscene_borders = true;
     uint32_t movie_zoom_percent = 100;
+    bool skip_intro = false;
     bool operator==(const ViewPreferences&) const = default;
 };
 ViewPreferences GetViewPreferences();
+inline bool SkipIntroEnabled() { return GetViewPreferences().skip_intro; }
 bool ValidateViewPreferences(const ViewPreferences& value, std::string* error = nullptr);
 bool SetViewPreferences(const ViewPreferences& value, std::string* error = nullptr);
 void LoadViewSettings(const void* table);

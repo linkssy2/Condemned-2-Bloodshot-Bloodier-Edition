@@ -20,11 +20,25 @@ class Localization:
         self.language = 1
         self.labels = {}
         self.tooltips = {}
+        self.pack_stamp = None
+        self.russian = {}
         self.read_language()
 
     def read_language(self):
         system = (locale.getlocale()[0] or "en").split("_")[0]
         language = {"es": 5, "fr": 4, "it": 6}.get(system, 1)
+        pack = self.root / "launcher/russian/active.json"
+        try:
+            info = pack.stat()
+            if info.st_mtime_ns != self.pack_stamp:
+                content = json.loads(pack.read_bytes()) if info.st_size <= 1048576 else {}
+                self.russian = content["ui"] if isinstance(content, dict) and isinstance(content.get("ui"), dict) else {}
+                self.pack_stamp = info.st_mtime_ns
+            if self.russian:
+                language = 1
+        except (OSError, ValueError):
+            self.pack_stamp = None
+            self.russian = {}
         file = self.root / "game/settings.toml"
         if not file.is_file():
             file = self.root / "settings.toml"
@@ -43,19 +57,21 @@ class Localization:
 
     def text(self, value):
         index = {5: 1, 4: 2, 6: 3}.get(self.language, 0)
+        if self.russian and not index and value in self.russian:
+            return self.russian[value]
         if value in self.rows:
             return self.rows[value][index]
-        if index:
+        if index or self.russian:
             for key, row in self.rows.items():
                 if "{}" not in key:
                     continue
                 prefix, suffix = key.split("{}")
                 if len(value) >= len(prefix)+len(suffix) and value.startswith(prefix) and value.endswith(suffix):
-                    return row[index].replace("{}", value[len(prefix):len(value)-len(suffix) if suffix else None])
+                    return self.text(key).replace("{}", value[len(prefix):len(value)-len(suffix) if suffix else None])
         if len(value) > 2 and value.isupper():
             for key, row in self.rows.items():
                 if key.upper() == value:
-                    return row[index].upper()
+                    return self.text(key).upper()
         return value
 
     def refresh(self, widget, Gtk):

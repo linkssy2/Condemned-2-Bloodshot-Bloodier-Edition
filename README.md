@@ -2,20 +2,24 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.4.9 release notes](docs/RELEASE_NOTES_0.4.9.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.5.0 release notes](docs/RELEASE_NOTES_0.5.0.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.4.9 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.5.0 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.4.9
+## New in 0.5.0
 
-Fixed an assault rifle aiming problem in Practice and Campaign. If a melee move left its zoom setting behind, the rifle could block your view with a red lens, even after a reload. Aiming now restores the scope on affected saves.
+The launcher supports RecompLauncher setup, switches from the cover to the original menu artwork when your game files are available, and can install an optional Russian text pack. Both Windows shortcuts now start RexLiveless the same way as Play.
 
-On Junk Barge, the keyboard movement prompt now fits below Activate Magnet. The mouse prompt replaces the controller trigger icon without covering the label.
+PlayStation prompts now use the Options and Create symbols. Tutorial diagrams and trigger labels match PlayStation and Nintendo controllers. The opening brick hit no longer flashes back to gameplay during the whiteout.
 
-The Windows launcher now recognizes verified Wine mount points above the game folder and can read your ISO when Wine or Proton returns Windows error 120. If the old launcher rejects your installation path, apply the ZIP manually and choose **Prepare game**.
+In **Options → Graphics**, find **Skip intro** under **Cinematics** and **Pause on focus loss** under **Display**. Moving across menu items should also feel smoother.
+
+## Included from 0.4.9
+
+The Windows launcher recognizes verified Wine mount points above the game folder and can read your ISO when Wine or Proton returns Windows error 120. If the old launcher rejects your installation path, apply the ZIP manually and choose **Prepare game**.
 
 ## Included from 0.4.8
 
@@ -82,17 +86,18 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.4.9-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz** | Experimental native Linux launcher and runtime. |
-| **Condemned2-BloodierEdition-0.4.9-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.5.0-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage** | Experimental native Linux launcher and runtime. |
+| **Condemned2-Russian.zip** | Optional Russian text, menus and subtitles for both platforms. Install through the launcher. |
+| **Condemned2-BloodierEdition-0.5.0-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The package set includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation. The releases page lists published builds; locally prepared packages are not offered by **Check for updates**.
 
 ## Getting started
 
-From 0.4.8, use **Check for updates → Install update** once 0.4.9 is published. Public 0.4.1 requires a manual upgrade.
+On Windows, use the 0.4.9 launcher and choose **Check for updates → Install update** once 0.5.0 is published. Public 0.4.1 requires a manual upgrade.
 
-The steps below are for a **first installation**. To apply a 0.4.9 package manually, close the game and launcher, back up saves/settings, and merge the matching platform package's **contents into the same folder**, replacing matching package files. Keep **assets**, installation state, saves and settings; do not nest the archive's versioned folder or delete the existing installation. Open the updated launcher and choose **Prepare game**. See the [full upgrade steps](docs/INSTALL.md#upgrading-to-049).
+For a local Windows upgrade, back up your saves and settings. Close the game and launcher, then merge the contents of the ZIP’s top-level folder into your existing installation and choose **Prepare game**. On Linux, [move from the old archive to the AppImage](docs/INSTALL.md#upgrading-to-050) using the existing data folder.
 
 ### Windows
 
@@ -103,10 +108,9 @@ The steps below are for a **first installation**. To apply a 0.4.9 package manua
 
 ### Native Linux — experimental
 
-1. Download the **Linux experimental `.tar.gz`** and extract it **on Linux** into a new writable folder on a native Linux filesystem, such as ext4. This preserves the bundled tools' executable permissions.
-2. Create an **assets** folder if needed. Supply your supported ISO or [complete extracted disc folder](docs/INSTALL.md#using-an-extracted-disc-folder), plus the matching title update, through **assets** or the launcher's source choosers.
-3. Open a terminal in the extracted folder and run **`./BloodierEdition.sh`**.
-4. Choose **Prepare game**, wait for setup and shader preparation, then choose **Play**. Python and compilation tools are bundled.
+1. Download the Linux x86-64 AppImage, allow execution in the file properties and run it.
+2. Select your Xbox 360 ISO or complete extracted disc folder and the matching title update.
+3. Choose **Prepare game**, then **Play**. For an existing 0.4.9 installation, follow the [migration instructions](docs/INSTALL.md#upgrading-to-050) before launching.
 
 See the [Linux requirements and install guide](docs/INSTALL.md#experimental-native-linux). **Steam Deck:** use Desktop Mode for setup and leave forced Proton compatibility disabled. Device testing is still outstanding; [Deck setup details](linux/README.md#portable-setup) are provided for experimental testing.
 
@@ -120,8 +124,8 @@ The package includes presentation artwork, fonts, and icons. It does **not** inc
 
 | Platform | Status |
 | --- | --- |
-| Windows 10/11 x64 | Primary 0.4.9 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
-| Native Linux x86-64 | Experimental 0.4.9 build; separate native package |
+| Windows 10/11 x64 | Primary 0.5.0 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
+| Native Linux x86-64 | Experimental 0.5.0 build; separate native package |
 | Steam Deck | Not yet validated on the device |
 
 The native Linux build uses SDL, FAudio and Vulkan through vkd3d. In a Preston Hotel test under WSL, the flashlight shadow setting worked at 720p on Mesa 25.2.8 software Vulkan. Mesa 23.2.1 showed a translucent hand and bright sleeve. Hardware Vulkan gameplay, Linux multiplayer, HDR, physical controllers and Steam Deck support remain unverified. Read the [Linux status and requirements](linux/README.md).

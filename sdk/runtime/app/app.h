@@ -1,7 +1,9 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -66,6 +68,8 @@ struct Settings {
 };
 
 Settings& Get();
+// The UI can change this while the swap thread polls for focus.
+inline auto FocusPauseSetting() { return std::atomic_ref<bool>(Get().pause_on_focus_loss); }
 void Load();
 bool Save(std::string* error = nullptr); // Atomic replacement; false preserves the previous file.
 void LogSettings();  // every setting, as the settings file has them
@@ -100,6 +104,28 @@ inline Viewport GuestViewport(float width, float height) {
 }
 
 std::filesystem::path ExeDir();
+inline std::filesystem::path RussianPack() {
+#ifdef _WIN32
+    const auto* path = _wgetenv(L"C2_RUSSIAN_DATA");
+#else
+    const auto* path = std::getenv("C2_RUSSIAN_DATA");
+#endif
+    return path && *path ? std::filesystem::path(path) : std::filesystem::path{};
+}
+inline bool RussianInstalled() {
+    static const bool installed = !RussianPack().empty();
+    return installed;
+}
+// The setup backend validates the managed data root before spawning any native tool.
+// Keep the compiler, libraries, fonts and executable in the immutable package.
+inline std::filesystem::path RuntimeDir() {
+#ifdef _WIN32
+    const auto* data = _wgetenv(L"C2_RUNTIME_DATA");
+#else
+    const auto* data = std::getenv("C2_RUNTIME_DATA");
+#endif
+    return data && *data ? std::filesystem::path(data) : ExeDir();
+}
 // the game in assets (game_files.cpp): its folder and this executable's xex, from the extracted files or a disc
 // image (.iso), which it mounts as game:; false after telling the player what is missing
 struct GameFiles {

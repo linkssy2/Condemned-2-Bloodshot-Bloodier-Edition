@@ -1,27 +1,31 @@
 # RecompLauncher integration
 
-Version 0.4.2 packages include a root `recomplauncher.json` for [RecompLauncher](https://github.com/elripalda/RecompLauncher). This does not register the project in its catalog. Existing public 0.4.1 installations need the [manual package update](INSTALL.md#upgrading-to-042) because their standalone updater rejects this new metadata file.
+Windows and native Linux packages include a root [RecompLauncher](https://github.com/elripalda/RecompLauncher) manifest. The store listing and approval process are separate from the package.
 
-Choose your own supported Xbox 360 ISO and title update in RecompLauncher. Setup uses the same disc-content and title-update validation, game-code compiler and shader preparation as the standalone launcher. No playable game data is included.
+## Easy Setup
 
-You can also prepare a [complete extracted disc folder](INSTALL.md#using-an-extracted-disc-folder) with **Choose game folder** in the standalone launcher, or pass **`--game-folder`** to the headless entrypoint below. The disc root must contain **default.xex**, `Layer*.Arch*` files and all expected manifest files, including **$systemupdate**. The matching title update is still required. Setup verifies and copies the expected files into **assets/.installed** without modifying the original folder. RecompLauncher's packaged input picker remains an ISO picker; folder import uses the standalone chooser, automatic detection, or the headless argument.
+Select a supported region-free Xbox 360 ISO or a complete extracted folder and the matching title update. The folder must include the original disc root with `default.xex`, the `Layer*.Arch*` files and `$systemupdate`. The picker checks title ID `534507EF`, the disc fingerprint and the update hash. Setup verifies the expected files, builds the game code and prepares shaders locally. It keeps the prepared copy for rebuilding after updates.
 
-RecompLauncher starts the game directly after setup. The headless process waits until the game exits and returns its exit code, so session tracking and save backups happen after the game closes. Diagnostics remain off. Updates are handled by RecompLauncher when `RECOMPLAUNCHER=1`; the standalone updater remains available outside managed sessions.
+**Play** starts the game directly. The setup worker waits for the game to exit before reporting its exit code. This lets RecompLauncher finish session tracking and save backups after exit. Updates belong to RecompLauncher in managed sessions.
 
-## Portable files
+The game page exposes display, rendering, input and gameplay preferences, including Skip intro and Pause on focus loss. A controller hint can seed the first set of button prompts. Actual input and explicit prompt overrides take precedence. **Open setup logs** locates the build logs.
 
-Windows keeps game settings in `game/settings.toml` and saves, save history and RexLiveless data under `game/hdd`. Linux uses `settings.toml` and `hdd` beside the runtime. The platform manifests declare these locations for backups and expose FPS limit, VSync, HDR and CACAO settings. Other settings remain available in-game. Existing settings are not replaced by a bundled preset.
+## Managed installations
 
-Both platforms keep verified prepared game data under `assets/.installed`. Setup preserves the source metadata and can reuse that managed copy after runtime updates, even if the original extracted folder is no longer available. If no replacement inputs are supplied and the current build verifies successfully, setup exits immediately as already built. Explicitly selected different inputs still undergo validation. Keep the portable folder together when moving it.
+RecompLauncher supplies `RECOMPLAUNCHER=1` and `RECOMPLAUNCHER_DATA`. Everything generated goes under that data directory, normally `recompdata` inside the program folder. Runtime files and the compiler stay in the package. The standalone launcher uses an existing local managed copy when no separate standalone game has been prepared. If both exist, it opens the standalone game. Launch the managed game from RecompLauncher.
 
-With no selected disc source, automatic detection checks an ISO in `assets`, extracted files directly in `assets`, or an immediate child folder containing `default.xex`. Multiple possible sources require an explicit selection. Repairing missing or corrupt installed data requires your supported ISO or complete extracted folder and the matching title update.
+- Prepared data goes under `assets/.installed`, with setup metadata and logs in `launcher`.
+- Windows places settings, saves, compiled code and caches under `game` in the data directory. Linux uses the data directory directly.
+- Backups include `hdd/hdd/Content`, `settings.toml`, `hdd/profile.bin`, `hdd/achievements.bin` and `hdd/stats.bin`. RexLiveless sign-in files, game archives and generated caches are excluded.
+- For earlier versions that backed up the entire `hdd` tree, keep an independent copy before upgrading. To transfer progress manually, close the game first, then copy the five paths above to the corresponding locations after preparation. Keep backups of any files being replaced. Older whole-folder backups have a different layout.
+- For the optional [Russian translation](INSTALL.md#russian-text-and-subtitles), open the Bloodier Edition launcher after Easy Setup. Choose **Russian / Русский**. Installing the pack does not require repeating disc preparation. English is restored by removing the pack.
 
 ## Entrypoints and packaging
 
-- Windows invokes the bundled Python with `support/payload/setup_backend.py --root=<install> --recomplauncher prepare` or `launch`.
-- Linux invokes `linux/recomplauncher.sh prepare` or `launch`. This sets the bundled Python environment without loading GTK.
-- Setup accepts either `--iso=<path>` or `--game-folder=<path>`, plus `--tu=<path>`, as individual arguments. `--iso` and `--game-folder` are mutually exclusive. Quote complete arguments containing spaces. It prints UTF-8 `progress <0..1> <message>` lines and returns nonzero on failure.
-- `tools/package_launcher.py` ships the root Windows manifest. `tools/package_launcher_linux.py` ships the Linux variant as the package root manifest and installs the executable shell entrypoint. The source archive includes both.
-- Linux remains experimental. Manifest/schema tests and Linux headless regression checks do not establish full RecompLauncher desktop, Proton or cloud-sync acceptance.
+- Windows uses the bundled Python with `support/payload/setup_backend.py --root=<install> --recomplauncher prepare` or `launch`.
+- On Linux, the profile lists the versioned AppImage and the unpacked `linux/recomplauncher.sh` entry point. Use `prepare` or `launch` with the same managed data directory. Both paths set the bundled Python environment without loading GTK.
+- Setup accepts `--game=<ISO-or-folder>` and `--tu=<path>` as individual arguments. Older `--iso` and `--game-folder` switches remain available. Quote each entire argument containing spaces. Progress uses UTF-8 `progress <0..1> <message>` lines. Errors return a nonzero exit code.
+- For a custom managed data path, use the same environment and entrypoint with `install-russian`, `install-russian --pack=<ZIP>` or `remove-russian`. Without a ZIP argument, the installer requests the published pack and verifies its expected size and SHA-256.
+- Windows ships the root `recomplauncher.json`. Linux uses `launcher/linux/recomplauncher.json` as its root manifest. The Windows and Linux profiles have distinct runtime layouts and graphics settings.
 
-Protocol reference: [RecompLauncher developer documentation](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md).
+Native Linux remains experimental. See the [RecompLauncher developer guide](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md).

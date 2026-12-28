@@ -442,6 +442,44 @@ class SetupTests(unittest.TestCase):
                 self.service.launch()
             self.assertEqual(launch.call_count, 1)
 
+    @unittest.skipIf(backend.LINUX, "Windows direct start")
+    def test_direct_start_uses_play_context_and_waits_for_game(self):
+        _, cache = self.community_fixture()
+        self.assertTrue(self.prepare()["ready"])
+        args = ["--instance", "2", "--root", "two words", "", 'a"b', "trailing\\", "日本語"]
+        exe = self.root / "game/Condemned2.exe"
+        with patch.object(backend, "DEFAULT_ROOT", self.root), \
+             patch.object(backend, "game_running", return_value=False) as running, \
+             patch.object(backend.subprocess, "Popen") as launch:
+            launch.return_value.wait.return_value = 37
+            self.assertEqual(backend.main(["--direct", *args]), 37)
+            running.assert_called_once_with(exe, exclude_pid=os.getppid())
+            self.assertEqual(launch.call_args.args[0], [str(exe), *args])
+            self.assertEqual(launch.call_args.kwargs["cwd"], exe.parent)
+            env = launch.call_args.kwargs["env"]
+            self.assertEqual(env["BLOODSHOT_OVERLAY"], str(cache))
+            self.assertTrue(env["BLOODSHOT_LOGIN_NONCE"])
+            self.assertEqual(env["BLOODSHOT_GUIDE_KEY"], "Home")
+            self.assertEqual(env["BLOODSHOT_GUIDE_DATA"], str(self.root / "Multiplayer/Integrated/rex-profile"))
+            self.service.launch()
+            running.assert_called_with(exe)
+            self.assertNotEqual(env["BLOODSHOT_LOGIN_NONCE"], launch.call_args.kwargs["env"]["BLOODSHOT_LOGIN_NONCE"])
+            running.return_value = True
+            with self.assertRaisesRegex(backend.SetupError, "already running"):
+                self.service.launch(wait=True, direct_args=[])
+            self.assertEqual(launch.call_count, 2)
+
+    @unittest.skipIf(backend.LINUX, "Windows direct start")
+    def test_direct_start_never_relaunches_without_multiplayer(self):
+        with patch.object(backend.subprocess, "Popen") as launch:
+            with self.assertRaisesRegex(backend.SetupError, "complete Windows package"):
+                self.service.launch(wait=True, direct_args=[])
+            self.organized_windows()
+            self.assertTrue(self.prepare()["ready"])
+            with self.assertRaisesRegex(backend.SetupError, "Missing multiplayer support"):
+                self.service.launch(wait=True, direct_args=[])
+            launch.assert_not_called()
+
     @unittest.skipIf(backend.LINUX, "Windows community multiplayer")
     def test_play_repairs_missing_or_corrupt_overlay(self):
         _, cache = self.community_fixture()
@@ -1100,6 +1138,21 @@ raise SystemExit("interruption point was not reached")
                                                     previous_active=sha(before["active"]), scratch={}))
         self.assertEqual((self.service.state / "active.json").read_bytes(), before["active"])
         self.assert_retail_unchanged(stage, before)
+
+    def test_first_setup_interrupted_between_shaders_and_code(self):
+        run = self.service.run_helper
+        scratch = []
+        def stop(command, phase, log):
+            run(command, phase, log)
+            if phase == "shaders":
+                scratch.append(Path(command[-1]))
+                raise backend.SetupError("Close this copy before preparing its code.")
+        with patch.object(self.service, "run_helper", stop):
+            with self.assertRaisesRegex(backend.SetupError, "Close this copy"):
+                self.prepare()
+        self.assertEqual(len(scratch), 1)
+        self.assertFalse(scratch[0].exists())
+        self.assertTrue(self.prepare()["ready"])
 
     def test_runtime_update_early_shader_failures_cleanup_and_retry(self):
         for mode in ("helper", "metadata", "cache", "cancel"):

@@ -93,7 +93,8 @@ auto& test_hdr_state = g_hdr_state;
 app::Renderer test_renderer = app::Renderer::D3D12;
 bool defer_renderer = false;
 std::string renderer_error;
-bool Supported(app::Renderer r) { return uint32_t(r) < 3; }
+unsigned renderer_probes=0;
+bool Supported(app::Renderer r) { ++renderer_probes; return uint32_t(r) < 3; }
 app::Renderer ActiveRenderer() { return test_renderer; }
 void RequestRenderer(app::Renderer r) { renderer_error.clear(); if (!defer_renderer) test_renderer = r; }
 std::string RendererFailure() { return renderer_error; }
@@ -196,7 +197,7 @@ bool SameGraphics(const condemned2::Graphics& a, const condemned2::Graphics& b) 
     const auto fields = [](const condemned2::Graphics& g) {
         return std::tie(g.mode,g.width,g.height,g.scale,g.cap,g.aniso,g.msaa,g.vsync,
                         g.motion_blur,g.film_grain,g.ragdoll_changes,g.show_fps,g.hdr,g.hdr_peak_nits,g.hdr_paper_white_nits,
-                        g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view,g.flashlight_shadows);
+                        g.ambient_occlusion,g.aspect,g.audio_output,g.language,g.view,g.flashlight_shadows,g.pause_on_focus_loss);
     };
     return fields(a) == fields(b);
 }
@@ -565,6 +566,15 @@ int main() {
     save_ok = true; Apply();
     Check(GetViewPreferences() == draft.view && saved_view == draft.view && !status_error,
           "view save failure remains retryable with the same draft");
+    Reset(); draft.view.skip_intro = true; draft.pause_on_focus_loss = false;
+    save_ok=false; Apply();
+    Check(!SkipIntroEnabled() && app::FocusPauseSetting().load() && status_error, "failed save restores intro and focus behavior");
+    save_ok=true; Apply();
+    Check(SkipIntroEnabled() && !app::FocusPauseSetting().load() && !preview, "intro and focus apply without a mode change");
+    graphics_section=3;ResetGraphicsSection();
+    Check(!draft.view.skip_intro && !draft.pause_on_focus_loss && SkipIntroEnabled(), "Cinematics resets only the intro draft");
+    graphics_section=4;ResetGraphicsSection();
+    Check(draft.pause_on_focus_loss && !app::FocusPauseSetting().load(), "Display resets the focus draft only");
     Reset(); draft.view.world_fov_percent = 125; draft.view.reticle_color = 0xFF0000; Close();
     Check(GetViewPreferences() == ViewPreferences{} && !save_calls,"Cancel discards view changes");
     for (int section = 0; section < 4; ++section) {
@@ -988,6 +998,13 @@ int main() {
     frame();frame();
     Check(!PcSettingsDrawReady()&&body_window()==nullptr&&!settings_open,
           "native Options lifetime alone never draws host content before PDA readiness publishes a preview");
+    resolutions.clear();
+    gpu::renderer_probes=0;
+    for(int category:{3,0,1,4,1,0,3}) {
+        Check(PreviewPcSettings(category,false),"category hover available");
+        frame();
+        Check(resolutions.empty()&&!gpu::renderer_probes,"preview never enumerates display modes or probes renderers");
+    }
     Check(PreviewPcSettings(0,false)&&PcSettingsDrawReady()&&!PcSettingsOpen()&&!settings_open,
           "native category focus displays its new preview immediately without taking input");
     io.AddMousePosEvent(700,266);frame();frame();frame();
@@ -1001,6 +1018,12 @@ int main() {
     io.AddMouseButtonEvent(0,false);frame();
     Check(opened&&settings_open&&draft.mode==app::DisplayMode::Windowed&&!save_calls,
           "the same body click activates and edits a display value once without a second click");
+    Check(resolutions.size()>=6&&gpu::renderer_probes,"full mode and renderer choices available on first edit");
+    resolutions.push_back({1234,567});frame();
+    Check(resolutions.back().width==1234,"editing reuses monitor modes");
+    SettingsMessage(host_window,WM_DISPLAYCHANGE,0,0,nullptr);
+    Check(resolutions.empty(),"display change invalidates mode list");
+    frame();Check(resolutions.size()>=6&&resolutions.back().width!=1234,"refresh on next display edit frame");
     Close();frame();frame();
     Check(browse_preview&&PcSettingsDrawReady()&&!opened&&!settings_open&&draft.mode==app::DisplayMode::Borderless&&!io.WantCaptureKeyboard&&!io.WantCaptureMouse,
           "first Back discards the edit and keeps the new preview visible while native browse regains input");
@@ -1520,6 +1543,9 @@ int main() {
     Check(!opened&&browse_preview&&!save_calls&&SameLive(initial_live),"controller B discards staged display edits and returns to the native category");
     for(const bool in_main:{false,true}) {
         pad_open(0,in_main);gpu::test_hdr_state=gpu::HdrState::Available;frame();frame();
+        pad_reach(ImHashStr("###value",0,ImHashStr("Pause on focus loss",0,body_window()->ID)));
+        pad_press(input::kDpadRight);
+        Check(!draft.pause_on_focus_loss && app::FocusPauseSetting().load(),"controller stages focus pause without live change");
         pad_reach(ImHashStr("###value",0,ImHashStr("HDR",0,body_window()->ID)));
         ImRect hdr_row=GImGui->NavWindow->NavRectRel[ImGuiNavLayer_Main];hdr_row.Translate(GImGui->NavWindow->Pos);
         pad_press(input::kDpadRight);
@@ -2048,12 +2074,35 @@ int main() {
                 ImGui::Render();
             }
         }
-    Check(sprite_hash==0x835a1b755839f7dfull,"runtime RLE decoding is pixel-exact against the independently generated authored sheets");
+    Check(sprite_hash==0xc00273694bc75b8cull,"runtime RLE decoding matches the controller sheets and generated DualSense symbols");
+    for(const auto& diagram:tutorial::diagrams)for(bool ps:{false,true})for(const auto shape:view_shapes) {
+        io.DisplaySize={shape.width,shape.height};
+        test_prompt_device=PromptDevice::Controller;
+        physical_settings_pad.family=ps?input::PadFamily::PlayStation:input::PadFamily::Nintendo;
+        ImGui::NewFrame();
+        QueueNativePrompt(240,320,800,400,ps?diagram.playstation:diagram.nintendo,.5f,NativePromptKind::ControllerButton);
+        PresentNativePromptFrame();DrawNativePrompts();
+        const auto* list=ImGui::GetBackgroundDrawList();
+        int glyphs=0;
+        for(const auto& v:list->VtxBuffer) {
+            Check(v.pos.x>=shape.x+240*shape.scale&&v.pos.x<=shape.x+1040*shape.scale&&
+                  v.pos.y>=shape.y+320*shape.scale&&v.pos.y<=shape.y+720*shape.scale&&
+                  (v.col>>24)<=127,"controller diagram stays in the tutorial and respects its fade");
+            if(v.uv.x>=float(controller_rect->X)/io.Fonts->TexWidth&&
+               v.uv.x<float(controller_rect->X+controller_rect->Width)/io.Fonts->TexWidth&&
+               v.uv.y>=float(controller_rect->Y)/io.Fonts->TexHeight&&
+               v.uv.y<float(controller_rect->Y+controller_rect->Height)/io.Fonts->TexHeight)++glyphs;
+        }
+        Check(glyphs>=16&&list->VtxBuffer.Size>glyphs,"each diagram combines all four face glyphs with a vector controller");
+        ImGui::Render();
+    }
     io.DisplaySize={1280,720};test_prompt_device=PromptDevice::KeyboardMouse;
-    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
+    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);
+    QueueNativePrompt(240,320,800,400,"PS_PadResponse",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
     Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"keyboard switch consumes stale controller glyphs");ImGui::Render();
     test_prompt_device=PromptDevice::Controller;physical_settings_pad.family=input::PadFamily::Nintendo;
-    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
+    ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"PS_Cross",1,NativePromptKind::ControllerButton);
+    QueueNativePrompt(240,320,800,400,"PS_PadWalk",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();
     Check(ImGui::GetBackgroundDrawList()->VtxBuffer.empty(),"controller-family switch consumes stale previous-family glyphs");ImGui::Render();
     test_prompt_device=PromptDevice::Controller;opened=true;
     ImGui::NewFrame();QueueNativePrompt(400,300,70,35,"Switch_B",1,NativePromptKind::ControllerButton);PresentNativePromptFrame();DrawNativePrompts();

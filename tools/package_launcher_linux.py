@@ -164,6 +164,11 @@ def stage(output, build=None):
         for name in ("MiramontePro.ttf", "MiramonteProBold.ttf"):
             package.file(ROOT / "resources/fonts" / name, Path("fonts") / name)
     package.file(ROOT / "launcher/setup_backend.py", "payload/setup_backend.py")
+    package.file(ROOT / "launcher/title_art.py", "payload/title_art.py")
+    package.file(ROOT / "launcher/menu_textures.py", "payload/menu_textures.py")
+    package.file(ROOT / "launcher/russian_pack.py", "payload/russian_pack.py")
+    package.file(ROOT / "launcher/russian_manifest.json", "payload/russian_manifest.json")
+    package.file(ROOT / "tools/russian/ru_font.py", "payload/tools/russian/ru_font.py")
     package.file(ROOT / "launcher/release_updates.py", "payload/release_updates.py")
     package.file(ROOT / "launcher/release_download.py", "payload/release_download.py")
     package.file(ROOT / "launcher/release_install.py", "payload/release_install.py")

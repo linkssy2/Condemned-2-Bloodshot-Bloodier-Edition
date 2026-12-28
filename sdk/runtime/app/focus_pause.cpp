@@ -21,7 +21,7 @@ constexpr DWORD kPollMs = 20;
 
 // a hidden window, behind the splash or for a handover, never pauses
 bool ShouldPause() {
-    if (!Get().pause_on_focus_loss || xam::InNetSession()) return false;
+    if (!FocusPauseSetting().load() || xam::InNetSession()) return false;
     HWND hwnd = static_cast<HWND>(Window());
     if (!hwnd || !IsWindowVisible(hwnd)) return false;
     return GetForegroundWindow() != hwnd || IsIconic(hwnd);

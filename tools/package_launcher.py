@@ -112,6 +112,11 @@ def assemble(output, build, python, launcher_binary=None, multiplayer=False):
         include_multiplayer(output, build)
     for source, target in (
         ("launcher/setup_backend.py", "payload/setup_backend.py"),
+        ("launcher/title_art.py", "payload/title_art.py"),
+        ("launcher/menu_textures.py", "payload/menu_textures.py"),
+        ("launcher/russian_pack.py", "payload/russian_pack.py"),
+        ("launcher/russian_manifest.json", "payload/russian_manifest.json"),
+        ("tools/russian/ru_font.py", "payload/tools/russian/ru_font.py"),
         ("launcher/release_updates.py", "payload/release_updates.py"),
         ("launcher/release_download.py", "payload/release_download.py"),
         ("launcher/release_install.py", "payload/release_install.py"),

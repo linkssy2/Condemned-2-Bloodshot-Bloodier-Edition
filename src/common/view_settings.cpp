@@ -50,6 +50,7 @@ void LoadViewSettings(const void* value) {
     read("movie_fill", next.movie_fill);
     read("cutscene_borders", next.cutscene_borders);
     read("movie_zoom_percent", next.movie_zoom_percent);
+    read("skip_intro", next.skip_intro);
     if (!valid || !SetViewPreferences(next)) LOGR("view: invalid settings ignored");
 }
 void SaveViewSettings(void* value) {
@@ -63,6 +64,7 @@ void SaveViewSettings(void* value) {
         {"reticle_color", int64_t(view.reticle_color)},
         {"movie_fill", view.movie_fill},
         {"cutscene_borders", view.cutscene_borders},
-        {"movie_zoom_percent", int64_t(view.movie_zoom_percent)}});
+        {"movie_zoom_percent", int64_t(view.movie_zoom_percent)},
+        {"skip_intro", view.skip_intro}});
 }
 }

@@ -75,6 +75,10 @@ The matchmaking test needs Python 3 and starts its own loopback-only mock accoun
 
 Do not include original game files, generated guest code, caches, saves, or local configuration in a source contribution or release archive.
 
+## Optional Russian text
+
+The translation tables and player instructions are in `localization/ru`. The player package uses the separately distributed `Condemned2-Russian.zip`. For a developer rebuild, use `ru_glyphs.bin` from the verified pack in `tools/russian/` or regenerate it with `tools/russian/BuildGlyphs.java` and FFDec 26.5.0. The generator takes the Roboto Medium font path and output filename. Run `python tools/russian/build_pack.py --help` for the local game data, decoder, edit and font inputs. This tool writes both the optional archive and `launcher/russian_manifest.json`. Build both launchers against that same manifest.
+
 ## Native Linux
 
 The Linux build has additional native dependencies and a separate packaging path. Use the [Linux build and validation notes](../linux/README.md) and [Linux launcher documentation](../launcher/linux/README.md). Treat Linux and Steam Deck acceptance separately from Windows validation.

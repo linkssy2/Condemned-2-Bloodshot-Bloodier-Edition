@@ -7,6 +7,7 @@
 #include "common/settings_menu.h"
 #include "native_gfx.h"
 #include "tutorial_mask.h"
+#include "common/tutorial_diagrams.h"
 #include "menu_mouse_hooks.h"
 #include "main_menu_availability.h"
 #include "quit_hooks.h"
@@ -285,8 +286,10 @@ class Prompts {
         if(next>=1048576)return false;
         depth=Value::Number(double(next));return true;
     }
-    bool PrepareResponseMask(const std::string& parent,bool forensic) {
-        mask_path=parent+(forensic?".__pc_forensic_mask":".__pc_response_mask");
+    using Illustration = condemned2::tutorial::Illustration;
+    bool PrepareIllustrationMask(const std::string& parent,Illustration art) {
+        const auto name=art.name()+"_mask";
+        mask_path=parent+"."+name;
         Value existing;bool attempted=false,ready=false;
         if(movie.LiveClip(mask_path)) {
             Value marker;
@@ -295,7 +298,6 @@ class Prompts {
             Value depth;
             const bool valid_depth=ResponseDepth(parent,depth);
             attempted=valid_depth;
-            const auto name=forensic?"__pc_forensic_mask":"__pc_response_mask";
             if(valid_depth)movie.Invoke(parent+".createEmptyMovieClip",{Value::String(name),depth});
             bool created=valid_depth&&movie.LiveClip(mask_path);
             if(valid_depth&&!movie.LiveClip(mask_path)) {
@@ -316,21 +318,7 @@ class Prompts {
                     }
                     return movie.Invoke(mask_path+".endFill",{});
                 };
-                // Include the forensic button's desaturated rim and filtered
-                // texel footprint; the surrounding crow stays original artwork.
-                const double x=forensic?9.5:257,y=forensic?-226.25:-230,r=forensic?21.5:55;
-                ready=polygon({{-640,-720},{640,-720},{640,y-r},{-640,y-r}})&&
-                    polygon({{-640,y+r},{640,y+r},{640,0},{-640,0}})&&
-                    polygon({{-640,y-r},{x-r,y-r},{x-r,y+r},{-640,y+r}})&&
-                    polygon({{x+r,y-r},{640,y-r},{640,y+r},{x+r,y+r}});
-                for(int sx:{-1,1})for(int sy:{-1,1}) {
-                    std::vector<std::pair<double,double>> points{{x+sx*r,y+sy*r}};
-                    for(unsigned i=0;i<=16;++i) {
-                        const double a=i*3.14159265358979323846/32;
-                        points.emplace_back(x+sx*r*std::cos(a),y+sy*r*std::sin(a));
-                    }
-                    ready=ready&&polygon(points);
-                }
+                ready=art.keep_art(polygon);
                 const uint32_t mask=ready?RetainSprite(mask_path):0;
                 ready=mask&&kernel::R32(mask+416)!=0;
                 ReleaseSprite(mask);
@@ -344,23 +332,25 @@ class Prompts {
         }
         return true;
     }
-    bool PrepareResponseArt(const std::string& tutorial,const std::string& parent,bool forensic) {
-        art_path=parent+(forensic?".__pc_forensic_art":".__pc_response_art");Value existing,marker;
+    bool PrepareIllustration(const std::string& tutorial,const std::string& parent,Illustration art) {
+        const auto name=art.name()+"_art";
+        art_path=parent+"."+name;Value marker;
         if(movie.LiveClip(art_path))
             return movie.LiveClip(art_path)&&movie.Get(art_path+".c2ResponseArt",marker)&&marker.type==2&&marker.number;
         Value depth;
         if(!ResponseDepth(parent,depth))return false;
         // Validate the created clip itself; Invoke's MovieClip result is not a string.
-        const bool created=movie.Invoke(tutorial+".duplicateMovieClip",{Value::String(forensic?"__pc_forensic_art":"__pc_response_art"),depth});
+        const bool created=movie.Invoke(tutorial+".duplicateMovieClip",{Value::String(name),depth});
         bool ready=created&&
             movie.LiveClip(art_path)&&movie.Set(art_path+"._visible",Value::Bool(false))&&
-            movie.Invoke(art_path+".gotoAndStop",{Value::Number(forensic?185:36)});
+            movie.Invoke(art_path+".gotoAndStop",{Value::Number(art.frame)});
         const uint32_t clone=ready?RetainSprite(art_path):0;
         ready=ready&&clone;
         // Sprite125 has only Stop frame actions, no class/onLoad script. Its
-        // private clone contributes shape104/119 alone; backing art/text stay native.
-        for(unsigned depth:{5u,6u,11u,12u,13u,14u,15u,16u,17u,18u,19u,20u,21u,24u}) {
+        // private clone contributes only its illustration; backing art/text stay native.
+        for(unsigned depth:{5u,6u,10u,11u,12u,13u,14u,15u,16u,17u,18u,19u,20u,21u,24u}) {
             if(!ready)break;
+            if(depth==10&&art.frame!=76)continue;
             const uint32_t child=uint32_t(movie.Native(0x82250A90,{clone,depth}));
             if(!Readable(child,76)||!Method(child,0,20)){ready=false;break;}
             kernel::W32(child+68,0);kernel::W32(child+72,0);movie.Native(Method(child,0,20),{child,0});
@@ -370,22 +360,21 @@ class Prompts {
         if(!ready&&movie.LiveClip(art_path))movie.Invoke(art_path+".removeMovieClip",{});
         return ready;
     }
-    bool MaskResponseButton(const std::string& tutorial,bool forensic=false) {
+    bool MaskIllustration(const std::string& tutorial,Illustration art) {
         const uint32_t native_tutorial=RetainSprite(tutorial);
         if(!native_tutorial)return false;
         // Do not defeat an existing native clip mask or a reentrant scope.
         if(kernel::R32(native_tutorial+420)||kernel::R16(native_tutorial+36)||(kernel::R8(native_tutorial+424)&64)) {
             ReleaseSprite(native_tutorial);return false;
         }
-        const uint32_t original=uint32_t(movie.Native(0x82250A90,{native_tutorial,8}));
+        const uint32_t original=uint32_t(movie.Native(0x82250A90,{native_tutorial,art.depth()}));
         if(!Readable(original,76)||!Method(original,8,0)||!Method(original,8,4)||!Method(original,0,20)||
            kernel::R32(original+68)!=0x3F800000||kernel::R32(original+72)!=0) {
             ReleaseSprite(native_tutorial);return false;
         }
-        if(forensic) {
-            // ForensicIntro frame185: exact shape119 at depth8, placed with an
-            // identity matrix. Reject any other art before creating or hiding it.
-            if(!Readable(original,100)||kernel::R32(original)!=0x8200FF08||kernel::R32(original+20)!=119) {
+        if(art.shape) {
+            // The diagram geometry is only valid on the named identity-placed shape.
+            if(!Readable(original,100)||kernel::R32(original)!=0x8200FF08||kernel::R32(original+20)!=art.shape||kernel::R16(original+36)) {
                 ReleaseSprite(native_tutorial);return false;
             }
             for(unsigned i=0;i<6;++i)if(kernel::R32(original+76+i*4)!=((i==0||i==4)?0x3F800000:0)) {
@@ -393,10 +382,15 @@ class Prompts {
             }
         }
         movie.Native(Method(original,8,0),{original});ReleaseSprite(native_tutorial);
+        if(art.shape==104||art.shape==122) {
+            // The full image is a pad and its callout. No artwork needs a clone.
+            HideChild(original);
+            return true;
+        }
         std::string parent;
         if(!movie.Text(tutorial+"._parent",parent)||
            (!parent.starts_with("_root")&&!parent.starts_with("_level0"))||!movie.LiveClip(parent)||
-           !PrepareResponseArt(tutorial,parent,forensic)||!PrepareResponseMask(parent,forensic)) {
+           !PrepareIllustration(tutorial,parent,art)||!PrepareIllustrationMask(parent,art)) {
             ReleaseSprite(original);return false;
         }
         bool transformed=true;
@@ -406,9 +400,9 @@ class Prompts {
                 movie.Set(mask_path+field,Value::Number(value));
         }
         const uint32_t target=transformed?RetainSprite(art_path):0,mask=transformed?RetainSprite(mask_path):0;
-        const uint32_t copy=target?uint32_t(movie.Native(0x82250A90,{target,8})):0;
+        const uint32_t copy=target?uint32_t(movie.Native(0x82250A90,{target,art.depth()})):0;
         if(!target||!mask||!Readable(copy,76)||!Method(copy,0,20)||
-           (forensic&&(kernel::R32(copy)!=0x8200FF08||kernel::R32(copy+20)!=119))||
+           (art.shape&&(kernel::R32(copy)!=0x8200FF08||kernel::R32(copy+20)!=art.shape))||
            kernel::R32(target+420)||kernel::R16(target+36)||(kernel::R8(target+424)&64)||
            kernel::R32(mask+420)||kernel::R16(mask+36)||(kernel::R8(mask+424)&64)) {
             ReleaseSprite(mask);ReleaseSprite(target);ReleaseSprite(original);return false;
@@ -495,7 +489,7 @@ public:
         }
         if (!std::isfinite(left + top + right + bottom) || right <= left || bottom <= top ||
             right <= 0 || bottom <= 0 || left >= 1280 || top >= 720 || right - left > 1024 || bottom - top > 720) return false;
-        if(kind==condemned2::NativePromptKind::ResponseKeycap&&!MaskResponseButton(group))return false;
+        if(kind==condemned2::NativePromptKind::ResponseKeycap&&!MaskIllustration(group,{36,0}))return false;
         if(hide_glyph) {
             // A fading keycap cannot cover a simultaneously fading native glyph.
             // Hide only this pure icon for Display, preserving all native state.
@@ -623,7 +617,9 @@ public:
                 if(ControllerPrompts(state)) {
                     const uint32_t glyph=RetainChild(group,1);
                     if(glyph) {
-                        if(Badge(group,ControllerKey(state,ControllerButton::Start),241.3,3,48,32))HideChild(glyph);
+                        const bool ps=state.family==input::PadFamily::PlayStation;
+                        const double w=ps?26:48,h=ps?26:32;
+                        if(Badge(group,ControllerKey(state,ControllerButton::Start),265.3-w/2,19-h/2,w,h))HideChild(glyph);
                         else ReleaseSprite(glyph);
                     }
                 } else Badge(group,"Press Any Key to continue",110,2,400,32,true,condemned2::NativePromptKind::TitleText);
@@ -950,9 +946,35 @@ public:
         if(!movie.LiveClip(tutorial))return;
         Badge(tutorial + ".b_prompt", ControllerPrompts(state)?ControllerKey(state,ControllerButton::B):Key(state, InputAction::Interact), -107.75 + 14, 8.25 + 13, 35, 35, true);
         double tutorial_frame;
-        // Keep the original controller/arrow/ring bitmap. Mask only the enlarged
-        // button face, so the bound key sits in a real opening instead of over A.
         if (!movie.Number(tutorial + "._currentframe", tutorial_frame))return;
+        if(ControllerPrompts(state)) {
+            const bool ps=state.family==input::PadFamily::PlayStation;
+            if(!ps&&state.family!=input::PadFamily::Nintendo)return;
+            std::vector<PreparedBadge> prepared;
+            const auto badge=[&](const std::string& key,double x,double y,double width,double height) {
+                return Badge(tutorial,key,x,y,width,height,false,condemned2::NativePromptKind::ControllerButton,
+                             {},nullptr,1,&prepared);
+            };
+            for(const auto& diagram:condemned2::tutorial::diagrams)if(tutorial_frame==diagram.frame) {
+                // Prepare the complete diagram and magnifier before suppressing
+                // the original. The tutorial clip supplies both transform and fade.
+                if(badge(ps?diagram.playstation:diagram.nintendo,-400,-400,800,400)&&
+                   (diagram.frame!=36||badge(ControllerKey(state,ControllerButton::A),221,-266,72,72))&&
+                   MaskIllustration(tutorial,{diagram.frame,diagram.shape}))
+                    for(const auto& item:prepared)item.Queue();
+                return;
+            }
+            for(const Illustration art: {Illustration{76,107},Illustration{205,121},Illustration{235,124}})
+                if(tutorial_frame==art.frame) {
+                    const auto [left,right,y]=art.labels();
+                    if(badge(ControllerKey(state,ControllerButton::LeftTrigger),left-31,y-19,62,38)&&
+                       badge(ControllerKey(state,ControllerButton::RightTrigger),right-31,y-19,62,38)&&
+                       MaskIllustration(tutorial,art))
+                        for(const auto& item:prepared)item.Queue();
+                    return;
+                }
+        }
+        // Keyboard and mouse keep the original helper with just the button replaced.
         if (tutorial_frame == 36)
             Badge(tutorial, Key(state, InputAction::Interact), 221, -266, 72, 72,false,
                   condemned2::NativePromptKind::ResponseKeycap);
@@ -962,7 +984,7 @@ public:
             // The shared keycap plate also backs mouse glyphs, covering the
             // entire removed button disk without exposing a circular gap.
             if(Badge(tutorial,key,-12,-247.75,43,43,false,condemned2::NativePromptKind::InlineKeycap,
-                     {},nullptr,1,&prepared)&&MaskResponseButton(tutorial,true))
+                     {},nullptr,1,&prepared)&&MaskIllustration(tutorial,{185,119}))
                 for(const auto& badge:prepared)badge.Queue();
         }
     }

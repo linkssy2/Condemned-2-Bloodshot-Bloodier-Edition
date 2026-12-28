@@ -20,6 +20,8 @@ The experimental transparent title cutout was rejected during visual review and 
 
 ## Native menu presentation
 
+The cover and its existing decorative elements are the fallback. For the native layout, `title_art.py` and `menu_textures.py` read verified portions of the player's `Layer01.Arch02` directly from the installed copy, extracted disc or ISO. The launcher assembles the four original background tiles and decodes the menu underline, blood selection, splatter and bullseye in memory. No disc artwork cache is written. The game keeps its own menu logic.
+
 `native-menu/*.png` contains the original menu background, overlay tiles, blood selection strokes, bullseye and title images extracted from the user's local `common.bndl` and `shell.bndl` interface assets. The launcher uses these to match the game's menu presentation. The original Miramonte Pro fonts are loaded privately from the package's `fonts` folder. Source names, offsets and image hashes are retained in the project's `evidence/windows-launcher-113/native-menu-assets.json`.
 
 `resources/condemned2.ico` uses the native `mc_bullseye_final.png` target, preserving its transparency. It contains 16, 20, 24, 32, 40, 48, 64, 128 and 256 pixel images for the launcher and game executable, window and taskbar icons.

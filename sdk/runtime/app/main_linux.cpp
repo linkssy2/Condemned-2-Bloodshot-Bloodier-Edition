@@ -156,7 +156,7 @@ int main(int argc,char** argv) {
     const bool prepare=argc>1&&std::strcmp(argv[1],"--prepare-only")==0;
     if(prepare) {
         if(argc!=4||std::strcmp(argv[2],"--assets")!=0)return 2;
-        logx::Init(app::ExeDir()/"logs","prepare");app::GameFiles game;
+        logx::Init(app::RuntimeDir()/"logs","prepare");app::GameFiles game;
         if(!app::FindPreparedGame(argv[3],game))return 2;
         return app::PrepareGameCodeOffline(game)?0:1;
     }
@@ -166,7 +166,7 @@ int main(int argc,char** argv) {
         else if(!std::strcmp(argv[i],"--instance")&&i+1<argc)app::instance=std::clamp(std::atoi(argv[++i]),0,8);
     }
     auto log=std::string(app::kGame.log);if(app::Instance()>1)log+="-"+std::to_string(app::Instance());
-    logx::Init(app::ExeDir()/"logs",log,relaunched);
+    logx::Init(app::RuntimeDir()/"logs",log,relaunched);
     if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS)){LOGE("SDL: %s",SDL_GetError());return 1;}
     app::ObserveDesktop(SDL_GetPrimaryDisplay());
     app::Load();if(app::kGame.init)app::kGame.init();app::LogSystem();
@@ -181,7 +181,7 @@ int main(int argc,char** argv) {
     if(!ImGui_ImplSDL3_InitForVulkan(app::window)){app::Error("The native UI could not start.");return 1;}
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual,nullptr,0);
     input::Init();if(app::kGame.window)app::kGame.window(app::window);
-    auto portable=app::ExeDir()/(app::Instance()>1?"hdd"+std::to_string(app::Instance()):"hdd"),data=portable;
+    auto portable=app::RuntimeDir()/(app::Instance()>1?"hdd"+std::to_string(app::Instance()):"hdd"),data=portable;
     std::string error;
     if(app::kGame.data_dir&&!app::kGame.data_dir(portable,data,error)){app::Error(error.c_str());return 1;}
     if(!kernel::Boot(game.xex,IMAGE_XEX,game.dir.string(),data.string())){

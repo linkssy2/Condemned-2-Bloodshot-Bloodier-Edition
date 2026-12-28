@@ -55,7 +55,7 @@ index 46c3517..be16f12 100644
  
 +// System Link uses the runtime sockets. Title-managed transports have their own lifecycle.
 +inline bool PauseOnFocusLoss() {
-+    return Get().pause_on_focus_loss && !(kGame.network_session_active && kGame.network_session_active());
++    return FocusPauseSetting().load() && !(kGame.network_session_active && kGame.network_session_active());
 +}
 +
  // sleeps out the rest of the frame for the fps cap
@@ -114,7 +114,7 @@ index ec870a1..329e180 100644
  
  // a hidden window, behind the splash or for a handover, never pauses
  bool ShouldPause() {
--    if (!Get().pause_on_focus_loss || xam::InNetSession()) return false;
+-    if (!FocusPauseSetting().load() || xam::InNetSession()) return false;
 +    if (!PauseOnFocusLoss() || xam::InNetSession()) return false;
      HWND hwnd = static_cast<HWND>(Window());
      if (!hwnd || !IsWindowVisible(hwnd)) return false;
@@ -135,9 +135,8 @@ diff --git a/sdk/runtime/app/game_files.cpp b/sdk/runtime/app/game_files.cpp
 index 0716be1..82f4e70 100644
 --- a/sdk/runtime/app/game_files.cpp
 +++ b/sdk/runtime/app/game_files.cpp
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,4 @@
 +#include "app/community.h"
-+#include "ranges.h"
  // The game in assets: its files, or a disc image (.iso) with this executable's xex on it. The xex must be the one
  // this executable was recompiled from; another release's would run its own data under this code.
  #ifndef WIN32_LEAN_AND_MEAN
@@ -215,7 +214,7 @@ index 0716be1..82f4e70 100644
 +        worker = pi.hProcess;
 +        const HANDLE handles[] = {ready, worker};
 +        if (WaitForMultipleObjects(2, handles, FALSE, 5000) == WAIT_OBJECT_0) {
-+            std::ifstream endpoint(root / L"Multiplayer/Integrated/rex-profile/game-base.txt");
++            std::ifstream endpoint(RuntimeDir().parent_path() / L"Multiplayer/Integrated/rex-profile/game-base.txt");
 +            int port = 0;
 +            if ((endpoint >> port) && port >= 1000 && port <= 32000 && port % 10 == 0)
 +                _putenv_s("BLOODSHOT_GAME_BASE", std::to_string(port).c_str());
@@ -223,7 +222,7 @@ index 0716be1..82f4e70 100644
 +            if ((endpoint >> recording) && recording.size() == 27 &&
 +                recording.starts_with("integrated-") &&
 +                recording.find_first_not_of("0123456789abcdef", 11) == std::string::npos) {
-+                const auto dir = root / L"Multiplayer/CombatLogs" / recording;
++                const auto dir = RuntimeDir().parent_path() / L"Multiplayer/CombatLogs" / recording;
 +                _wputenv_s(L"C2_COMBAT_GAME", (dir / L"game.bin").c_str());
 +                _wputenv_s(L"C2_COMBAT_NET", (dir / L"net.bin").c_str());
 +                _wputenv_s(L"C2_COMBAT_PAD", (dir / L"pad.bin").c_str());
@@ -243,7 +242,7 @@ index 0716be1..82f4e70 100644
 +
  bool FindGame(GameFiles& game) {
      fs::path package_root, state;
-     const bool package_valid = installed::PackageRoot(ExeDir(), package_root) && installed::StateDir(package_root, state);
+     const bool package_valid = installed::PackageRoot(RuntimeDir(), package_root) && installed::StateDir(package_root, state);
 @@ -168,6 +256,26 @@ bool FindPreparedGame(const fs::path& directory, GameFiles& game) {
          !installed::Read(checked / IMAGE_XEX, 64 * 1024 * 1024, bytes)) return false;
      std::vector<uint8_t> xex(bytes.begin(), bytes.end());
@@ -268,9 +267,72 @@ index 0716be1..82f4e70 100644
 +        community::transition = CommunityTransition;
 +    }
 +#endif
-     game = {checked, std::move(xex)};
-     kernel::MountDisc(nullptr);
-     return true;
+     if (RussianInstalled()) {
+         // Windows receives a combined layer that retains the multiplayer edits.
+         auto& layer = compact::maps[0];
+diff --git a/sdk/runtime/app/main.cpp b/sdk/runtime/app/main.cpp
+--- a/sdk/runtime/app/main.cpp
++++ b/sdk/runtime/app/main.cpp
+@@ -21,6 +21,8 @@
+ #include <backends/imgui_impl_win32.h>
+ 
+ #include "app/app.h"
++#include "app/community.h"
++#include "app/installed_game.h"
+ #include "app/idle_win32.h"
+ #include "core/diag.h"
+ #include "core/input.h"
+@@ -250,7 +252,32 @@
+ 
+ }  // namespace app
+ 
+-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
++// Both Windows shortcuts reach this host. Only packaged starts without
++// launcher context need the verified Play path. Keep the caller's exit code.
++static int DirectStart(const std::filesystem::path& root, const wchar_t* arguments) {
++    const auto payload = root / L"support/payload";
++    const auto python = payload / L"python/python.exe";
++    const auto backend = payload / L"setup_backend.py";
++    std::wstring command = L"\"" + python.wstring() + L"\" -I -B \"" + backend.wstring() + L"\" --direct " + arguments;
++    STARTUPINFOW startup{};
++    startup.cb = sizeof(startup);
++    PROCESS_INFORMATION child{};
++    if (GetFileAttributesW(backend.c_str()) == INVALID_FILE_ATTRIBUTES ||
++        !CreateProcessW(python.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
++                        nullptr, root.c_str(), &startup, &child)) {
++        MessageBoxW(nullptr, L"Could not start setup. Restore the complete Bloodier Edition package.",
++                    L"Condemned 2", MB_ICONERROR);
++        return 1;
++    }
++    CloseHandle(child.hThread);
++    DWORD code = 1;
++    if (WaitForSingleObject(child.hProcess, INFINITE) == WAIT_OBJECT_0)
++        GetExitCodeProcess(child.hProcess, &code);
++    CloseHandle(child.hProcess);
++    return static_cast<int>(code);
++}
++
++int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR arguments, int) {
+     int count = 0;
+     wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &count);
+     if (!args) return 1;
+@@ -269,6 +296,16 @@
+         }
+         return app::PrepareGameCodeOffline(game) ? 0 : 1;
+     }
++    if (!community::Available()) {
++        const auto dir = app::ExeDir();
++        std::filesystem::path root;
++        if (!app::installed::PackageRoot(dir, root)) {
++            MessageBoxW(nullptr, L"Invalid installation layout. Restore the complete Bloodier Edition package.",
++                        L"Condemned 2", MB_ICONERROR);
++            return 1;
++        }
++        if (root != dir) return DirectStart(root, arguments);
++    }
+     SetUnhandledExceptionFilter(app::WriteCrashDump);
+     std::signal(SIGABRT, [](int) { app::WriteCrashDump(nullptr); });
+     timeBeginPeriod(1);
 diff --git a/sdk/runtime/combat_log.h b/sdk/runtime/combat_log.h
 new file mode 100644
 index 0000000..aa3a7ac
@@ -324,7 +386,7 @@ index 6ec8258..f968924 100644
      if (SUCCEEDED(factory_.As(&f6))) {
 @@ -1767,7 +1767,7 @@ ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Vari
      }
-     g_perf.pipelines++;
+     if (timing.enabled) g_perf.pipelines++;
      b.pso = MakePipeline(b);
 -    if (b.pso) StorePipeline(b.key, b.vs, b.ps, b.pso.Get());
 +    if (b.pso && b.key.unused!=124) StorePipeline(b.key, b.vs, b.ps, b.pso.Get());
@@ -433,273 +495,6 @@ index 6ec8258..f968924 100644
          if (uint32_t(entry.first) != base) return false;
          if (r.res) {
              Release(r.res);
-diff --git a/sdk/runtime/kernel/files.cpp b/sdk/runtime/kernel/files.cpp
-index bc4fe04..9418852 100644
---- a/sdk/runtime/kernel/files.cpp
-+++ b/sdk/runtime/kernel/files.cpp
-@@ -1,3 +1,4 @@
-+#include "ranges.h"
- #include <algorithm>
- #include <atomic>
- #include <cctype>
-@@ -116,6 +117,8 @@ fs::path MatchCase(const fs::path& dir, const std::vector<std::string>& parts) {
- struct File : Object {
-     fs::path host;
-     std::string xbox;
-+    const compact::Archive* layer=nullptr;
-+    bool readonly=false;
-     FILE* fp = nullptr;
-     const Disc::Entry* entry = nullptr;  // on the disc image instead of a host path
-     bool dir = false;
-@@ -157,7 +160,8 @@ void FillNetworkInfo(uint32_t out, uint64_t t, uint64_t size, bool dir) {
- void FillNetworkInfo(uint32_t out, const fs::path& p) {
-     std::error_code ec;
-     bool dir = fs::is_directory(p, ec);
--    FillNetworkInfo(out, ToFileTime(fs::last_write_time(p, ec)), dir ? 0 : fs::file_size(p, ec), dir);
-+    const auto* layer=compact::lookup(p);
-+    FillNetworkInfo(out,ToFileTime(fs::last_write_time(p,ec)),dir?0:layer?layer->size:fs::file_size(p,ec),dir);
- }
- 
- void FillNetworkInfo(uint32_t out, const Disc::Entry& e) {
-@@ -307,6 +311,7 @@ namespace {
- 
- struct Target {
-     std::string host;                    // empty on the disc image or unmapped
-+    bool readonly = false;
-     bool disc = false;                   // on the mounted disc image
-     const Disc::Entry* entry = nullptr;  // there: the file or folder, null when missing
- };
-@@ -366,7 +371,9 @@ Target Resolve(const std::string& xbox_path, uint32_t root_handle) {
-         if (part.find(':') != std::string::npos) return {};
-     if (best->first == kCdRom) {
-         if (std::optional<fs::path> host = OverlayPath(parts, best->second)) return {host->string()};
--        if (const Disc* disc = MountedDisc()) return {{}, true, disc->Find(parts)};
-+        if (const Disc* disc = MountedDisc()) return {{},true,true,disc->Find(parts)};
-+        if(std::find(parts.begin(),parts.end(),"..")!=parts.end())return {};
-+        return {MatchCase(best->second,parts).string(),true};
-     }
-     return {MatchCase(best->second, parts).string()};
- }
-@@ -422,6 +429,14 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out) {
-         out.resize(t.entry->size);
-         return MountedDisc()->Read(*t.entry, 0, out.data(), t.entry->size) == t.entry->size;
-     }
-+    if(auto* layer=compact::lookup(t.host)) {
-+        auto* fp=std::fopen(t.host.c_str(),"rb");
-+        if(!fp)return false;
-+        out.resize(layer->size);
-+        const size_t got=layer->read(fp,0,out.data(),out.size());
-+        std::fclose(fp);
-+        return got==out.size();
-+    }
-     std::ifstream f(t.host, std::ios::binary);
-     if (!f) return false;
-     out.assign(std::istreambuf_iterator<char>(f), {});
-@@ -432,7 +447,7 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out) {
- 
- namespace {
- 
--uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest& r) {
-+uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest& r,bool readonly) {
-     std::error_code ec;
-     uint32_t info = kOpened;
-     if (!exists) {
-@@ -454,6 +469,7 @@ uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest&
-     f->host = host;
-     f->xbox = Normalize(r.name);
-     f->dir = true;
-+    f->readonly=readonly;
-     W32(r.handle_out, NewHandle(f));
-     IoStatus(r.iosb, kSuccess, info);
-     return kSuccess;
-@@ -488,7 +504,7 @@ FileMode ModeFor(uint32_t disposition, bool exists) {
-     }
- }
- 
--uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r) {
-+uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r,bool readonly) {
-     FileMode m = ModeFor(r.disposition, exists);
-     if (!m.mode) {
-         if (m.status == kObjectNameNotFound) Report("missing %s", r.name.c_str());
-@@ -501,7 +517,7 @@ uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r
-         IoStatus(r.iosb, kObjectPathNotFound, 0);
-         return kObjectPathNotFound;
-     }
--    FILE* fp = std::fopen(host.c_str(), m.mode);
-+    FILE* fp = std::fopen(host.c_str(), readonly ? "rb" : m.mode);
-     if (!fp && std::string(m.mode) == "r+b") fp = std::fopen(host.c_str(), "rb");  // read only media
-     if (!fp) {
-         LOGR("files: cannot open %s", host.c_str());
-@@ -512,6 +528,8 @@ uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r
-     f->host = host;
-     f->xbox = Normalize(r.name);
-     f->fp = fp;
-+    f->readonly=readonly;
-+    f->layer=compact::lookup(host);
-     f->delete_on_close = r.options & kDeleteOnClose;
-     W32(r.handle_out, NewHandle(f));
-     IoStatus(r.iosb, kSuccess, m.info);
-@@ -531,8 +549,14 @@ uint32_t Open(uint32_t attrs, const OpenRequest& r) {
-     std::error_code ec;
-     bool exists = fs::exists(t.host, ec);
-     bool is_dir = exists && fs::is_directory(t.host, ec);
--    if ((r.options & kDirectoryFile) || is_dir) return OpenDirectory(t.host, exists, r);
--    return OpenHostFile(t.host, exists, r);
-+    if(t.readonly && (!exists || (r.options & kDeleteOnClose) ||
-+                 (r.disposition!=kOpen && r.disposition!=kOpenIf))) {
-+        auto err=exists?kAccessDenied:kObjectNameNotFound;
-+        IoStatus(r.iosb,err,exists?0:kDoesNotExist);
-+        return err;
-+    }
-+    if ((r.options & kDirectoryFile) || is_dir) return OpenDirectory(t.host,exists,r,t.readonly);
-+    return OpenHostFile(t.host, exists, r,t.readonly);
- }
- 
- }  // namespace
-@@ -578,6 +602,7 @@ constexpr uint32_t kSegmentElement = 8;
- size_t Move(File& f, bool write, uint64_t pos, uint32_t at, uint32_t chunk) {
-     if (!write) mem::Unwatch(at, chunk);
-     if (f.entry) return MountedDisc()->Read(*f.entry, pos, HostPtr(at), chunk);
-+    if (f.layer) return f.layer->read(f.fp,pos,HostPtr(at),chunk);
-     if (write) return std::fwrite(HostPtr(at), 1, chunk, f.fp);
-     return std::fread(HostPtr(at), 1, chunk, f.fp);
- }
-@@ -590,11 +615,11 @@ uint32_t Transfer(const Args& a, bool write, bool segments) {
-     uint32_t len = a[6];
-     auto f = FileFromHandle(a[0]);
-     if (!f || (!f->fp && !f->entry)) return kInvalidHandle;
--    if (write && f->entry) return kAccessDenied;
-+    if (write && (f->entry || f->readonly)) return kAccessDenied;
-     ResetEvent(*f);
-     std::lock_guard<std::mutex> lock(f->io);
-     uint64_t pos = Offset(*f, a[7]);
--    if (f->fp) Seek(f->fp, pos);
-+    if (f->fp && !f->layer) Seek(f->fp, pos);
-     uint32_t n = 0;
-     while (n < len) {
-         uint32_t at = buf + n;
-@@ -643,6 +668,7 @@ enum : uint32_t {
- uint64_t FileSize(File& f) {
-     std::error_code ec;
-     if (f.dir) return 0;
-+    if(f.layer)return f.layer->size;
-     if (f.entry) return f.entry->size;
-     if (f.fp) std::fflush(f.fp);
-     return fs::file_size(f.host, ec);
-@@ -704,7 +730,8 @@ namespace {
- 
- // FILE_RENAME_INFORMATION: ReplaceIfExists, RootDirectory, FileName (ANSI_STRING inline)
- uint32_t Rename(File& f, uint32_t in) {
--    std::string host = ResolvePath(ReadAnsiString(in + 8), R32(in + 4));
-+    auto dest=Resolve(ReadAnsiString(in + 8), R32(in + 4)); if(dest.readonly)return kAccessDenied;
-+    std::string host=dest.host;
-     if (host.empty()) return kObjectPathNotFound;
-     if (f.fp) std::fflush(f.fp);
-     std::error_code ec;
-@@ -731,7 +758,7 @@ KERNEL_EXPORT(0xF7, NtSetInformationFile) {
-     uint32_t cls = a[4];
-     auto f = FileFromHandle(a[0]);
-     if (!f) return kInvalidHandle;
--    if (f->entry && cls != kFilePosition && cls != kFileBasic) return kAccessDenied;
-+    if ((f->entry || f->readonly) && cls != kFilePosition && cls != kFileBasic) return kAccessDenied;
-     uint32_t status = kSuccess;
-     switch (cls) {
-         case kFilePosition:
-@@ -875,7 +902,8 @@ KERNEL_EXPORT(0xE7, NtQueryFullAttributesFile) {
- }
- 
- KERNEL_EXPORT(0xD8, NtDeleteFile) {
--    std::string host = ResolvePath(ObjectName(a[0]), R32(a[0]));
-+    auto dest=Resolve(ObjectName(a[0]), R32(a[0])); if(dest.readonly)return kAccessDenied;
-+    std::string host=dest.host;
-     std::error_code ec;
-     if (host.empty() || !fs::remove(host, ec)) return kObjectNameNotFound;
-     return kSuccess;
-diff --git a/sdk/runtime/ranges.h b/sdk/runtime/ranges.h
-new file mode 100644
-index 0000000..647c6e2
---- /dev/null
-+++ b/sdk/runtime/ranges.h
-@@ -0,0 +1,79 @@
-+#pragma once
-+#include <algorithm>
-+#include <cstdint>
-+#include <cstdio>
-+#include <cstring>
-+#include <filesystem>
-+#include <string>
-+#include <vector>
-+
-+// Immutable after mount. Every handle has its own stream and the runtime's usual I/O lock.
-+namespace compact {
-+struct Archive {
-+    struct Run { uint64_t start, end, offset; bool literal; };
-+    std::string bytes;
-+    std::vector<Run> runs;
-+    uint64_t size = 0;
-+    bool parse(uint64_t source, uint64_t expected) {
-+        runs.clear();
-+        size=0;
-+        auto add=[&](uint64_t offset,uint64_t count,bool literal) {
-+            if (count) runs.push_back({size,size+count,offset,literal});
-+            size+=count;
-+        };
-+        uint64_t last=0;
-+        for (size_t at=0;at<bytes.size();) {
-+            if(bytes.size()-at<12 || runs.size()>2048) return false;
-+            auto word=[&](){
-+                uint32_t n=0;
-+                for(int i=0;i<4;i++) n=n*256+static_cast<unsigned char>(bytes[at++]);
-+                return n;
-+            };
-+            const auto lo=word(),hi=word(),len=word();
-+            if(lo<last || hi<lo || hi>source || len>bytes.size()-at) return false;
-+            add(last,lo-last,false);
-+            add(at,len,true);
-+            at+=len;
-+            last=hi;
-+        }
-+        add(last,source-last,false);
-+        return size==expected && !bytes.empty();
-+    }
-+    size_t read(FILE* fp,uint64_t pos,void* dst,size_t len) const {
-+        if(pos>=size || !len) return 0;
-+        auto it=std::upper_bound(runs.begin(),runs.end(),pos,
-+                    [](uint64_t x,const Run& r){return x<r.end;});
-+        auto out=static_cast<unsigned char*>(dst);
-+        size_t done=0;
-+        while(done<len && it!=runs.end()){
-+            const uint64_t offset=it->offset+(pos-it->start);
-+            const size_t n=std::min<size_t>(len-done,it->end-pos);
-+            if(it->literal) std::memcpy(out+done,bytes.data()+offset,n);
-+            else {
-+#ifdef _WIN32
-+                if(_fseeki64(fp,static_cast<int64_t>(offset),SEEK_SET)!=0) return done;
-+#else
-+                if(fseeko(fp,static_cast<off_t>(offset),SEEK_SET)!=0) return done;
-+#endif
-+                size_t got=std::fread(out+done,1,n,fp);
-+                if(got!=n) return done+got;
-+            }
-+            done+=n;
-+            pos+=n;
-+            ++it;
-+        }
-+        return done;
-+    }
-+};
-+inline Archive maps[2];
-+inline std::filesystem::path generation;
-+inline const Archive* lookup(const std::filesystem::path& p) {
-+#ifdef _WIN32
-+    if(generation.empty() || _wcsicmp(p.parent_path().c_str(),generation.c_str()))return nullptr;
-+    auto n=p.filename();
-+    if(!_wcsicmp(n.c_str(),L"Layer01.Arch02"))return &maps[0];
-+    if(!_wcsicmp(n.c_str(),L"Layer02.Arch02"))return &maps[1];
-+#endif
-+    return nullptr;
-+}
-+}
 diff --git a/sdk/runtime/xam/input.cpp b/sdk/runtime/xam/input.cpp
 index ebb4617..ef869aa 100644
 --- a/sdk/runtime/xam/input.cpp

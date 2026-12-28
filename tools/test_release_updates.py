@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "launcher"))
@@ -24,12 +25,13 @@ class Response(io.BytesIO):
 
 
 class UpdateTests(unittest.TestCase):
+    @patch.object(updates, "VERSION", "0.4.9")
     def test_install_requires_matching_platform_asset_and_digest(self):
         for platform, suffix in updates.SUFFIX.items():
-            name = "Condemned2-BloodierEdition-0.5-" + suffix
+            name = "Condemned2-BloodierEdition-0.5.0-" + suffix
             asset = dict(name=name, state="uploaded", size=100, digest="sha256:" + "a" * 64,
-                         browser_download_url=updates.RELEASES_URL + "/download/v0.5/" + name)
-            row = release("v0.5", assets=[asset])
+                         browser_download_url=updates.RELEASES_URL + "/download/v0.5.0/" + name)
+            row = release("v0.5.0", assets=[asset])
             selected = updates.select_release([row], platform)
             self.assertTrue(selected["installable"])
             self.assertEqual(selected["asset_size"], 100)
@@ -65,6 +67,7 @@ class UpdateTests(unittest.TestCase):
         for tag in ("0.0", "v0.1", "0.1.0", "v0.2", "0.2.0", "v0.2.1", "0.2.1", "v0.3", "0.3.0", "0.3.1", updates.VERSION):
             self.assertFalse(updates.select_release([release(tag)])["available"])
 
+    @patch.object(updates, "VERSION", "0.4.9")
     def test_request_and_success(self):
         def open_url(request, timeout):
             self.assertEqual(request.full_url, updates.API_URL)

@@ -23,16 +23,17 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.4.9.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 
 namespace Condemned2
 {
-    public sealed class Launcher
+    public sealed partial class Launcher
     {
         const string Product = "Condemned 2 Bloodshot: Bloodier Edition";
         internal const string ReleasePage = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases";
         readonly Window window;
-        readonly string root;
+        readonly string root, data;
+        bool Managed { get { return data != root; } }
         readonly bool preview;
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
         readonly object logLock = new object();
@@ -41,10 +42,11 @@ namespace Condemned2
         bool checkingUpdates;
         string releaseUrl, updateVersion;
         long logBytes;
+        StringBuilder pendingLog;
         bool previewMotion;
         Button selectedButton;
         FrameworkElement snapshotSurface;
-        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseGameFolderButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
+        readonly string[] menuButtons = { "PrimaryButton", "BrowseIsoButton", "BrowseGameFolderButton", "BrowseUpdateButton", "RefreshButton", "CancelButton", "RussianButton", "CheckUpdatesButton", "ReleaseButton", "InstallUpdateButton", "FolderButton", "LogButton" };
 
         public Window Window { get { return window; } }
         T Get<T>(string name) where T : FrameworkElement { var element=(T)window.FindName(name); Localization.Track(element); return element; }
@@ -54,7 +56,8 @@ namespace Condemned2
         public Launcher(string package, bool isPreview = false, bool completeUpdate = false)
         {
             root = System.IO.Path.GetFullPath(package);
-            Localization.ReadLanguage(root);
+            data = DataDirectory(root);
+            Localization.ReadLanguage(data);
             preview = isPreview;
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.MainWindow.xaml")) {
                 if (stream == null) throw new IOException("The launcher interface is missing. Extract the complete package again.");
@@ -87,14 +90,16 @@ namespace Condemned2
                 window.FontFamily = new FontFamily(new Uri(fonts + System.IO.Path.DirectorySeparatorChar), "./#Miramonte Pro");
             Get<Button>("PrimaryButton").Click += async delegate { await Run(ready ? "launch" : "prepare"); };
             Get<Button>("RefreshButton").Click += async delegate { await Run("status"); };
+            Get<Button>("RussianButton").Click += delegate { RussianMenu().IsOpen = true; };
             Get<Button>("BrowseIsoButton").Click += async delegate { await Browse(true); };
             Get<Button>("BrowseGameFolderButton").Click += async delegate { await BrowseGameFolder(); };
             Get<Button>("BrowseUpdateButton").Click += async delegate { await Browse(false); };
             Get<Button>("CancelButton").Click += delegate { Cancel(); };
             Get<Button>("MinimizeButton").Click += delegate { window.WindowState = WindowState.Minimized; };
             Get<Button>("CloseButton").Click += delegate { window.Close(); };
-            Get<Button>("FolderButton").Click += delegate { OpenLocation(root); };
-            Get<Button>("LogButton").Click += delegate { OpenLocation(logFile != null && File.Exists(logFile) ? logFile : root); };
+            Get<Button>("FolderButton").Click += delegate { OpenLocation(data); };
+            Get<Button>("LogButton").Click += delegate { OpenLocation(logFile != null && File.Exists(logFile) ? logFile : data); };
+            if (Managed) Get<Button>("CheckUpdatesButton").Visibility = Visibility.Collapsed;
             Get<Button>("CheckUpdatesButton").Click += async delegate { await CheckUpdates(); };
             Get<Button>("InstallUpdateButton").Click += async delegate { if (updateVersion != null) await Run("install-update"); };
             Get<Button>("ReleaseButton").Click += delegate {
@@ -129,22 +134,24 @@ namespace Condemned2
             if (!preview) LoadPreference();
             Get<CheckBox>("ReduceMotion").Checked += delegate { Animate(); SavePreference(); };
             Get<CheckBox>("ReduceMotion").Unchecked += delegate { Animate(); SavePreference(); };
-            window.Activated += delegate { if(Localization.ReadLanguage(root)) Localization.Refresh(window); Animate(); };
+            window.Activated += delegate { if(Localization.ReadLanguage(data)) Localization.Refresh(window); Animate(); };
             window.LayoutUpdated += delegate { Localization.Refresh(window); };
             window.Deactivated += delegate { Animate(); };
             window.StateChanged += delegate { Animate(); };
             Get<Grid>("Surface").SizeChanged += delegate {
+                if (NativeTitle) AlignTitle();
                 window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate {
                     SelectMenu(selectedButton ?? Get<Button>("PrimaryButton"));
                 }));
             };
             Get<Canvas>("Grain").SizeChanged += delegate { DrawGrain(); };
             Get<ScrollViewer>("DetailsScroll").ScrollChanged += delegate { SelectMenu(selectedButton ?? Get<Button>("PrimaryButton"), false); };
+            if (!preview) WatchTitle();
             window.Loaded += async delegate {
                 if (initialized || preview) return;
                 initialized = true; Animate();
-                string updateError = await CleanupUpdate();
-                await Run(completeUpdate ? "prepare" : "status");
+                string updateError = Managed ? null : await CleanupUpdate();
+                await Run(completeUpdate && !Managed ? "prepare" : "status");
                 if (updateError != null) Get<TextBlock>("UpdateStatus").Text = updateError;
                 Get<Button>("PrimaryButton").Focus();
             };
@@ -180,16 +187,21 @@ namespace Condemned2
             }
             return result.Append('\\', slashes * 2).Append('"').ToString();
         }
-        internal static ProcessStartInfo Worker(string package, string action, string isoPath, string updatePath, string cancellation, bool diagnostics = false)
+        static bool RussianAction(string action) { return action == "install-russian" || action == "remove-russian"; }
+        internal static ProcessStartInfo Worker(string package, string action, string isoPath, string updatePath, string cancellation, bool diagnostics = false, string pack = null)
         {
-            if (action != "status" && action != "check" && action != "prepare" && action != "launch") throw new ArgumentException("Unknown launcher action.");
+            if (action != "status" && action != "check" && action != "prepare" && action != "launch" && !RussianAction(action)) throw new ArgumentException("Unknown launcher action.");
+            if (pack != null && action != "install-russian") throw new ArgumentException("Unexpected language pack.");
             string support = Directory.Exists(System.IO.Path.Combine(package, "support")) ? System.IO.Path.Combine(package, "support") : package;
             string python = System.IO.Path.Combine(support, "payload", "python", "python.exe");
             string backend = System.IO.Path.Combine(support, "payload", "setup_backend.py");
             if (!File.Exists(python) || !File.Exists(backend)) throw new IOException("Some launcher files are missing. Extract the complete Bloodier Edition package, then try again.");
             string arguments = "-B " + Quote(backend) + " --root " + Quote(package) + " " + action;
-            if (!String.IsNullOrEmpty(isoPath)) arguments += (Directory.Exists(isoPath) ? " --game-folder " : " --iso ") + Quote(isoPath);
-            if (!String.IsNullOrEmpty(updatePath)) arguments += " --tu " + Quote(updatePath);
+            if (!RussianAction(action)) {
+                if (!String.IsNullOrEmpty(isoPath)) arguments += (Directory.Exists(isoPath) ? " --game-folder " : " --iso ") + Quote(isoPath);
+                if (!String.IsNullOrEmpty(updatePath)) arguments += " --tu " + Quote(updatePath);
+            }
+            if (pack != null) arguments += " " + Quote("--pack=" + pack);
             if (!String.IsNullOrEmpty(cancellation)) arguments += " --cancel-file " + Quote(cancellation);
             if (action == "launch" && diagnostics) arguments += " --diagnostics";
             var info = new ProcessStartInfo(python, arguments) {
@@ -199,7 +211,25 @@ namespace Condemned2
             };
             info.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
             info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
+            string data = DataDirectory(package);
+            if (data != package) {
+                info.EnvironmentVariables["RECOMPLAUNCHER"] = "1";
+                info.EnvironmentVariables["RECOMPLAUNCHER_DATA"] = data;
+            } else info.EnvironmentVariables.Remove("RECOMPLAUNCHER_DATA");
             return info;
+        }
+
+        internal static string DataDirectory(string package)
+        {
+            // Standalone and managed copies may coexist. Never merge their user files.
+            if (File.Exists(UpdatePath(package, "launcher/active.json")) ||
+                File.Exists(UpdatePath(package, ".launcher/active.json")) ||
+                !File.Exists(UpdatePath(package, "recompdata/launcher/active.json"))) return package;
+            string storage = System.IO.Path.Combine(package, "recompdata");
+            UpdatePath(storage, "game/settings.toml");
+            UpdatePath(storage, "settings.toml");
+            UpdatePath(storage, "launcher/russian/active.json");
+            return storage;
         }
 
         internal static string StateDirectory(string package)
@@ -221,30 +251,50 @@ namespace Condemned2
         }
         string PrivateDirectory()
         {
-            string path = StateDirectory(root);
+            if (DataDirectory(root) != data) throw new IOException("Installation changed. Reopen the launcher.");
+            string path = StateDirectory(data);
             Directory.CreateDirectory(path); return path;
         }
-        void StartLog()
+        void StartLog(bool quiet)
         {
-            string folder = PrivateDirectory();
-            logFile = System.IO.Path.Combine(folder, "launcher-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff") + ".log");
-            using (var stream = new FileStream(logFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
             logBytes = 0;
+            // Keep the last useful View log target through successful checks and normal Play.
+            pendingLog = quiet ? new StringBuilder() : null;
+            if (quiet) return;
+            logFile = null;
+            string folder = PrivateDirectory();
+            string path = System.IO.Path.Combine(folder, "launcher-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff") + ".log");
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
+            logFile = path;
         }
         void Log(string line)
         {
-            if (preview || logFile == null) return;
+            if (preview || (pendingLog == null && logFile == null)) return;
             lock (logLock) {
                 if (logBytes >= 4 * 1024 * 1024) return;
                 string entry = line.Substring(0, Math.Min(line.Length, 65536)) + Environment.NewLine;
-                try { File.AppendAllText(logFile, entry, Encoding.UTF8); logBytes += Encoding.UTF8.GetByteCount(entry); }
+                try {
+                    if (pendingLog != null) pendingLog.Append(entry);
+                    else File.AppendAllText(logFile, entry, Encoding.UTF8);
+                    logBytes += Encoding.UTF8.GetByteCount(entry);
+                }
                 catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
+        }
+        void FinishLog()
+        {
+            var pending = pendingLog;
+            pendingLog = null;
+            if (pending == null || error == null) return;
+            try {
+                StartLog(false);
+                File.AppendAllText(logFile, pending.ToString(), Encoding.UTF8);
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         void LoadPreference()
         {
             try {
-                string folder = StateDirectory(root), path = System.IO.Path.Combine(folder, "ui.json");
+                string folder = StateDirectory(data), path = System.IO.Path.Combine(folder, "ui.json");
                 if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 || !File.Exists(path) ||
                     (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).Length > 4096) return;
                 var row = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
@@ -276,7 +326,7 @@ namespace Condemned2
                 CheckFileExists = true, Multiselect = false
             };
             if (dialog.ShowDialog(window) != true) return;
-            if (disc) iso = dialog.FileName; else update = dialog.FileName;
+            if (disc) titleSource = iso = dialog.FileName; else update = dialog.FileName;
             ready = false; await Run("status");
         }
         sealed class DialogOwner : System.Windows.Forms.IWin32Window
@@ -290,12 +340,29 @@ namespace Condemned2
             using (var dialog = new System.Windows.Forms.FolderBrowserDialog {
                 Description = Localization.Text("Choose the extracted folder containing default.xex."),
                 ShowNewFolderButton = false,
-                SelectedPath = Directory.Exists(iso) ? iso : root
+                SelectedPath = Directory.Exists(iso) ? iso : data
             }) {
                 if (dialog.ShowDialog(new DialogOwner(window)) != System.Windows.Forms.DialogResult.OK) return;
-                iso = dialog.SelectedPath;
+                titleSource = iso = dialog.SelectedPath;
             }
             ready = false; await Run("status");
+        }
+        internal ContextMenu RussianMenu()
+        {
+            var menu = new ContextMenu { PlacementTarget = Get<Button>("RussianButton"),
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var download = new MenuItem { Header = Localization.Text("Download and install") };
+            var local = new MenuItem { Header = Localization.Text("Install from local ZIP…") };
+            var remove = new MenuItem { Header = Localization.Text("Remove") };
+            download.Click += async delegate { await Run("install-russian"); };
+            local.Click += async delegate {
+                var dialog = new OpenFileDialog { Title = Localization.Text("Choose the Russian language ZIP"),
+                    Filter = "ZIP (*.zip)|*.zip", CheckFileExists = true, Multiselect = false };
+                if (dialog.ShowDialog(window) == true) await Run("install-russian", dialog.FileName);
+            };
+            remove.Click += async delegate { await Run("remove-russian"); };
+            menu.Items.Add(download); menu.Items.Add(local); menu.Items.Add(remove);
+            return menu;
         }
         void OpenLocation(string path)
         {
@@ -406,6 +473,7 @@ namespace Condemned2
         }
         internal void ApplyUpdateResult(IDictionary<string, object> row)
         {
+            if (Managed) return;
             releaseUrl = null; updateVersion = null;
             string message = Field(row, "message", "Could not check for updates. Try again.");
             if (message.Length > 200) message = "Could not check for updates. Try again.";
@@ -425,12 +493,12 @@ namespace Condemned2
         }
         internal async Task CheckUpdates()
         {
-            if (checkingUpdates || busy || preview) return;
+            if (Managed || checkingUpdates || busy || preview) return;
             checkingUpdates = true; releaseUrl = null; updateVersion = null;
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.4.9 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.5.0 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;
@@ -463,9 +531,10 @@ namespace Condemned2
             }
             if (tooLong) overflow(); else if (line.Length != 0) receive(line.ToString().TrimEnd('\r'));
         }
-        internal async Task Run(string action)
+        internal async Task Run(string action, string pack = null)
         {
-            if (busy || checkingUpdates || preview) return;
+            bool russian = RussianAction(action);
+            if (busy || checkingUpdates || preview || (russian && !ready) || (Managed && action == "install-update")) return;
             bool previousReady = ready;
             busy = true; ready = false; cancelRequested = false; closing = false; operation = action; error = null;
             Get<Border>("ErrorPanel").Visibility = Visibility.Collapsed;
@@ -473,16 +542,22 @@ namespace Condemned2
             Get<TextBlock>("Description").Text = action == "install-update" ? "Downloading and verifying the update. The launcher will restart to finish installation." : action == "prepare" ? "Your disc image and update stay in assets. Preparation can be cancelled safely." : "Checking the files in this portable folder.";
             Get<TextBlock>("StageLabel").Text = "CHECKING FILES";
             Get<TextBlock>("ProgressMessage").Text = "Checking your files…";
+            if (russian) {
+                Get<TextBlock>("Heading").Text = action == "install-russian" ? "Installing Russian translation…" : "Removing Russian translation…";
+                Get<TextBlock>("StageLabel").Text = Get<Button>("RussianButton").Content.ToString();
+            }
             Get<TextBlock>("ProgressLabel").Text = ""; Get<ProgressBar>("Progress").IsIndeterminate = true;
             RefreshControls();
             Dictionary<string, object> result = null; string protocolError = null; int exitCode = -1;
             try {
-                StartLog();
+                bool diagnostics = action == "launch" && Get<CheckBox>("DiagnosticRun").IsChecked == true;
+                StartLog(action == "status" || action == "check" || (action == "launch" && !diagnostics));
                 cancelFile = System.IO.Path.Combine(PrivateDirectory(), "cancel-" + Guid.NewGuid().ToString("N"));
-                var start = action == "install-update" ? InstallWorker(root, updateVersion, cancelFile) : Worker(root, action, iso, update, cancelFile, Get<CheckBox>("DiagnosticRun").IsChecked == true);
+                var start = action == "install-update" ? InstallWorker(root, updateVersion, cancelFile) : Worker(root, action, iso, update, cancelFile, diagnostics, pack);
                 using (var process = new Process { StartInfo = start }) {
                     Log("Action: " + action + " / " + DateTime.UtcNow.ToString("O"));
                     process.Start();
+                    if (diagnostics) Get<CheckBox>("DiagnosticRun").IsChecked = false;
                     Action malformed = delegate { if (protocolError == null) protocolError = "The preparation service returned an unreadable response. View the log, then try again."; };
                     Task output = Task.Run(delegate {
                         var parser = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
@@ -510,11 +585,14 @@ namespace Condemned2
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)) throw;
                 Log(ex.ToString()); Fail("Could not finish this step. " + ex.Message);
             } finally {
+                FinishLog();
                 busy = false; operation = null;
-                if (action == "install-update" && !closing) ready = previousReady;
+                if (russian || (action == "install-update" && !closing)) ready = previousReady;
+                if (russian && Localization.ReadLanguage(data)) Localization.Refresh(window);
                 if (cancelFile != null) try { File.Delete(cancelFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 cancelFile = null; RefreshControls();
                 if (closing) window.Close();
+                else if (action == "status" || action == "prepare") RequestTitle(true);
             }
         }
 
@@ -527,7 +605,7 @@ namespace Condemned2
             }
             if (kind == "progress") {
                 string phase = Field(row, "phase");
-                Get<TextBlock>("StageLabel").Text = StageName(phase);
+                if (!RussianAction(operation)) Get<TextBlock>("StageLabel").Text = StageName(phase);
                 double progress;
                 bool measured = ProgressValue(row, out progress);
                 Get<ProgressBar>("Progress").IsIndeterminate = !measured;
@@ -575,7 +653,7 @@ namespace Condemned2
             Get<TextBlock>("ErrorMessage").Text = message;
             Get<Border>("ErrorPanel").Visibility = Visibility.Visible;
             Get<TextBlock>("Heading").Text = "A lead needs attention.";
-            Get<TextBlock>("Description").Text = "Your source files are safe. Resolve the issue below, then try again.";
+            Get<TextBlock>("Description").Text = RussianAction(operation) ? "Russian translation could not be changed." : "Your source files are safe. Resolve the issue below, then try again.";
             Get<ScrollViewer>("DetailsScroll").ScrollToTop();
             if (!busy) RefreshControls();
         }
@@ -603,6 +681,7 @@ namespace Condemned2
         {
             foreach (string name in new[] { "PrimaryButton", "RefreshButton", "BrowseIsoButton", "BrowseGameFolderButton", "BrowseUpdateButton", "CheckUpdatesButton", "InstallUpdateButton" }) Get<Button>(name).IsEnabled = !busy && !checkingUpdates;
             Get<Button>("ReleaseButton").IsEnabled = !busy;
+            Get<Button>("RussianButton").IsEnabled = ready && !busy && !checkingUpdates;
             Get<CheckBox>("DiagnosticRun").IsEnabled = !busy;
             Get<Button>("CancelButton").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             Get<Button>("CancelButton").IsEnabled = busy && !cancelRequested;
@@ -614,6 +693,7 @@ namespace Condemned2
             const string communityHint = "Select Multiplayer in game, then press Home or F10 to sign in through the Guide. The relay sees your IP and gamertag.";
             Get<TextBlock>("ActionHint").Text = busy ? "Progress is reported by the current preparation stage." : community ? communityHint : ready ? "Launches your prepared copy." : "Prepared files stay in this portable folder.";
             AutomationProperties.SetHelpText(Get<Button>("PrimaryButton"), community ? communityHint : "");
+            if (NativeTitle) TitleHints();
             Animate();
         }
 
@@ -629,7 +709,7 @@ namespace Condemned2
         }
         void Animate()
         {
-            bool animate = MotionAllowed();
+            bool animate = !NativeTitle && MotionAllowed();
             Get<Rectangle>("CoverLight").BeginAnimation(UIElement.OpacityProperty, animate ? new DoubleAnimation(0.015, 0.075, TimeSpan.FromSeconds(12)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null);
             Get<Canvas>("Grain").BeginAnimation(UIElement.OpacityProperty, animate ? new DoubleAnimation(0.09, 0.16, TimeSpan.FromSeconds(7)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null);
             SelectMenu(selectedButton ?? Get<Button>("PrimaryButton"));
@@ -642,11 +722,14 @@ namespace Condemned2
         void SelectMenu(Button selected, bool animatePosition = true)
         {
             if (selected.Visibility != Visibility.Visible) selected = Get<Button>("PrimaryButton");
+            bool changed = selectedButton != selected;
             selectedButton = selected; bool motion = MotionAllowed();
             foreach (string name in menuButtons) {
                 var button = Get<Button>(name); button.ApplyTemplate();
                 var brush = button.Template.FindName("Blood", button) as Image;
                 if (brush == null) continue;
+                if (NativeTitle && button.Template.FindName("Underline", button) != null)
+                    TitleSelection(button, brush, button == selected, motion, changed);
                 double before = brush.Opacity, target = button == selected ? 0.85 : 0;
                 brush.BeginAnimation(UIElement.OpacityProperty, null); brush.Opacity = target;
                 if (motion && Math.Abs(before-target)>0.001)
@@ -657,7 +740,7 @@ namespace Condemned2
             var markerRow = selected.Name == "FolderButton" || selected.Name == "LogButton" ? primary : selected;
             Point point = markerRow.TranslatePoint(new Point(0,0), Get<Grid>("Surface"));
             double x = primary.TranslatePoint(new Point(0,0), Get<Grid>("Surface")).X - 11;
-            double y = point.Y + (markerRow.ActualHeight-64)/2;
+            double y = point.Y + (markerRow.ActualHeight-Get<Image>("SelectionMarker").Height)/2;
             var scroll = Get<ScrollViewer>("DetailsScroll");
             var layer = Get<Grid>("SelectionLayer");
             // Clip the stationary layer so the animated target cannot cross the viewport.

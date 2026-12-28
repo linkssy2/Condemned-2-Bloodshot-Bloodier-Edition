@@ -28,7 +28,7 @@ foreach ($Asset in @('menu-background','menu-brush','menu-spiral')) {
     if (!(Test-Path -LiteralPath $Path)) { throw "The native menu artwork is missing: $Asset" }
     $Arguments += '/resource:' + $Path + ',Condemned2.' + $Asset + '.png'
 }
-$Sources = @((Join-Path $Source 'Launcher.cs'), (Join-Path $Source 'Localization.cs'))
+$Sources = @((Join-Path $Source 'Launcher.cs'), (Join-Path $Source 'Localization.cs'), (Join-Path $Source 'Title.cs'))
 if ($Testing) {
     $Arguments += @('/define:LAUNCHER_TESTING', '/target:exe', '/main:Condemned2.LauncherTests')
     $Sources += Join-Path $ProjectRoot 'tools/test_launcher.cs'

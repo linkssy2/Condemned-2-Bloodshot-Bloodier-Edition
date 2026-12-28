@@ -37,7 +37,7 @@ namespace {
 
 const char* kModes[] = {"fullscreen", "borderless", "windowed"};
 
-std::filesystem::path File() { return ExeDir() / kGame.settings; }
+std::filesystem::path File() { return RuntimeDir() / kGame.settings; }
 
 // "keyboard", "controllerN", both joined by '+', or "none"
 std::string PortName(const Port& p) {
@@ -155,7 +155,7 @@ void Load() {
     s.push_to_talk = t["push_to_talk"].value_or(s.push_to_talk);
     LoadPlayers(t, s);
     s.audio_output = std::min(t["audio_output"].value_or(s.audio_output), audio::kOutputMax);
-    s.pause_on_focus_loss = t["pause_on_focus_loss"].value_or(s.pause_on_focus_loss);
+    FocusPauseSetting().store(t["pause_on_focus_loss"].value_or(FocusPauseSetting().load()));
     s.language = std::min(t["language"].value_or(s.language), uint32_t(kRussian));
     for (const Option& o : kGame.options) {
         if (o.flag) *o.flag = t[o.key].value_or(*o.flag);
@@ -190,7 +190,7 @@ toml::table Table() {
                   {"microphone", s.microphone},
                   {"push_to_talk", s.push_to_talk},
                   {"audio_output", int64_t(s.audio_output)},
-                  {"pause_on_focus_loss", s.pause_on_focus_loss},
+                  {"pause_on_focus_loss", FocusPauseSetting().load()},
                   {"language", int64_t(s.language)}};
     for (int i = 0; i < kPorts; i++) t.insert(PlayerKey(i), PortName(s.players[i]));
     for (const Option& o : kGame.options) {
@@ -367,6 +367,8 @@ float RenderScale(uint32_t guest_height) {
 }
 
 uint32_t ResolveLanguage(uint32_t setting) {
+    // The optional pack substitutes only the English text database. Audio stays on the retail paths.
+    if (!setting && RussianInstalled()) return kEnglish;
     uint32_t language = setting ? setting : SystemLanguage();
     const std::vector<uint32_t>& shipped = kGame.languages;
     return std::find(shipped.begin(), shipped.end(), language) != shipped.end() ? language : uint32_t(kEnglish);

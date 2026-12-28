@@ -759,7 +759,7 @@ struct Perf {
     uint32_t shaders = 0;
     uint32_t pipelines = 0;
     uint32_t sets = 0;
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point start = diag::Perf() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 };
 Perf g_perf;
 
@@ -1791,7 +1791,7 @@ bool VulkanBackend::InitUi() {
 // cache\pipelines_vulkan.bin: the driver's own header names the device and driver it is for, a stale one it ignores
 void VulkanBackend::LoadPipelineCache() {
     std::vector<char> data;
-    std::filesystem::path path = app::ExeDir() / "cache" / "pipelines_vulkan.bin";
+    std::filesystem::path path = app::RuntimeDir() / "cache" / "pipelines_vulkan.bin";
     if (std::ifstream in{path, std::ios::binary}) data.assign(std::istreambuf_iterator<char>(in), {});
     VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     ci.initialDataSize = data.size();
@@ -1818,7 +1818,7 @@ void VulkanBackend::SavePipelineCache(bool wait) {
     auto write = [data, size] {
         static std::mutex writing;
         std::lock_guard lock(writing);
-        std::filesystem::path dir = app::ExeDir() / "cache";
+        std::filesystem::path dir = app::RuntimeDir() / "cache";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         std::filesystem::path tmp = dir / "pipelines_vulkan.tmp";
@@ -1986,7 +1986,7 @@ void VulkanBackend::DestroyGarbage(Garbage& g) {
 Alloc VulkanBackend::Take(ChunkRing& ring, VkDeviceSize size, VkDeviceSize align, VkDeviceSize reach) {
     Frame& f = CurrentFrame();
     reach = std::max(reach, size);
-    g_perf.upload_bytes += size;
+    if (diag::Perf()) g_perf.upload_bytes += size;
     if (reach > ring.size) {
         Buffer b;
         if (!CreateBuffer(reach, kChunkUsage, kHostWrite, b)) return {};
@@ -2264,7 +2264,7 @@ void VulkanBackend::SetViewport(float x, float y, float w, float h) {
 // from the frame's pools, another made when they are full
 VkDescriptorSet VulkanBackend::NewSet(VkDescriptorSetLayout layout) {
     Frame& f = CurrentFrame();
-    g_perf.sets++;
+    if (diag::Perf()) g_perf.sets++;
     for (;; f.pool_at++) {
         if (f.pool_at == f.pools.size()) {
             VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kSetsPerPool},
@@ -2570,7 +2570,7 @@ Variant* VulkanBackend::FindVariant(Shader* s, const ShaderOptions& opt) {
     HitchScope trace(g_hitch.shader);
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Spirv);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : L"ps_6_0";
-    g_perf.shaders++;
+    if (diag::Perf()) g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->spirv, ShaderTarget::Spirv)) return v.get();
     if (Async()) {
         v->building = true;
@@ -2695,7 +2695,7 @@ VkPipeline VulkanBackend::MakePipeline(const PipelineKey& k) {
         LOGE("Vulkan: pipeline %016llx failed", static_cast<unsigned long long>(Hash64(&k, sizeof(k))));
         out = VK_NULL_HANDLE;
     }
-    g_perf.pipelines++;
+    if (diag::Perf()) g_perf.pipelines++;
     pipelines_made_++;
     return out;
 }
@@ -3033,7 +3033,7 @@ void VulkanBackend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
     uint32_t faces = volume ? 1 : std::max(t.depth, 1u);
     std::vector<uint8_t> rows;
     std::vector<uint8_t> planes;
-    g_perf.tex_uploads++;
+    if (diag::Perf()) g_perf.tex_uploads++;
     const uint8_t* memory = Guest(0);
     UploadTransition(tex.img, kCopyDest);
     for (uint32_t face = 0; face < faces; face++) {
@@ -3071,7 +3071,7 @@ void VulkanBackend::UploadLevel(Image& img, uint32_t layer, uint32_t level, cons
     Alloc stage = Take(CurrentFrame().stage, bytes, 16);
     if (!stage.cpu) return;
     std::memcpy(stage.cpu, px, bytes);
-    g_perf.tex_bytes += bytes;
+    if (diag::Perf()) g_perf.tex_bytes += bytes;
     VkBufferImageCopy c{};
     c.bufferOffset = stage.offset;
     c.bufferRowLength = row_texels;
@@ -3725,7 +3725,7 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     }
     if (!pipeline) return;
     if (spot_receive) k.depth_control &= ~0x81u;
-    g_perf.draws++;
+    if (diag::Perf()) g_perf.draws++;
 
     VkCommandBuffer cmd = Cmd();
     if (Latch(binds_.pipeline, pipeline)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -3764,8 +3764,10 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
         spot_result.complete = true;
     }
     static unsigned spot_reports = 0;
-    if (spot_receive && spot_reports++ < 4)
+    if (spot_receive && diag::Enabled() && spot_reports < 4) {
+        ++spot_reports;
         LOGR("flashlight map Vulkan: receive=1 valid=1 casters=%u", spot_draws_);
+    }
     if (cap_) {
         uint32_t rt = bound.rt ? bound.rt->surface.base : 0;
         uint32_t ds = bound.ds ? bound.ds->surface.base : 0;
@@ -3793,7 +3795,7 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
 // D3D Clear, within the scissor: a whole target clear also clears the targets its EDRAM range holds
 void VulkanBackend::Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                           const Rect* rect) {
-    g_perf.clears++;
+    if (diag::Perf()) g_perf.clears++;
     uint32_t height = TargetHeight(s);
     uint32_t width = TargetWidth(s);
     Rect r = GuestScissor(s, width, height);
@@ -3822,7 +3824,7 @@ void VulkanBackend::Clear(const State& s, uint32_t flags, const float color[4], 
 
 // D3D Resolve: the target's rect to the texture at dst_base, held on the host and read in place of guest memory
 void VulkanBackend::Resolve(const State& s, const ResolveArgs& r) {
-    g_perf.resolves++;
+    if (diag::Perf()) g_perf.resolves++;
     uint32_t height = std::max<uint32_t>(TargetHeight(s), uint32_t(r.rect.y2));
     Target* src = r.source < 4 ? ColorTarget(s, r.source, height) : DepthTarget(s, height);
     if (src) ApplySpanClear(*src);
@@ -4279,7 +4281,7 @@ void VulkanBackend::ApplySettings() {
 void VulkanBackend::StartCapture() {
     // without XEX_CAPTURE_DIR, beside the exe
     std::filesystem::path root = diag::CaptureDir();
-    if (root.empty()) root = app::ExeDir() / "captures";
+    if (root.empty()) root = app::RuntimeDir() / "captures";
     cap_dir_ = root / ("frame_" + std::to_string(presents_));
     std::error_code ec;
     std::filesystem::create_directories(cap_dir_, ec);

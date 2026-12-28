@@ -171,6 +171,9 @@ add_custom_command(TARGET Condemned2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${C2_ROOT}/resources/dead-crow-cursor.png"
         "$<TARGET_FILE_DIR:Condemned2>" VERBATIM)
 
+add_library(Arch02 SHARED "${C2_ROOT}/tools/arch02_decode.cpp" "${C2_SDK}/runtime/xex/lzx.cpp")
+target_include_directories(Arch02 PRIVATE "${C2_SDK}/runtime" "${C2_ROOT}/src")
+install(TARGETS Arch02 LIBRARY DESTINATION payload/tools)
 add_executable(Condemned2ShaderPrep "${C2_ROOT}/tools/shader_prep.cpp"
     "${C2_SDK}/runtime/gpu/compiler.cpp" "${C2_SDK}/runtime/gpu/shaders.cpp"
     "${C2_SDK}/runtime/gpu/xenos_format.cpp" "${C2_SDK}/runtime/xex/xex.cpp"

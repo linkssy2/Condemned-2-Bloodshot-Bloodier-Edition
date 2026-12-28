@@ -231,6 +231,8 @@ void ExactImage() {
     constexpr std::pair<uint32_t,uint32_t> words[]={
         {0x825033F8,0x38810070},{0x82503400,0x4BFFF941},{0x82502FA0,0xD01D0004},
         {0x82505AC4,0xC01F0004},{0x82505AEC,0x808B0004},
+        {0x82322688,0x4099002C},{0x8232275C,0xFF00F000},{0x8232277C,0x419A0008},
+        {0x82322780,0xFFE00090},{0x823227A8,0x2B1E0000},
         {0x82327DFC,0x80A10064},{0x82327E00,0x80E10074},{0x82327E04,0x80C10070},{0x82327E10,0x81210060},
         {0x82327FA0,0x81630000},{0x82328080,0x388100A0},
         {0x823677C4,0x81010058},{0x823677C8,0x80E10064},{0x823677CC,0x80C10060},{0x823677D8,0x8121005C},
@@ -248,6 +250,8 @@ void ExactImage() {
     std::ifstream cfg("config/native_cinematics.toml");std::string text((std::istreambuf_iterator<char>(cfg)),{});
     Check(text.find("at = 0x82503400\ncall = \"TimeAlleyAttackerReveal\"\nregs = [\"r4\"]")!=std::string::npos,
           "DELAY hands the parsed timer to the reveal hook before enqueue");
+    Check(text.find("at = 0x82322780\ncall = \"HoldFilmBurnBoundary\"\nregs = [\"r28\", \"r29\", \"r30\", \"r31\", \"f0\", \"f30\"]")!=std::string::npos,
+          "film transition runs only when the engine is retiring a key");
     Check(text.find("0x8236793C")!=std::string::npos && text.find("0x82327FA0")!=std::string::npos && text.find("regs = [\"r1\"]")!=std::string::npos,"hook config synchronizes exact native stack pointer");
     Check(text.find("0x823679C8")!=std::string::npos&&text.find("0x823280A4")!=std::string::npos&&
           text.find("0x8236799C")==std::string::npos&&text.find("0x82328078")==std::string::npos&&
@@ -279,6 +283,35 @@ void AlleyReveal() {
     kernel::W32(timer,0);unchanged("wrong timer type");
     ctx.r[4]=memory.size()-32;unchanged("truncated timer");
 }
+void FilmBurn() {
+    constexpr uint32_t fx=0x500,node=0x600,a=0x700,b=0x800,mat=0x900;
+    constexpr char path[]="fx\\overlay\\world\\burn\\filmburn_00012.mat";
+    std::memcpy(memory.data()+mat,path,sizeof(path));
+    kernel::W32(fx,0x820192F4);WriteFloat(fx+16,7.6f);kernel::W32(node+8,b);
+    for(auto key:{a,b}) {
+        kernel::W32(key,0x82096620);kernel::W32(key+20,key+64);
+        kernel::W32(key+64,0x8209660C);kernel::W32(key+64+60,mat);
+    }
+    PPCContext ctx{};ctx.r[28]=fx;ctx.r[29]=node;ctx.r[30]=1;ctx.r[31]=a;
+    auto test=[&](bool hold,const char* reason){
+        auto actual=ctx,expected=ctx;const auto before=memory;
+        if(hold)expected.r[30]=0;
+        HoldFilmBurnBoundary(actual,kernel::g_base);
+        Check(memory==before && !std::memcmp(&actual,&expected,sizeof(actual)),reason);
+    };
+    for(float t:{1.340f,1.702f,1.966f}) {
+        ctx.f[0]=ctx.f[30]=t;WriteFloat(a+64+8,t);WriteFloat(b+64+4,t);
+        test(true,"keep only the outgoing frame at equality without moving the clock");
+        ctx.f[30]=std::nextafter(t,3.f);test(false,"retire on the first later update");
+    }
+    ctx.f[0]=ctx.f[30]=1.248f;WriteFloat(a+64+8,1.248f);WriteFloat(b+64+4,1.307f);
+    test(false,"keep the authored dark gap before the continuous sequence");
+    WriteFloat(b+64+4,1.248f);memory[mat]='X';test(false,"unrelated overlay");memory[mat]='f';
+    WriteFloat(fx+16,10.f);test(false,"unrelated effect");WriteFloat(fx+16,7.6f);
+    kernel::W32(b,0);test(false,"non-overlay successor");kernel::W32(b,0x82096620);
+    ctx.r[29]=fx+4;test(false,"last key in the effect");
+    ctx.r[29]=UINT32_MAX-2;test(false,"invalid list link");
+}
 void FrontendCoverage() {
     // F3 frame3500: video0..1280/720, native raster offset(+0.5,+0.5).
     // At2x this left the first output row/column showing the main menu.
@@ -296,7 +329,7 @@ void FrontendCoverage() {
 }
 }
 int main() {
-    _putenv_s("C2_INPUT_TRACE","1");ExactImage();AlleyReveal();FrontendCoverage();
+    _putenv_s("C2_INPUT_TRACE","1");ExactImage();AlleyReveal();FilmBurn();FrontendCoverage();
     for(const auto& l:{front,game}) {
         for(float aspect:{1.9f,7.f/3.f,3440.f/1440.f,32.f/9.f})for(bool fill:{false,true})for(unsigned zoom:{100u,125u,150u})
             for(const auto source:{std::pair{640u,480u},std::pair{1280u,720u},std::pair{1920u,800u}})

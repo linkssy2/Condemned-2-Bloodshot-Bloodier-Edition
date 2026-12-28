@@ -61,11 +61,12 @@ async def session(data, pid):
 
 
 if __name__ == "__main__":
-    root = HERE.parents[2]
+    package = HERE.parents[2]
+    root = Path(os.environ["C2_RUNTIME_DATA"]).parent if os.environ.get("C2_RUNTIME_DATA") else package
     if sys.argv[1:] == ["prepare"]:
         game = inside(root, "game")
         with tempfile.TemporaryDirectory(dir=root) as tmp:
-            gameplay.build(game, Path(tmp)).replace(inside(game, "Condemned2.dll"))
+            gameplay.build(inside(package, "game"), Path(tmp), work_game=game).replace(inside(game, "Condemned2.dll"))
     else:
         require(len(sys.argv) == 3 and sys.argv[1] == "session", "Start the game through Play.")
         asyncio.run(session(inside(root, "Multiplayer/Integrated"), int(sys.argv[2])))

@@ -425,7 +425,7 @@ struct Perf {
     uint64_t tex_bytes = 0;
     uint64_t upload_bytes = 0;
     uint32_t shaders = 0;
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point start = diag::Perf() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 };
 Perf g_perf;
 
@@ -930,7 +930,7 @@ Alloc D3D11Backend::Upload(Ring& ring, uint32_t size, uint32_t align) {
         at = ring.at;
     }
     ring.at = at + size;
-    g_perf.upload_bytes += size;
+    if (diag::Perf()) g_perf.upload_bytes += size;
     return {at, ring.map ? ring.map + at : nullptr};
 }
 
@@ -1199,7 +1199,7 @@ Variant* D3D11Backend::FindVariant(Shader* s, const ShaderOptions& opt) {
     v = std::make_unique<Variant>();
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Dxbc);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_5_0" : L"ps_5_0";
-    g_perf.shaders++;
+    if (diag::Perf()) g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->dxbc, ShaderTarget::Dxbc)) return v.get();
     if (Async()) {
         v->building = true;
@@ -1579,7 +1579,7 @@ void D3D11Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
     uint32_t faces = volume ? 1 : std::max(t.depth, 1u);
     std::vector<uint8_t> rows;
     std::vector<uint8_t> planes;
-    g_perf.tex_uploads++;
+    if (diag::Perf()) g_perf.tex_uploads++;
     const uint8_t* memory = Guest(0);
     for (uint32_t face = 0; face < faces; face++) {
         for (uint32_t l = 0; l < levels.size(); l++) {
@@ -1589,7 +1589,7 @@ void D3D11Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
                 xenos::LoadLevel(memory, t, levels[l], face, rows, pitch);
                 if (g_extension) g_extension->Decoded(t, face, l, rows, pitch, tex.decoded);
                 ctx_->UpdateSubresource(tex.res.Get(), sub, nullptr, rows.data(), pitch, 0);
-                g_perf.tex_bytes += rows.size();
+                if (diag::Perf()) g_perf.tex_bytes += rows.size();
                 continue;
             }
             uint32_t depth = std::max(t.depth >> l, 1u);
@@ -1601,7 +1601,7 @@ void D3D11Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
                 planes.insert(planes.end(), rows.begin(), rows.end());
             }
             ctx_->UpdateSubresource(tex.res.Get(), sub, nullptr, planes.data(), pitch, UINT(plane));
-            g_perf.tex_bytes += planes.size();
+            if (diag::Perf()) g_perf.tex_bytes += planes.size();
         }
     }
 }
@@ -2072,7 +2072,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     std::copy_n(extension_constants, 4, c.ext);
     BindConstants(s, c);
     if (cast || receive) BindBuffer(3, kCbSpot, shadow.projection, 48);
-    g_perf.draws++;
+    if (diag::Perf()) g_perf.draws++;
 
     float factor[4];
     for (uint32_t i = 0; i < 4; i++) factor[i] = s.RegF(kRbBlendRed + i);
@@ -2100,7 +2100,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     if (receive) {
         ID3D11ShaderResourceView* none = nullptr;
         ctx_->PSSetShaderResources(kSpotSrv, 1, &none);  // free the DSV for the next replay
-        if (!spot_reported_) {
+        if (!spot_reported_ && diag::Enabled()) {
             LOGR("D3D11 flashlight map GPU: receive=1 valid=1 casters=%u", spot_draws_);
             spot_reported_ = true;
         }
@@ -2134,7 +2134,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
 // D3D Clear, within the scissor: a whole target clear also clears the targets its EDRAM range holds
 void D3D11Backend::Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                          const Rect* rect) {
-    g_perf.clears++;
+    if (diag::Perf()) g_perf.clears++;
     uint32_t height = TargetHeight(s);
     uint32_t width = TargetWidth(s);
     Rect r = GuestScissor(s, width, height);
@@ -2163,7 +2163,7 @@ void D3D11Backend::Clear(const State& s, uint32_t flags, const float color[4], f
 
 // D3D Resolve: the target's rect to the texture at dst_base, held on the host and read in place of guest memory
 void D3D11Backend::Resolve(const State& s, const ResolveArgs& r) {
-    g_perf.resolves++;
+    if (diag::Perf()) g_perf.resolves++;
     uint32_t height = std::max<uint32_t>(TargetHeight(s), uint32_t(r.rect.y2));
     Target* src = r.source < 4 ? ColorTarget(s, r.source, height) : DepthTarget(s, height);
     if (src) ApplySpanClear(*src);
@@ -2618,7 +2618,7 @@ void D3D11Backend::ApplySettings() {
 void D3D11Backend::StartCapture() {
     // without XEX_CAPTURE_DIR, beside the exe
     std::filesystem::path root = diag::CaptureDir();
-    if (root.empty()) root = app::ExeDir() / "captures";
+    if (root.empty()) root = app::RuntimeDir() / "captures";
     cap_dir_ = root / ("frame_" + std::to_string(presents_));
     std::error_code ec;
     std::filesystem::create_directories(cap_dir_, ec);

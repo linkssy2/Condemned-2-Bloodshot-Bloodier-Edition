@@ -15,6 +15,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "native_option_shapes.h"
 #include "native_prompts.h"
 #include "controller_prompt_art.h"
+#include "draw_tutorial_diagram.h"
 #include "audio/xaudio2.h"
 #include "gpu/hdr.h"
 #include "gpu/renderer.h"
@@ -52,13 +54,15 @@ struct Graphics {
     ViewPreferences view;
     app::Renderer renderer = app::Renderer::D3D12;
     bool flashlight_shadows = false;
+    bool pause_on_focus_loss = true;
     bool operator==(const Graphics&) const = default;
 };
 Graphics ReadGraphics() {
     const auto& s = app::Get();
     return {s.display_mode, s.width, s.height, s.render_percent, s.fps_cap, s.aniso, s.msaa,
             s.vsync, MotionBlurEnabled(), FilmGrainEnabled(), RagdollChangesEnabled(), gShowFps, s.hdr, s.hdr_peak_nits, s.hdr_paper_white_nits,
-            AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences(), s.renderer, FlashlightShadowsEnabled()};
+            AmbientOcclusionQuality(), s.aspect_mode, s.audio_output, s.language, GetViewPreferences(), s.renderer, FlashlightShadowsEnabled(),
+            app::FocusPauseSetting().load()};
 }
 void WriteGraphics(const Graphics& g) {
     auto& s = app::Get();
@@ -73,6 +77,7 @@ void WriteGraphics(const Graphics& g) {
     gShowFps = g.show_fps; s.aspect_mode = g.aspect; s.audio_output = g.audio_output; s.language = g.language;
     audio::SetOutputMode(g.audio_output);
     SetViewPreferences(g.view);
+    app::FocusPauseSetting().store(g.pause_on_focus_loss);
     if (s.renderer != g.renderer) { s.renderer = g.renderer; gpu::RequestRenderer(g.renderer); }
 }
 bool DisplayChanged(const Graphics& a, const Graphics& b) {
@@ -140,6 +145,9 @@ bool StartPreviewTimer() {
 #endif
 }
 std::vector<app::Mode> resolutions;
+#ifdef _WIN32
+HMONITOR resolution_monitor = nullptr;
+#endif
 
 struct PerformanceHistory {
     std::array<float, 180> times{};
@@ -331,10 +339,10 @@ void InstallControllerPromptArt() {
     atlas->TexPixelsUseColors = true;
 }
 
-void DrawControllerPrompt(ImDrawList* draw, const NativePrompt& prompt, ImVec2 lo, ImVec2 hi) {
+void DrawControllerGlyph(ImDrawList* draw, std::string_view key, float alpha, ImVec2 lo, ImVec2 hi) {
     auto* atlas = ImGui::GetIO().Fonts;
     if (controller_prompt_atlas != atlas || controller_prompt_rect < 0 || controller_prompt_rect >= atlas->CustomRects.Size) return;
-    const auto sprite = ControllerPromptPixels(prompt.key);
+    const auto sprite = ControllerPromptPixels(key);
     const auto* rect = atlas->GetCustomRectByIndex(controller_prompt_rect);
     if (!sprite.rgba || !rect->IsPacked() || atlas->TexWidth <= 0 || atlas->TexHeight <= 0) return;
     const auto offset = ControllerSpriteOffset(sprite.index);
@@ -344,7 +352,18 @@ void DrawControllerPrompt(ImDrawList* draw, const NativePrompt& prompt, ImVec2 l
     const ImVec2 size{sprite.width * scale, sprite.height * scale};
     const ImVec2 at{(lo.x + hi.x - size.x) * .5f, (lo.y + hi.y - size.y) * .5f};
     draw->AddImage(atlas->TexID, at, {at.x + size.x, at.y + size.y}, uv0, uv1,
-                   IM_COL32(255, 255, 255, int(255.f * prompt.alpha)));
+                   IM_COL32(255, 255, 255, int(255.f * alpha)));
+}
+
+void DrawControllerPrompt(ImDrawList* draw, const NativePrompt& prompt, ImVec2 lo, ImVec2 hi) {
+    if (const auto* diagram = tutorial::FindDiagram(prompt.key)) {
+        const bool ps = prompt.key == diagram->playstation;
+        const auto family = ps ? input::PadFamily::PlayStation : input::PadFamily::Nintendo;
+        tutorial::DrawDiagram(draw, *diagram, ps, lo, hi, prompt.alpha,
+            [&](ControllerPromptButton button, ImVec2 a, ImVec2 b) {
+                DrawControllerGlyph(draw, ControllerPromptToken(family, button), prompt.alpha, a, b);
+            });
+    } else DrawControllerGlyph(draw, prompt.key, prompt.alpha, lo, hi);
 }
 
 void DrawNativePrompts() {
@@ -577,9 +596,9 @@ void PumpNativeOptions(){
 void EnumerateResolutions() {
     resolutions = {{0, 0}};
 #ifdef _WIN32
-    HMONITOR monitor = MonitorFromWindow(host_window, MONITOR_DEFAULTTOPRIMARY);
+    resolution_monitor = MonitorFromWindow(host_window, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW info{}; info.cbSize = sizeof(info);
-    if (GetMonitorInfoW(monitor, &info)) {
+    if (GetMonitorInfoW(resolution_monitor, &info)) {
         DEVMODEW mode{}; mode.dmSize = sizeof(mode);
         for (DWORD i = 0; EnumDisplaySettingsW(info.szDevice, i, &mode); ++i) {
             if (mode.dmPelsWidth < 640 || mode.dmPelsHeight < 480) continue;
@@ -688,8 +707,9 @@ void ValueCycle(const char* label, uint32_t& value, const std::array<uint32_t, N
     if (index != before && size_t(index) < N) value = values[size_t(index)];
 }
 void DisplayPage(float scale) {
+    constexpr float row_height = 27;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * scale, 2 * scale});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 3 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 1 * scale});
 
     int mode = int(draft.mode);
     Cycle("Display mode", mode, {"Fullscreen", "Borderless", "Windowed"}, scale, 30);
@@ -699,50 +719,58 @@ void DisplayPage(float scale) {
     std::vector<std::string> api_names;
     int api_index = 0;
     for (auto api : {app::Renderer::D3D12, app::Renderer::D3D11, app::Renderer::Vulkan}) {
-        if (api != gpu::ActiveRenderer() && !gpu::Supported(api)) continue;
+        // Probing another renderer may initialize its driver. Browsing just shows the active API.
+        if (api != gpu::ActiveRenderer() && (!opened || !gpu::Supported(api))) continue;
         if (api == draft.renderer) api_index = int(apis.size());
         apis.push_back(api); api_names.emplace_back(app::RendererName(api));
     }
     if (!apis.empty()) {
         const int before = api_index;
-        Cycle("Graphics API", api_index, api_names, scale, 28);
+        Cycle("Graphics API", api_index, api_names, scale, row_height);
         if (api_index != before) draft.renderer = apis[size_t(api_index)];
     }
 #endif
+    // A read-only hover only needs the current label. Query the monitor on first edit.
+    if (opened && resolutions.empty()) EnumerateResolutions();
+    const app::Mode current{draft.width, draft.height};
+    const std::span<const app::Mode> choices = opened ? std::span<const app::Mode>(resolutions)
+                                                      : std::span<const app::Mode>(&current, 1);
     int resolution = 0;
     std::vector<std::string> names;
-    for (size_t i = 0; i < resolutions.size(); ++i) {
-        auto r = resolutions[i];
+    for (size_t i = 0; i < choices.size(); ++i) {
+        auto r = choices[i];
         names.push_back(r.width ? std::to_string(r.width) + " x " + std::to_string(r.height) : "Desktop");
         if (r.width == draft.width && r.height == draft.height) resolution = int(i);
     }
     int old_resolution = resolution;
-    Cycle("Resolution", resolution, names, scale, 28);
+    Cycle("Resolution", resolution, names, scale, row_height);
     if (resolution != old_resolution) {
-        draft.width = resolutions[size_t(resolution)].width; draft.height = resolutions[size_t(resolution)].height;
+        draft.width = choices[size_t(resolution)].width; draft.height = choices[size_t(resolution)].height;
     }
     uint32_t aspect = uint32_t(draft.aspect);
     ValueCycle("Aspect ratio", aspect,
                std::array<uint32_t, 4>{uint32_t(app::AspectMode::Widescreen), uint32_t(app::AspectMode::Display),
                                        uint32_t(app::AspectMode::Ultrawide), uint32_t(app::AspectMode::Superwide)},
-               {"Original 16:9", "Match display", "21:9", "32:9"}, scale, 28);
+               {"Original 16:9", "Match display", "21:9", "32:9"}, scale, row_height);
     draft.aspect = app::AspectMode(aspect);
     int sync = draft.vsync ? 1 : 0;
-    Cycle("Vertical sync", sync, {"Off", "On"}, scale, 28); draft.vsync = sync != 0;
+    Cycle("Vertical sync", sync, {"Off", "On"}, scale, row_height); draft.vsync = sync != 0;
     ValueCycle("Frame limit", draft.cap, std::array<uint32_t, 9>{1, 30, 60, 90, 120, 144, 165, 240, 0},
-               {"Display refresh", "30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Unlimited"}, scale, 28);
+               {"Display refresh", "30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Unlimited"}, scale, row_height);
     int counter = draft.show_fps ? 1 : 0;
-    Cycle("FPS / frame time", counter, {"Off", "On"}, scale, 28); draft.show_fps = counter != 0;
+    Cycle("FPS / frame time", counter, {"Off", "On"}, scale, row_height); draft.show_fps = counter != 0;
+    int pause = draft.pause_on_focus_loss;
+    Cycle("Pause on focus loss", pause, {"Off", "On"}, scale, row_height); draft.pause_on_focus_loss = pause != 0;
     const auto hdr_state = gpu::GetHdrStatus().state;
     const auto* hdr_error = HdrUnavailable(hdr_state);
     int hdr = draft.hdr ? 1 : 0;
     ImGui::BeginDisabled(!draft.hdr && hdr_error != nullptr && draft.renderer == gpu::ActiveRenderer());
-    Cycle("HDR", hdr, {"Off", "On"}, scale, 28); draft.hdr = hdr != 0;
+    Cycle("HDR", hdr, {"Off", "On"}, scale, row_height); draft.hdr = hdr != 0;
     ImGui::EndDisabled();
     if (draft.hdr) {
         ValueCycle("Peak brightness (nits)", draft.hdr_peak_nits,
                    std::array<uint32_t, 11>{200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 3000, 4000},
-                   {"200", "300", "400", "500", "600", "800", "1000", "1500", "2000", "3000", "4000"}, scale, 28);
+                   {"200", "300", "400", "500", "600", "800", "1000", "1500", "2000", "3000", "4000"}, scale, row_height);
         draft.hdr_paper_white_nits = std::min(draft.hdr_paper_white_nits, draft.hdr_peak_nits);
         std::vector<uint32_t> whites;
         std::vector<std::string> white_names;
@@ -756,7 +784,7 @@ void DisplayPage(float scale) {
             white = int(whites.size()); whites.push_back(draft.hdr_paper_white_nits);
             white_names.push_back(std::to_string(draft.hdr_paper_white_nits));
         }
-        Cycle("Paper white (nits)", white, white_names, scale, 28);
+        Cycle("Paper white (nits)", white, white_names, scale, row_height);
         draft.hdr_paper_white_nits = whites[size_t(white)];
         ImGui::Spacing(); localized_ui::TextWrapped("Match peak to your display. Paper white sets reference brightness.");
     } else {
@@ -826,11 +854,13 @@ void ResetGraphicsSection() {
         draft.view.movie_fill = original.movie_fill;
         draft.view.cutscene_borders = original.cutscene_borders;
         draft.view.movie_zoom_percent = original.movie_zoom_percent;
+        draft.view.skip_intro = original.skip_intro;
     } else {
         draft.mode = app::DisplayMode::Borderless; draft.width = draft.height = 0;
         draft.renderer = app::Renderer::D3D12;
         draft.aspect = app::AspectMode::Widescreen; draft.cap = 1; draft.vsync = true; draft.show_fps = false;
         draft.hdr = false; draft.hdr_peak_nits = 1000; draft.hdr_paper_white_nits = 200;
+        draft.pause_on_focus_loss = true;
     }
 }
 void GraphicsPage(float scale) {
@@ -859,6 +889,8 @@ void GraphicsPage(float scale) {
         Percentage("Movie zoom", draft.view.movie_zoom_percent, 100, 150, scale);
         int borders = draft.view.cutscene_borders;
         Cycle("Cutscene borders", borders, {"Off", "On"}, scale); draft.view.cutscene_borders = borders != 0;
+        int skip = draft.view.skip_intro;
+        Cycle("Skip intro", skip, {"Off", "On"}, scale); draft.view.skip_intro = skip != 0;
         ImGui::Spacing(); localized_ui::TextWrapped("Fill uses the selected display aspect. Zoom crops movie edges while keeping proportions. Border Off removes drawn bars; bars inside a video need zoom.");
     } else {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {10 * scale, 1 * scale});
@@ -999,6 +1031,14 @@ void SavesPage(float scale) {
     localized_ui::TextWrapped("Select a save to load or delete.");
     ImGui::Spacing();
     if(!catalog.error.empty())localized_ui::TextWrapped("%s",catalog.error.c_str());
+    if(!opened&&!catalog.ready&&!catalog.entries.empty()){
+        for(const auto& entry:catalog.entries){
+            localized_ui::TextWrapped("%s",entry.label.c_str());
+            localized_ui::TextWrapped("%s",entry.detail.c_str());
+            ImGui::Spacing();
+        }
+        return;
+    }
     if(!catalog.ready||(!catalog.error.empty()&&catalog.entries.empty()))localized_ui::TextWrapped(catalog.error.empty()?"Reading saves...":"Saves are unavailable. Reopen Saves to retry.");
     else if(catalog.entries.empty())localized_ui::TextWrapped("No saves are available yet.");
     else {
@@ -1066,7 +1106,7 @@ void ControlsPage(float scale) {
         if (text_languages[i] == app::ResolveLanguage(draft.language)) language = i;
     const int previous_language = language;
     ImGui::BeginDisabled(!native_bound || !native_ready);
-    Cycle("Text language", language, {"English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Italiano"}, scale,30);
+    Cycle("Text language", language, {app::RussianInstalled() ? "Русский" : "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Italiano"}, scale,30);
     ImGui::EndDisabled();
     if (language != previous_language) draft.language = text_languages[language];
     ImGui::PopStyleVar();
@@ -1162,7 +1202,7 @@ void QueueNativePrompt(float x, float y, float width, float height, std::string 
         (kind!=NativePromptKind::MouseMove&&key.empty()) || key.size() > 64 ||
         (kind==NativePromptKind::InlineKeycap&&width<=6.f)||
         (kind==NativePromptKind::MouseButton&&!MousePromptButton(key))||
-        (kind==NativePromptKind::ControllerButton&&!IsControllerPromptToken(key))) return;
+        (kind==NativePromptKind::ControllerButton&&!IsControllerPromptToken(key)&&!tutorial::FindDiagram(key))) return;
     std::lock_guard lock(prompt_lock);
     for (const auto& prompt : pending_prompts)
         if (prompt.x == x && prompt.y == y && prompt.width == width && prompt.height == height && prompt.key == key && prompt.kind == kind) return;
@@ -1208,7 +1248,7 @@ bool PreviewPcSettings(int selected_page, bool mainMenu) {
     const bool needs_native=selected_page!=4;
     draft = ReadGraphics(); controls = GetInputPreferences();
     main_menu = mainMenu;page = selected_page;
-    if(changed){status.clear();status_error=false;graphics_section=4;EnumerateResolutions();}
+    if(changed){status.clear();status_error=false;graphics_section=4;}
     focus_first=false;browse_preview=true;
     native_bound=needs_native;native_generation=needs_native?state.generation:0;native_request=0;
     native_phase=NativePhase::Idle;close_after_restore=false;
@@ -1220,6 +1260,9 @@ bool ActivatePcSettings(bool pointer){
     std::lock_guard lock(app::UiLock());
     if(!native_visible||!browse_preview||opened||pc_suspended)return false;
     if(!PreviewPcSettings(page,main_menu)||!native_ready)return false;
+#ifndef _WIN32
+    if (page == 0) resolutions.clear(); // Refresh the SDL host list on each edit.
+#endif
     opening_release=!pointer;opened_at=app::HostTicks();focus_first=!pointer;
     // The native click arrives before ImGui's next NewFrame. Remove the prior
     // preview's input flags now so that same click can hit its real control.
@@ -1297,6 +1340,7 @@ bool PrepareNativeSaveLoad() {
     return true;
 }
 void SettingsWindow(void* window) {
+    resolutions.clear();
     host_window = static_cast<app::HostWindow>(window); InputWindow(window);
 #ifdef _WIN32
     wchar_t executable[MAX_PATH]{};
@@ -1324,11 +1368,23 @@ void SettingsWindow(void* window) {
     };
     font=load("MiramontePro.ttf");bold_font=load("MiramonteProBold.ttf");
 #endif
+    if (app::RussianInstalled()) {
+        const auto path = (app::RussianPack() / "Roboto-Medium.ttf").u8string();
+        static const ImWchar ranges[] = {0x20,0xff, 0x400,0x45f, 0x2010,0x2026, 0x2116,0x2116, 0};
+        auto& io = ImGui::GetIO();
+        if (auto* ru = io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(path.c_str()), 24.f, nullptr, ranges))
+            io.FontDefault = font = bold_font = ru;
+    }
 }
 void FinalizeSettingsFonts() { InstallControllerPromptArt(); }
 bool SettingsMessage(void* window, uint32_t message, uintptr_t key, intptr_t flags, intptr_t* result) {
     bool handled = KeyboardMessage(window, message, key, flags, result);
     std::lock_guard lock(app::UiLock());
+#ifdef _WIN32
+    if (message == WM_DISPLAYCHANGE || (message == WM_MOVE && !resolutions.empty() &&
+        MonitorFromWindow(host_window, MONITOR_DEFAULTTOPRIMARY) != resolution_monitor))
+        resolutions.clear();
+#endif
     if (message == WM_TIMER && key == kPreviewTimer) {
         CheckDisplayPreview();
         if (result) *result = 0;

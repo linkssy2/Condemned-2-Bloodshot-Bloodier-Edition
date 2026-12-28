@@ -1,7 +1,71 @@
 #pragma once
 #include "native_gfx.h"
+#include <vector>
 
 namespace condemned2::tutorial {
+
+// Sprite 125 places one still illustration at depth 8. The chain meter
+// instead uses depth 9 and has a separate text caption at depth 10.
+struct Illustration {
+    unsigned frame, shape;
+    unsigned depth() const { return frame==76?9:8; }
+    std::string name() const {
+        if(frame==36)return "__pc_response";
+        if(frame==185)return "__pc_forensic";
+        return "__pc_pad_"+std::to_string(frame);
+    }
+
+    // Left and right label centres, measured on the original splatters.
+    struct Labels { double left, right, y; };
+    Labels labels() const {
+        if(frame==76)return {-202,104,-198};
+        if(frame==205)return {-147,139,-208};
+        return {-165,150,-182};
+    }
+
+    // Retain only the artwork beside the pad. These paths are on a private
+    // duplicate of the picture, never on the text, backdrop or dismiss clip.
+    template<class Polygon> bool keep_art(Polygon polygon) const {
+        switch(frame) {
+        case 36: case 185: {
+            // Keep the existing keyboard and forensic button cutouts, including
+            // the crow button's desaturated rim and filtered texel footprint.
+            const bool forensic=frame==185;
+            const double x=forensic?9.5:257,y=forensic?-226.25:-230,r=forensic?21.5:55;
+            if(!polygon({{-640,-720},{640,-720},{640,y-r},{-640,y-r}})||
+               !polygon({{-640,y+r},{640,y+r},{640,0},{-640,0}})||
+               !polygon({{-640,y-r},{x-r,y-r},{x-r,y+r},{-640,y+r}})||
+               !polygon({{x+r,y-r},{640,y-r},{640,y+r},{x+r,y+r}}))return false;
+            for(int sx:{-1,1})for(int sy:{-1,1}) {
+                std::vector<std::pair<double,double>> points{{x+sx*r,y+sy*r}};
+                for(unsigned i=0;i<=16;++i) {
+                    const double a=i*3.14159265358979323846/32;
+                    points.emplace_back(x+sx*r*std::cos(a),y+sy*r*std::sin(a));
+                }
+                if(!polygon(points))return false;
+            }
+            return true;
+        }
+        case 6:   return polygon({{171,-460},{512,-460},{512,0},{171,0}});
+        case 11:  return polygon({{183,-470},{512,-470},{512,0},{44,0},{44,-190},{183,-190}});
+        case 145: return polygon({{120,-340},{256,-340},{256,0},{18,0},{18,-166},{120,-166}});
+        case 155: return polygon({{94,-340},{256,-340},{256,0},{94,0}});
+        case 165: return polygon({{75,-340},{256,-340},{256,0},{75,0}});
+        case 76: case 205: case 235: {
+            // Remove only the LT and RT lettering. Leave the two paddles,
+            // surrounding splatters and the character/screenshot untouched.
+            const auto [left,right,y]=labels();
+            const double top=y-17,bottom=y+17;
+            return polygon({{-640,-720},{640,-720},{640,top},{-640,top}})&&
+                   polygon({{-640,bottom},{640,bottom},{640,0},{-640,0}})&&
+                   polygon({{-640,top},{left-25,top},{left-25,bottom},{-640,bottom}})&&
+                   polygon({{left+25,top},{right-25,top},{right-25,bottom},{left+25,bottom}})&&
+                   polygon({{right+25,top},{640,top},{640,bottom},{right+25,bottom}});
+        }
+        default:return false;
+        }
+    }
+};
 
 // The caller retains parent and reserves 0x90 bytes outside Movie's marshalling
 // area. This only creates the private empty mask; the caller checks its live path.

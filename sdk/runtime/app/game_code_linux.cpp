@@ -36,8 +36,8 @@ struct Image {
 struct Job { fs::path source, object; uint64_t bytes; };
 
 fs::path Compiler() { return ExeDir() / "compiler"; }
-fs::path Work(const Image& image) { return Compiler() / "work" / image.name; }
-fs::path Code(const Image& image) { return ExeDir() / (image.name + ".so"); }
+fs::path Work(const Image& image) { return RuntimeDir() / "compiler/work" / image.name; }
+fs::path Code(const Image& image) { return RuntimeDir() / (image.name + ".so"); }
 
 bool Failure(const char* message) {
     LOGE("Game code: %s", message);
@@ -116,8 +116,8 @@ bool Images(std::vector<Image>& images) {
 class Processes {
 public:
     Processes() {
-        fs::create_directories(ExeDir() / "logs");
-        log_ = open((ExeDir() / "logs/compile.log").c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        fs::create_directories(RuntimeDir() / "logs");
+        log_ = open((RuntimeDir() / "logs/compile.log").c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     }
     ~Processes() {
         for (const auto process : children_) kill(process, SIGKILL);
@@ -245,8 +245,8 @@ bool Build(const Image& image, const std::vector<uint8_t>& xex, const std::strin
 }
 
 bool Prepare(const GameFiles& game) {
-    fs::create_directories(Compiler() / "work");
-    const int lock = open((Compiler() / "work/prepare.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    fs::create_directories(RuntimeDir() / "compiler/work");
+    const int lock = open((RuntimeDir() / "compiler/work/prepare.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (lock < 0) return Failure("The game preparation lock could not be opened.");
     struct Close { int value; ~Close() { close(value); } } held{lock};
     if (flock(lock, LOCK_EX | LOCK_NB)) return Failure("Another native game preparation is running.");
@@ -284,6 +284,6 @@ bool PrepareGameCode(const GameFiles& game) {
     if (!PrepareGameCodeOffline(game)) return false;
     std::error_code ec;
     const auto executable = fs::read_symlink("/proc/self/exe", ec).filename();
-    return !ec && dispatch::Load(ExeDir() / (executable.string() + ".so"));
+    return !ec && dispatch::Load(RuntimeDir() / (executable.string() + ".so"));
 }
 } // namespace app

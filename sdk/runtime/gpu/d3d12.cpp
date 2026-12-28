@@ -476,7 +476,7 @@ struct Perf {
     uint32_t shaders = 0;
     uint32_t pipelines = 0;
     double draw_ms = 0, texture_ms = 0, shader_ms = 0, pipeline_ms = 0;
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point start = diag::Enabled() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 };
 Perf g_perf;
 
@@ -1197,9 +1197,9 @@ void D3D12Backend::CreateFrames() {
 
 std::filesystem::path PipelineCachePath() {
 #ifdef _WIN32
-    return app::ExeDir() / "cache" / "pipelines.bin";
+    return app::RuntimeDir() / "cache" / "pipelines.bin";
 #else
-    return app::ExeDir() / "cache" / "pipelines-vulkan.bin";
+    return app::RuntimeDir() / "cache" / "pipelines-vulkan.bin";
 #endif
 }
 
@@ -1662,7 +1662,7 @@ Variant* D3D12Backend::FindVariant(Shader* s, const ShaderOptions& opt) {
     v = std::make_unique<Variant>();
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : L"ps_6_0";
-    g_perf.shaders++;
+    if (timing.enabled) g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->dxil)) {
         v->key = Hash64(v->dxil.data(), v->dxil.size());
     } else if (Async()) {
@@ -1764,7 +1764,7 @@ ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Vari
     if (ps) b.ps = {ps->dxil.data(), ps->dxil.size()};
     if (Async()) {
         if (!building_.insert(key).second) return nullptr;
-        g_perf.pipelines++;
+        if (timing.enabled) g_perf.pipelines++;
         PostPipeline([this, b]() mutable {
             b.pso = MakePipeline(b);
             std::lock_guard lock(built_lock_);
@@ -1773,7 +1773,7 @@ ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Vari
         });
         return nullptr;
     }
-    g_perf.pipelines++;
+    if (timing.enabled) g_perf.pipelines++;
     b.pso = MakePipeline(b);
     if (b.pso) StorePipeline(b.key, b.vs, b.ps, b.pso.Get());
     pipelines_[key] = b.pso;
@@ -2112,7 +2112,7 @@ void D3D12Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
     D3D12_RESOURCE_DESC desc = tex.res->GetDesc();
     std::vector<uint8_t> rows;
     tex.flags = 0;
-    g_perf.tex_uploads++;
+    if (timing.enabled) g_perf.tex_uploads++;
     for (uint32_t face = 0; face < faces; face++) {
         for (uint32_t l = 0; l < levels.size(); l++) {
             uint32_t sub = l + face * tex.levels;
@@ -2122,7 +2122,7 @@ void D3D12Backend::UploadTexture(Texture& tex, const xenos::TextureFetch& t) {
             UINT64 total;
             dev_->GetCopyableFootprints(&desc, sub, 1, 0, &fp, &row_count, &row_size, &total);
             Alloc a = UploadTexels(total);
-            g_perf.tex_bytes += total;
+            if (timing.enabled) g_perf.tex_bytes += total;
             uint32_t planes = volume ? fp.Footprint.Depth : 1;
             const uint8_t* memory = Guest(0);
             for (uint32_t z = 0; z < planes; z++) {
@@ -2960,7 +2960,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
         pso = EnsurePipeline(k, *vs, ps);
     }
     if (!pso) return;
-    g_perf.draws++;
+    if (timing.enabled) g_perf.draws++;
 
     DrawConstants c;
     FillDrawConstants(s, bound, c);
@@ -2998,7 +2998,10 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
     binds_.valid = true;
     if(spot_cast){++spot_draws_;spot_result.complete=true;}
     static unsigned spot_reports = 0;
-    if (spot_receive && spot_reports++ < 4) LOGR("flashlight map GPU: receive=1 valid=1 casters=%u", spot_draws_);
+    if (spot_receive && timing.enabled && spot_reports < 4) {
+        ++spot_reports;
+        LOGR("flashlight map GPU: receive=1 valid=1 casters=%u", spot_draws_);
+    }
     if (cap_) {
         uint32_t rt = bound.rt ? bound.rt->surface.base : 0;
         uint32_t ds = bound.ds ? bound.ds->surface.base : 0;
@@ -3036,7 +3039,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
 // D3D Clear, within the scissor: a whole target clear also clears the targets its EDRAM range holds
 void D3D12Backend::Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                          const Rect* rect) {
-    g_perf.clears++;
+    if (diag::Enabled()) g_perf.clears++;
     uint32_t height = TargetHeight(s);
     uint32_t width = TargetWidth(s);
     Rect r = GuestScissor(s, width, height);
@@ -3064,7 +3067,7 @@ void D3D12Backend::Clear(const State& s, uint32_t flags, const float color[4], f
 
 // D3D Resolve: the target's rect to the texture at dst_base, held on the host and read in place of guest memory
 void D3D12Backend::Resolve(const State& s, const ResolveArgs& r) {
-    g_perf.resolves++;
+    if (diag::Enabled()) g_perf.resolves++;
     uint32_t height = std::max<uint32_t>(TargetHeight(s), uint32_t(r.rect.y2));
     Target* src = r.source < 4 ? ColorTarget(s, r.source, height) : DepthTarget(s, height);
     if (src) ApplySpanClear(*src);
@@ -3797,7 +3800,9 @@ void D3D12Backend::Present(const uint32_t front[6], uint64_t ui_frame) {
     latency::Submitted(fence_.Get(), CurrentFrame().fence);
     if (tracing) sample.at[8] = PresentTrace::Now();
 
-    for (const UploadChunk& c : CurrentFrame().ring.list) g_perf.upload_bytes += c.used;
+    if (diag::Enabled()) {
+        for (const UploadChunk& c : CurrentFrame().ring.list) g_perf.upload_bytes += c.used;
+    }
     presents_++;
     frame_++;
     HashAhead();
@@ -4022,7 +4027,7 @@ void D3D12Backend::Pass(const char* hlsl, const char* entry, DXGI_FORMAT rtv, D3
 void D3D12Backend::StartCapture() {
     // Without a launcher run directory, keep captures under diagnostics beside the exe.
     std::filesystem::path root = diag::CaptureDir();
-    if (root.empty()) root = app::ExeDir() / "diagnostics" / "captures";
+    if (root.empty()) root = app::RuntimeDir() / "diagnostics" / "captures";
     cap_dir_ = root / ("frame_" + std::to_string(presents_));
     std::error_code ec;
     std::filesystem::create_directories(cap_dir_, ec);

@@ -651,6 +651,43 @@ int main(){
     after_transition=false;ReportSaveHistoryError("Archive write failed: disk full.");ProcessNativeOptions(movie);
     Check(!save_watch.active&&history.error=="Archive write failed: disk full.","specific storage completion error is retained and immediately releases save retry");
     const std::string archived="C2C0123456789ABCDEF";
+    for(bool main:{true,false}){
+        Reset(main);InstallRows(movie);
+        const std::string mission_info=main?"_root.objMonolithMenu.GetMissionInfo":"_root.player.objMonolithMenu.GetMissionInfo";
+        history.entries={{archived,false,"2026-11-27 17:05",128},{"C2M0123456789ABCDEE",true,"2026-11-27 17:04",128},
+                         {"C2C0123456789ABCDED",false,"2026-11-27 17:03",128},{"C2C0123456789ABCDEC",false,"2026-11-27 17:02",128}};
+        ++history.revision;
+        const auto hover=[&](){
+            FocusNativePcOption(movie,0);ProcessNativeOptions(movie);
+            FocusNativePcOption(movie,3);ProcessNativeOptions(movie);ProcessNativeOptions(movie);
+            return GetNativeSavesState();
+        };
+        for(int i=0;i<7;++i)catalog=hover();
+        Check(!catalog.ready&&!catalog_refreshes&&!Calls(mission_info)&&catalog.entries.size()==3&&
+              catalog.entries[0].label=="Checkpoint"&&catalog.entries[0].detail=="2026-11-27 17:05"&&catalog.entries[1].label=="Manual save",
+              "seven Saves hovers preview recent history without opening native storage or reading mission metadata");
+        Check(!RequestNativeSaveLoad(catalog.generation,1,archived)&&!RequestNativeSaveDelete(catalog.generation,1,archived,history.revision)&&
+              !RequestNativeSaveCurrent(catalog.generation),"preview rows cannot dispatch save actions");
+        Check(HandleNativeOptionsKey(movie,13)&&pc_open&&opened_page==4,"Enter opens the previewed Saves page");
+        ProcessNativeOptions(movie);catalog=GetNativeSavesState();
+        Check(catalog.ready&&catalog_refreshes==1&&Calls(mission_info)==1&&catalog.entries.size()==5&&
+              catalog.entries[1].key==archived&&catalog.entries[1].loadable&&catalog.entries[1].label=="Rock Bottom",
+              "first activation resolves every archive and builds the native mission list once");
+        pc_open=false;catalog=hover();HandleNativeOptionsKey(movie,13);ProcessNativeOptions(movie);
+        Check(catalog.ready&&catalog.entries.size()==5&&catalog_refreshes==1&&Calls(mission_info)==1,
+              "returning to unchanged Saves reuses the complete catalog");
+        pc_open=false;text_language=5;mission_name="Otro nivel";catalog=hover();
+        Check(!catalog.ready&&catalog.entries[0].label==UiText("Checkpoint",5)&&catalog_refreshes==1,
+              "language change refreshes the localized preview without accessing storage");
+        HandleNativeOptionsKey(movie,13);ProcessNativeOptions(movie);catalog=GetNativeSavesState();
+        Check(catalog.ready&&catalog.entries[1].label=="Otro nivel"&&catalog_refreshes==2,"new language rebuilds the active catalog");
+        pc_open=false;history.entries.erase(history.entries.begin());++history.revision;catalog=hover();
+        Check(!catalog.ready&&catalog.entries[0].label==UiText("Manual save",5)&&catalog_refreshes==2,"history revision invalidates earlier selections during preview");
+        catalog_refresh_ok=false;HandleNativeOptionsKey(movie,13);ProcessNativeOptions(movie);ProcessNativeOptions(movie);
+        Check(!GetNativeSavesState().error.empty()&&catalog_refreshes==3,"failed activation reports the error once");
+        pc_open=false;catalog_refresh_ok=true;hover();HandleNativeOptionsKey(movie,13);ProcessNativeOptions(movie);catalog=GetNativeSavesState();
+        Check(catalog.ready&&catalog.entries.size()==4&&catalog.error.empty()&&catalog_refreshes==4,"reopening retries a failed scan with current history");
+    }
     const auto archive_catalog=[&](bool main){show_saves(main);history.entries={{archived,false,"2026-11-27 17:05",128}};++history.revision;ProcessNativeOptions(movie);};
     archive_catalog(false);catalog=GetNativeSavesState();
     Check(catalog_refreshes==1&&catalog.entries.size()==2&&catalog.entries[1].key==archived&&catalog.entries[1].label=="Rock Bottom"&&catalog.entries[1].loadable,"history revision refreshes original metadata and lists immutable archives by stable key");

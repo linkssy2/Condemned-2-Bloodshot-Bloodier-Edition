@@ -8,6 +8,12 @@ at = 0x82503400
 call = "TimeAlleyAttackerReveal"
 regs = ["r4"]
 
+# TU0x201 CClientFXInstance, only on the key retirement branch.
+[[hook]]
+at = 0x82322780
+call = "HoldFilmBurnBoundary"
+regs = ["r28", "r29", "r30", "r31", "f0", "f30"]
+
 # Completed frontend video quad atsp+112; source96/100,target88/92.
 [[hook]]
 at = 0x8236793C

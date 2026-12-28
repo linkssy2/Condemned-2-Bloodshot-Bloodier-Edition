@@ -61,13 +61,13 @@ def _merge(source, dest, before, after):
         b'extern "C" __declspec(dllimport) int C2CommunityActive();\n' + updated)
 
 
-def build(game: Path, dest: Path) -> Path:
+def build(game: Path, dest: Path, *, work_game=None) -> Path:
     """Write prepared.dll and compiler intermediates to an empty scratch directory."""
     game, dest = game.resolve(), dest.resolve()
     if dest.is_relative_to(game) or not dest.is_dir() or any(dest.iterdir()):
         raise ValueError("Choose an empty multiplayer build directory outside the game folder.")
     cc = game / "compiler"
-    gen = cc / "work/Condemned2"
+    gen = (work_game or game) / "compiler/work/Condemned2"
     host_sha1 = hashlib.sha1((game / "Condemned2.exe").read_bytes()).hexdigest()
     if (gen / "built.txt").read_text().split() != [host_sha1, XEX_SHA1, "x86-64-v2"]:
         raise ValueError("Prepare the supported US Windows game before starting multiplayer.")

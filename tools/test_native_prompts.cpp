@@ -328,6 +328,7 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
         return dead_clips.contains(resolved_clip)?0:invalid_character?0x70000:
             fixture_characters.contains(resolved_clip)?fixture_characters.at(resolved_clip):
             resolved_clip.ends_with(".__pc_response_art")?native_clone:resolved_clip.ends_with(".__pc_response_mask")?native_mask:
+            resolved_clip.starts_with("_root.__pc_pad_")?(resolved_clip.ends_with("_art")?native_clone:native_mask):
             resolved_clip.ends_with(".__pc_forensic_art")?native_forensic_clone:resolved_clip.ends_with(".__pc_forensic_mask")?native_forensic_mask:
             resolved_clip.ends_with(".EVD_Select")?native_evidence_select:
             resolved_clip.ends_with(".ActivateY_m")?native_evidence_submit:
@@ -374,9 +375,12 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
             return !chain_labels_present?0:args[0]==native_chain_left?native_chain_label_left:native_chain_label_right;
         }
         Check(count==2&&(args[0]==native_character||args[0]==native_clone||args[0]==native_forensic_clone),"exact native display-list lookup parent ABI");
-        if(args[0]==native_character){Check(args[1]==8,"only original tutorial illustration depth8 is touched");return artwork_present?native_art:0;}
-        if(args[1]==8)return args[0]==native_forensic_clone?native_forensic_copy:native_copy;
-        Check(args[1]==5||args[1]==6||(args[1]>=11&&args[1]<=21)||args[1]==24,"only authored clone text/backdrop depths are suppressed");
+        const auto lesson=properties.find("_root.player.c_PlayerTutorialScreen.tutorial_m_cont._currentframe");
+        const bool chain=lesson!=properties.end()&&lesson->second.number==76;
+        const unsigned depth=chain?9:8;
+        if(args[0]==native_character){Check(args[1]==depth,"only the authored illustration depth is touched");return artwork_present?native_art:0;}
+        if(args[1]==depth)return args[0]==native_forensic_clone?native_forensic_copy:native_copy;
+        Check(args[1]==5||args[1]==6||(chain&&args[1]==10)||(args[1]>=11&&args[1]<=21)||args[1]==24,"only authored clone text/backdrop depths are suppressed");
         return 0x1C000+args[1]*0x80;
     }
     if(fn==0x82287AE0) {
@@ -446,13 +450,14 @@ uint64_t CallGuest(PPCContext& ctx, uint32_t fn, const uint32_t* args, size_t co
             if(method==invalid_created_result)W32(args[2],7); // Native creation completed; external value cannot be read.
         } else if(method=="gotoAndStop") {
             Check(values.size()==1&&((parent=="_root.__pc_response_art"&&values[0].number==36)||
-                (parent=="_root.__pc_forensic_art"&&values[0].number==185)),"isolated native illustration clone stops at its exact authored frame");properties[parent+"._currentframe"]=values[0];
+                (parent=="_root.__pc_forensic_art"&&values[0].number==185)||
+                parent=="_root.__pc_pad_"+std::to_string(unsigned(values[0].number))+"_art"),"isolated native illustration clone stops at its exact authored frame");properties[parent+"._currentframe"]=values[0];
         } else if(method=="removeMovieClip") {
-            Check(parent.starts_with("_root.__pc_response_")||parent.starts_with("_root.__pc_forensic_"),"cleanup removes only owned helper clips");
+            Check(parent.starts_with("_root.__pc_response_")||parent.starts_with("_root.__pc_forensic_")||parent.starts_with("_root.__pc_pad_"),"cleanup removes only owned helper clips");
             for(auto it=properties.begin();it!=properties.end();)if(it->first==parent||it->first.starts_with(parent+'.'))it=properties.erase(it);else ++it;
         } else if(method=="beginFill"||method=="moveTo"||method=="lineTo"||method=="endFill") {
             const bool forensic=parent=="_root.__pc_forensic_mask";
-            Check(forensic||parent=="_root.__pc_response_mask","vector drawing only builds the private native mask");
+            Check(forensic||parent=="_root.__pc_response_mask"||(parent.starts_with("_root.__pc_pad_")&&parent.ends_with("_mask")),"vector drawing only builds the private native mask");
             auto& polygons=forensic?forensic_mask_polygons:mask_polygons;
             if(method=="beginFill"){Check(values.size()==2&&values[0].number==0xFFFFFF&&values[1].number==100,"opaque native mask fill");W32((forensic?native_forensic_mask:native_mask)+416,0x1D000);polygons.emplace_back();}
             else if(method=="endFill")Check(!polygons.empty()&&polygons.back().size()>=3,"mask closes an explicit filled polygon");
@@ -2329,25 +2334,57 @@ int main() {
               "failed family A hide retains full authored fallback without a duplicate icon");
         camera_fixture();controller();camera_glyphs_present=false;Run();Check(queued.empty(),
               "invalid camera artwork keeps complete native fallback for both controller families");
-        for(int frame:{36,185}) {
+        struct Lesson {int frame;unsigned shape;const char* diagram;};
+        for(const auto& [frame,shape,diagram]:std::initializer_list<Lesson>{
+            {6,101,"PadBlock"},{11,102,"PadPunch"},{36,104,"PadResponse"},{76,107,nullptr},
+            {145,115,"PadHook"},{155,116,"PadAim"},{165,117,"PadShoot"},{185,119,nullptr},
+            {205,121,nullptr},{215,122,"PadWalk"},{235,124,nullptr}}) {
             Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
             Clip(tutorial);properties[tutorial+"._parent"]=Value::String("_root");
             properties[tutorial+"._x"]=Value::Number(640);properties[tutorial+"._y"]=Value::Number(720);
             properties[tutorial+"._currentframe"]=Value::Number(frame);artwork_present=true;controller();
-            if(frame==185){kernel::W32(native_art,native_shape_table);kernel::W32(native_art+20,119);}
+            properties[tutorial+"._alpha"]=Value::Number(50);
+            for(auto p:{native_art,native_copy}){kernel::W32(p,native_shape_table);kernel::W32(p+20,shape);}
             const auto before=properties;
             during_draw=[&] {
-                buttons({accept});
+                if(frame==36)buttons({prefix+diagram,accept});
+                else if(frame==185)buttons({accept});
+                else if(diagram)buttons({prefix+diagram});
+                else buttons({prefix+(ps?"L2":"ZL"),prefix+(ps?"R2":"ZR")});
+                for(const auto& item:queued)Check(item.alpha==.5f,"controller illustration follows the native fade");
+                if(diagram)Check(condemned2::tutorial::FindDiagram(queued[0].key)->shape==shape&&
+                    queued[0].x==240&&queued[0].y==320&&queued[0].w==800&&queued[0].h==400,
+                    "diagram uses exact tutorial ancestry and matching family art");
                 Check(kernel::R32(native_art+68)==0&&kernel::R32(native_character+420)==0,
                       "family helper hides baked Xbox illustration while leaving tutorial text and backdrop unmasked");
                 if(frame==185)Check(kernel::R32(native_forensic_clone+420)==native_forensic_mask&&
                     !forensic_covered(9.5,-226.25)&&!forensic_covered(-7.5,-216.25)&&forensic_covered(-170,-280),
                     "family forensic crow cutout removes the complete native A disk and filtered rim while preserving surrounding crow");
+                else if(frame==36||frame==215)Check(mask_polygons.empty(),"complete controller image requires no clone");
+                else {
+                    Check(kernel::R32(native_clone+420)==native_mask,"other artwork remains visible on a private mask");
+                    if(diagram)Check(!covered(-155,-220)&&covered(203,-225),"controller removed and callout preserved");
+                    else {
+                        const auto [left,right,y]=condemned2::tutorial::Illustration{unsigned(frame),shape}.labels();
+                        Check(!covered(left,y)&&!covered(right,y)&&covered(0,y),"LT and RT removed, central action untouched");
+                    }
+                }
             };
             Run();Check(kernel::R32(native_art+68)==0x3F800000&&artwork_retains==artwork_releases,
                         "family tutorial releases mask ownership and restores original illustration after draw");
             for(const auto& [path,value]:before)Check(properties[path].type==value.type&&properties[path].number==value.number&&properties[path].text==value.text,
                                                     "family helper does not alter original tutorial properties");
+            during_draw={};queued.clear();
+            input_state.family=input::PadFamily::Xbox;Run();
+            Check(queued.empty()&&kernel::R32(native_art+68)==0x3F800000,"switching to Xbox restores native illustration");
+            controller();kernel::W32(native_art+20,999);Run();
+            Check(queued.empty()&&kernel::R32(native_art+68)==0x3F800000,"unknown shape does not receive partial replacement");
+            kernel::W32(native_art+20,shape);properties[tutorial+"._alpha"]=Value::Number(0);Run();
+            Check(queued.empty()&&artwork_retains==artwork_releases,"invisible diagram queues nothing and leaks no clip references");
+            if(frame!=36&&frame!=215) {
+                properties[tutorial+"._alpha"]=Value::Number(100);rejected_mask=true;Run();
+                Check(queued.empty()&&kernel::R32(native_art+68)==0x3F800000,"mask failure preserves whole original tutorial");
+            }
         }
         Reset();Clip("_root");properties["_root._x"]=properties["_root._y"]=Value::Number(0);
         Clip(tutorial);properties[tutorial+"._parent"]=Value::String("_root");
@@ -2409,7 +2446,14 @@ int main() {
             controller();const auto before=properties;
             during_draw=[&] {buttons({token});Check(equal(before)&&kernel::R32(glyph+68)==0&&
                     (!backing||kernel::R32(backing+68)==0),
-                    "menu family icons hide exact unnamed glyph and backing while keeping captions and timeline visible");};
+                    "menu family icons hide exact unnamed glyph and backing while keeping captions and timeline visible");
+                if(start) {
+                    const auto& badge=queued.front();
+                    Check(badge.w==(ps?26:48)&&badge.h==(ps?26:32)&&
+                          std::abs(badge.x+badge.w*.5f-565.3f)<.01f&&badge.y+badge.h*.5f==319,
+                          "title Options fits the caption and retains the Start center without resizing Switch Plus");
+                }
+            };
             Run();Check(equal(before)&&kernel::R32(glyph+68)==0x3F800000&&
                         (!backing||kernel::R32(backing+68)==0x3F800000)&&artwork_retains==artwork_releases,
                         "all menu owners and slot types restore native artwork and retained handles");

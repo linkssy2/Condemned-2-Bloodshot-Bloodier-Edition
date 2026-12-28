@@ -54,7 +54,7 @@ LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
         }
         kernel::LogGuestStack(*t->ctx, 64);
     }
-    auto dir = (diag::CaptureDir().empty() ? ExeDir() / "diagnostics" : diag::CaptureDir()) / "CrashDumps";
+    auto dir = (diag::CaptureDir().empty() ? RuntimeDir() / "diagnostics" : diag::CaptureDir()) / "CrashDumps";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     SYSTEMTIME t;
@@ -261,7 +261,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     LocalFree(args);
     if (prepare) {
         if (!valid) return 2;
-        logx::Init(app::ExeDir() / "logs", "prepare");
+        logx::Init(app::RuntimeDir() / "logs", "prepare");
         app::GameFiles game;
         if (!app::FindPreparedGame(source, game)) {
             std::fputs("{\"type\":\"error\",\"message\":\"The prepared game executable failed validation.\"}\n", stdout);
@@ -277,7 +277,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
     std::string log = app::kGame.log;
     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
-    logx::Init(app::ExeDir() / "logs", log, relaunched);
+    logx::Init(app::RuntimeDir() / "logs", log, relaunched);
     app::Load();
     if (app::kGame.init) app::kGame.init();
     if (relaunched && !logx::kVerbose) LOGR("Relaunched: %s", IMAGE_XEX);
@@ -318,7 +318,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     input::Init();
     if (app::kGame.window) app::kGame.window(app::g_hwnd);
     std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
-    const std::filesystem::path portable_data_dir = app::ExeDir() / hdd;
+    const std::filesystem::path portable_data_dir = app::RuntimeDir() / hdd;
     std::filesystem::path data_dir = portable_data_dir;
     std::string storage_error;
     if (app::kGame.data_dir && !app::kGame.data_dir(portable_data_dir, data_dir, storage_error)) {

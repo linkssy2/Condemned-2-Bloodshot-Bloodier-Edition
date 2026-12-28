@@ -1,11 +1,11 @@
-"""Normalize the authored 4x4 RGBA button sheets and embed lossless RLE pixels.
+"""Embed the controller sheets and DualSense system symbols as lossless RLE pixels.
 
-Standard library only. Alpha-weighted area resampling avoids dark fringes; this
-does not redraw the artwork or substitute geometry for any button.
+Standard library only. Alpha-weighted area resampling avoids dark fringes.
 """
 import argparse
 import base64
 import hashlib
+import math
 from pathlib import Path
 import struct
 import zlib
@@ -108,6 +108,40 @@ def icon(width, height, rgba, column, row):
     return target_w, target_h, bytes(output)
 
 
+def dualsense_button(name):
+    # In controller space Options leans right, Create (SDL Back) leans left.
+    # Keep the marks above the buttons, with a dark edge for bright HUD scenes.
+    if name == "Options":
+        marks = [(5, y, 25, y) for y in (4.5, 11.5, 18.5)]
+        button = (15, 31, 21, 50)
+    else:
+        marks = [(10.5, 8, 16, 16), (21, 4.5, 21, 14), (31.5, 8, 26, 16)]
+        button = (21, 31, 15, 50)
+
+    def distance(x, y, line):
+        ax, ay, bx, by = line
+        dx, dy = bx - ax, by - ay
+        t = min(1, max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(x - ax - t * dx, y - ay - t * dy)
+
+    width, height = 36, 60
+    pixels = bytearray()
+    for row in range(height):
+        for column in range(width):
+            x, y = column + .5, row + .5
+            # Signed distances give a one-pixel antialiased silhouette and
+            # a silver bevel on the lower edge of each pill.
+            edge = min(distance(x, y, button) - 7.5, min(distance(x, y, line) for line in marks) - 2)
+            alpha = round(255 * min(1, max(0, 2 - edge)))
+            if not alpha:
+                pixels.extend(bytes(4))
+                continue
+            shade = max(0, y - 29) + 44 * min(1, max(0, edge + 1.5)) if y > 21 else 0
+            value = round(18 + (228 - shade) * min(1, max(0, .5 - edge)))
+            pixels.extend((value, value + 2, value + 4, alpha))
+    return width, height, bytes(pixels)
+
+
 def rle(data):
     pixels = [data[i:i + 4] for i in range(0, len(data), 4)]
     output, at = bytearray(), 0
@@ -138,7 +172,9 @@ def generate():
         hashes.append(f"// {path.name}: {hashlib.sha256(path.read_bytes()).hexdigest()}")
         prefix = "PS_" if name == "playstation" else "Switch_"
         for index, suffix in enumerate(names):
-            sprites.append((prefix + suffix, *icon(width, height, rgba, index % 4, index // 4)))
+            sprite = (dualsense_button(suffix) if name == "playstation" and suffix in ("Options", "Back")
+                      else icon(width, height, rgba, index % 4, index // 4))
+            sprites.append((prefix + suffix, *sprite))
     for family, first in (("PS", 0), ("Switch", 16)):
         a, b = sprites[first + 6], sprites[first + 7]
         width, height = a[1] + b[1] + 6, max(a[2], b[2])

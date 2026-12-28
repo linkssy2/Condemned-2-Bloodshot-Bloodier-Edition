@@ -33,6 +33,23 @@ class PackageConfigurationTests(unittest.TestCase):
     def write(self, name, text):
         (self.config / name).write_text(text, encoding="utf-8")
 
+    def test_generated_multiplayer_edits_match_current_build(self):
+        # Each new guest hook can move a patch or invalidate its input digest.
+        generated = packager.ROOT / "out/build/multiplayer/source/generated/game"
+        if not generated.is_dir():
+            self.skipTest("Build the unified Windows runtime to check its generated units")
+        self.enterContext(mock.patch.object(sys, "path", [str(packager.ROOT), *sys.path]))
+        from multiplayer import gameplay
+        units = json.loads((gameplay.EDITS / "units.json").read_bytes())
+        self.assertIn("16", units)
+        for unit, hashes in units.items():
+            with self.subTest(unit=unit):
+                source = generated / f"ppc_recomp.{unit}.cpp"
+                gameplay._merge(source, self.root, *hashes)
+        merged = (self.root / "ppc_recomp.16.cpp").read_bytes()
+        self.assertEqual(merged.count(b"HoldFilmBurnBoundary(ctx, base)"), 1)
+        self.assertIn(b"if (!C2CommunityActive()) return campaign_", merged)
+
     def test_multiplayer_package_uses_local_edits(self):
         (self.compiler / "Arch02.dll").write_bytes(b"fixture decoder")
         packager.include_multiplayer(self.output, self.compiler)

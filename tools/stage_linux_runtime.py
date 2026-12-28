@@ -179,6 +179,7 @@ class Stager:
         self.output.mkdir(parents=True, exist_ok=True)
         executables = [(self.build / "Condemned2", "Condemned2", "$ORIGIN/lib"),
                        (self.build / "Condemned2ShaderPrep", "Condemned2ShaderPrep", "$ORIGIN/lib"),
+                       (self.build / "libArch02.so", "payload/tools/libArch02.so", "$ORIGIN/../../lib"),
                        (self.build / "apply-title-update", "payload/tools/apply-title-update", "$ORIGIN/../../lib"),
                        (self.build / "xex_recomp", "compiler/xex_recomp", "$ORIGIN/../lib"),
                        (self.llvm / "bin/clang", "compiler/clang++", "$ORIGIN/../lib"),

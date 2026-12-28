@@ -5,6 +5,18 @@ from pathlib import Path
 import sys
 
 
+def appimage_directory(root):
+    value = os.environ.get("C2_APPIMAGE_DATA")
+    if not value:
+        return None
+    path = Path(value)
+    if (not path.is_absolute() or ".." in path.parts or path == path.parent
+            or root.is_relative_to(path) or path.is_relative_to(root) and path != root / "recompdata"
+            or any(part.is_symlink() for part in (path, *path.parents))):
+        raise ValueError("Choose an absolute, unredirected data folder outside the AppImage.")
+    return path
+
+
 def state_directory(root):
     current, legacy = root / "launcher", root / ".launcher"
     has_current, has_legacy = current.exists() or current.is_symlink(), legacy.exists() or legacy.is_symlink()
@@ -59,8 +71,11 @@ def configure(root):
     os.environ["GTK_MODULES"] = ""
     # GdkPixbuf's generated cache contains absolute paths. Rewrite the bundled
     # template in the package's private working directory after every relocation.
-    folder = state_directory(root)
-    folder.mkdir(exist_ok=True)
+    data = appimage_directory(root) or root
+    folder = state_directory(data)
+    folder.mkdir(parents=True, exist_ok=True)
+    if data != root:
+        (data / "assets").mkdir(exist_ok=True)
     cache = folder / "pixbuf-loaders.cache"
     if cache.is_symlink():
         raise RuntimeError("The launcher's image-loader cache is redirected.")

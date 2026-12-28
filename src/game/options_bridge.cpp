@@ -339,32 +339,43 @@ std::string DisplaySaveText(Movie& movie,const std::string& text,bool name) {
     if(name&&(result.find_first_of("/\\")!=std::string::npos||result.ends_with(".wld")||result.ends_with(".dat")))return {};
     return result;
 }
-std::string SavedMissionName(Movie& movie,bool main,double mission) {
-    const std::string owner=main?"_root.objMonolithMenu":"_root.player.objMonolithMenu";
-    const std::string names=owner+".MissionNames";double count;Value value;
-    // GetMissionInfo (8241AF08) publishes localized database Name values;
-    // this is the same array/index used by the original mission selector.
-    if(!Exists(movie,owner)||!movie.Invoke(owner+".GetMissionInfo",{})||!Exists(movie,names)||
-       !movie.Number(names+".length",count)||!std::isfinite(count)||count<1||count>256||count!=std::floor(count)||mission>=count||
-       !movie.Get(names+'.'+std::to_string(int(mission)),value)||value.type!=4)return {};
-    return DisplaySaveText(movie,value.text,true);
-}
 void CaptureSaves(Movie& movie,const NativeOptionsState& state) {
     std::string record,error;double mission;
     const auto history=GetSaveHistory();
     catalog_history_revision=history.revision;
     catalog_language=NativeTextLanguage();
+    std::vector<NativeSaveEntry> entries;
+    if(!history.entries.empty()&&!PcSettingsOpen()){
+        // Browsing needs no guest storage reads. These recent dates are display
+        // only. Opening Saves requests the real, selectable native catalog.
+        for(const auto& saved:history.entries){
+            entries.push_back({uint32_t(entries.size()+1),UiText(saved.manual?"Manual save":"Checkpoint",catalog_language),saved.saved_at,false});
+            if(entries.size()==3)break;
+        }
+        native_options::PublishSaves(state.generation,std::move(entries),{},history.error,false);
+        return;
+    }
     const bool refreshed=history.entries.empty()||RefreshNativeSaveCatalog(movie,error);
     if(!refreshed){native_options::PublishSaves(state.generation,{}, {},error);return;}
     if(!Checkpoint(movie,state.main_menu,record,mission,error)){
         native_options::PublishSaves(state.generation,{}, {},error);LOGR("native saves: catalog unavailable %s",error.c_str());return;
     }
-    std::vector<NativeSaveEntry> entries;
+    // Build the native mission selector's localized names once per catalog.
+    const std::string owner=state.main_menu?"_root.objMonolithMenu":"_root.player.objMonolithMenu";
+    const std::string names=owner+".MissionNames";double count=0;
+    const bool has_names=(!record.empty()||!history.entries.empty())&&Exists(movie,owner)&&
+        movie.Invoke(owner+".GetMissionInfo",{})&&Exists(movie,names)&&movie.Number(names+".length",count)&&
+        std::isfinite(count)&&count>=1&&count<=256&&count==std::floor(count);
+    const auto mission_name=[&](int index)->std::string {
+        Value value;
+        if(!has_names||index<0||index>=count||!movie.Get(names+'.'+std::to_string(index),value)||value.type!=4)return {};
+        return DisplaySaveText(movie,value.text,true);
+    };
     if(!record.empty()){
         const auto separator=record.find('|');
         const std::string name=DisplaySaveText(movie,record.substr(0,separator),true);
         const std::string date=separator==std::string::npos?"":DisplaySaveText(movie,record.substr(separator+1),false);
-        const std::string level=SavedMissionName(movie,state.main_menu,mission);
+        const std::string level=mission_name(int(mission));
         const std::string title=!level.empty()?level:(!name.empty()?name:UiText("Latest checkpoint",NativeTextLanguage()));
         std::string detail=!name.empty()&&name!=title?name:UiText("Latest checkpoint",NativeTextLanguage());
         if(title==detail)detail.clear();
@@ -377,7 +388,7 @@ void CaptureSaves(Movie& movie,const NativeOptionsState& state) {
     const bool reloadable=CanReload(movie,state.main_menu);
     for(const auto& saved:history.entries){
         const int saved_mission=NativeSaveMission(movie,saved.key);
-        const std::string name=saved_mission>=0?SavedMissionName(movie,state.main_menu,saved_mission):std::string();
+        const std::string name=mission_name(saved_mission);
         const std::string kind=UiText(saved.manual?"Manual save":"Checkpoint",NativeTextLanguage());
         std::string detail=kind;
         if(!saved.saved_at.empty())detail+='\n'+saved.saved_at;
@@ -470,7 +481,13 @@ bool FocusNativePcOption(gfx::Movie& movie,int index) {
     const auto option=Option(state);if(!Installed(movie,option))return false;
     const int previous=Focus(movie,option);
     double mode;if(!movie.Number(option+".generalFocus",mode)||mode!=0||!movie.Set(option+"._c2PcFocus",Value::Number(index)))return false;
-    if(index==3&&previous!=3)native_options::PublishSaves(state.generation,{}, {},{},false);
+    if(index==3&&previous!=3){
+        // Keep a successful archive listing within this Options session. Retry
+        // failures on re-entry and reread a lone, mutable native checkpoint.
+        const auto catalog=GetNativeSavesState();
+        if(!catalog.error.empty()||catalog.entries.empty()||catalog.entries.back().id==0)
+            native_options::PublishSaves(state.generation,{}, {},{},false);
+    }
     Highlight(movie,state);return true;
 }
 void ClearNativePcOptionsFocus(gfx::Movie&) { /* Original category fallback has no private selection to clear. */ }
@@ -533,8 +550,12 @@ bool ProcessNativeOptions(gfx::Movie& movie) {
     if(suspended)return false;
     const auto option=Option(state);
     if(!state.ready){if(!Capture(movie,state)){native_options::Suspend(state.generation,true);SetPcSettingsSuspended(true);}return false;}
-    const auto catalog=GetNativeSavesState();
-    if(SavesEnabled(movie,state)&&Focus(movie,option)==3&&!catalog.pending&&(!catalog.ready||catalog_history_revision!=GetSaveHistory().revision||catalog_language!=NativeTextLanguage()))CaptureSaves(movie,state);
+    if(Focus(movie,option)==3&&SavesEnabled(movie,state)){
+        const auto catalog=GetNativeSavesState();
+        const bool needs_capture=!catalog.ready&&(catalog.entries.empty()||PcSettingsOpen());
+        if(!catalog.pending&&(needs_capture||catalog_history_revision!=GetSaveHistory().revision||catalog_language!=NativeTextLanguage()))
+            CaptureSaves(movie,state);
+    }
     const auto command=native_options::Take(state.generation);if(command.kind==native_options::CommandKind::None)return false;
     if(command.kind==native_options::CommandKind::DeleteSave){
         std::string error;bool writer_ready=false;

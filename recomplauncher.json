@@ -2,204 +2,344 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "repo": "linkssy2/Condemned-2-Bloodshot-Bloodier-Edition",
+  "name": "Condemned 2 Bloodshot: Bloodier Edition",
   "inputs": [
     {
       "id": "game",
       "role": "game",
-      "label": "Condemned 2 Bloodshot Xbox 360 disc image",
-      "help": "Use your own supported region-free disc dump. Setup verifies the game files.",
-      "formats": [
-        {
-          "type": "file",
-          "extensions": [
-            "iso"
-          ]
-        }
-      ]
+      "label": "Condemned 2: Bloodshot for Xbox 360 (region-free)",
+      "help": "Choose your ISO or complete extracted disc folder containing default.xex and $systemupdate.",
+      "formats": [{"type": "file", "extensions": ["iso"]}, {"type": "folder"}],
+      "check": {"ids": ["534507EF"], "file": "default.xex", "xdvdfs": "default.xex"},
+      "dumps": [{"name": "Region-free Xbox 360 disc", "size": 7835516928, "crc32": "9d5eadda"}]
     },
     {
       "id": "update",
       "role": "update",
-      "label": "Supported title update",
-      "help": "Choose the title-update file used by Bloodier Edition. Setup verifies its SHA-256.",
-      "formats": [
-        {
-          "type": "file"
-        }
-      ]
+      "label": "Xbox 360 title update",
+      "help": "Choose TU_19KA1VF_0000004000000.00000000000G1. Setup verifies the file contents.",
+      "formats": [{"type": "file"}],
+      "sha256": "1ce63d845307c18873b737c4cb6d0ed0622e994aaa6d24ab14654530061e12be"
     }
   ],
-  "folders": {
-    "game": [
-      {
-        "path": "{install}/assets"
-      }
-    ],
-    "logs": [
-      {
-        "path": "{install}/launcher/logs"
-      }
-    ]
-  },
-  "settings": [
-    {
-      "id": "fps_cap",
-      "label": "Frame limit",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Uncapped",
-          "set": {
-            "fps_cap": "0"
-          }
-        },
-        {
-          "label": "30 FPS",
-          "set": {
-            "fps_cap": "30"
-          }
-        },
-        {
-          "label": "60 FPS",
-          "set": {
-            "fps_cap": "60"
-          }
-        },
-        {
-          "label": "85 FPS",
-          "set": {
-            "fps_cap": "85"
-          }
-        },
-        {
-          "label": "120 FPS",
-          "set": {
-            "fps_cap": "120"
-          }
-        },
-        {
-          "label": "144 FPS",
-          "set": {
-            "fps_cap": "144"
-          }
-        }
-      ]
-    },
-    {
-      "id": "vsync",
-      "label": "VSync",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "vsync": "false"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "vsync": "true"
-          }
-        }
-      ]
-    },
-    {
-      "id": "hdr",
-      "label": "HDR",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "hdr": "false"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "hdr": "true"
-          }
-        }
-      ]
-    },
-    {
-      "id": "ambient_occlusion",
-      "label": "Ambient occlusion (CACAO)",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "ambient_occlusion": "0"
-          }
-        },
-        {
-          "label": "Low",
-          "set": {
-            "ambient_occlusion": "1"
-          }
-        },
-        {
-          "label": "Medium",
-          "set": {
-            "ambient_occlusion": "2"
-          }
-        },
-        {
-          "label": "High",
-          "set": {
-            "ambient_occlusion": "3"
-          }
-        }
-      ]
-    }
-  ],
-  "start": {
-    "program": [
-      "support/payload/python/python.exe"
-    ],
-    "args": [
-      "-B",
-      "{install}/support/payload/setup_backend.py",
-      "--root={install}",
-      "--recomplauncher",
-      "launch"
-    ]
-  },
   "prepare": {
-    "program": [
-      "support/payload/python/python.exe"
-    ],
+    "program": ["support/payload/python/python.exe"],
     "args": [
       "-B",
       "{install}/support/payload/setup_backend.py",
       "--root={install}",
       "--recomplauncher",
       "prepare",
-      "--iso={input:game}",
+      "--game={input:game}",
       "--tu={input:update}"
     ],
-    "label": "Verify your disc, prepare game code and shaders",
+    "label": "Verify the disc and update, build the game and prepare shaders",
     "keeps_copy": true,
-    "done": [
-      "{install}/game/Condemned2.dll",
-      "{install}/game/cache/shaders.bin"
-    ]
+    "done": ["{data}/launcher/active.json", "{data}/game/Condemned2.dll", "{data}/game/cache/shaders.bin"]
   },
+  "start": {
+    "program": ["support/payload/python/python.exe"],
+    "args": ["-B", "{install}/support/payload/setup_backend.py", "--root={install}", "--recomplauncher", "launch"],
+    "opens": "game"
+  },
+  "folders": {"game": [{"path": "{data}/assets/.installed"}], "logs": [{"path": "{data}/launcher/logs"}]},
+  "actions": [{"id": "logs", "label": "Open setup logs", "open": "logs"}],
+  "system": {
+    "windows": {
+      "version": "10",
+      "minimum": {"cpu": "x86-64-v2", "gpu": "Direct3D 12 driver"},
+      "graphics": {"d3d12": "11_0"}
+    }
+  },
+  "saves": [
+    "{data}/game/hdd/hdd/Content",
+    "{data}/game/settings.toml",
+    "{data}/game/hdd/profile.bin",
+    "{data}/game/hdd/achievements.bin",
+    "{data}/game/hdd/stats.bin"
+  ],
   "config": [
     {
       "id": "main",
       "format": "toml",
-      "file": [
-        {
-          "path": "{install}/game/settings.toml"
-        }
-      ]
+      "file": [{"path": "{data}/game/settings.toml"}],
+      "new": {
+        "display_mode": "'borderless'",
+        "width": "0",
+        "height": "0",
+        "aspect_mode": "1",
+        "renderer": "'d3d12'",
+        "fps_cap": "1",
+        "vsync": "true"
+      }
     }
   ],
-  "saves": [
-    "{install}/game/hdd",
-    "{install}/game/settings.toml"
-  ]
+  "settings": [
+    {
+      "id": "display_mode", "label": "Window mode", "group": "Display",
+      "choices": [
+        {"label": "Borderless", "set": {"display_mode": "'borderless'"}},
+        {"label": "Fullscreen", "set": {"display_mode": "'fullscreen'"}},
+        {"label": "Windowed", "set": {"display_mode": "'windowed'"}}
+      ],
+      "defaults": {"display_mode": "'borderless'"}
+    },
+    {
+      "id": "resolution", "label": "Resolution", "group": "Display",
+      "choices": [
+        {"label": "Desktop", "set": {"width": "0", "height": "0"}},
+        {"label": "1280 × 720", "set": {"width": "1280", "height": "720"}},
+        {"label": "1280 × 800", "set": {"width": "1280", "height": "800"}},
+        {"label": "1366 × 768", "set": {"width": "1366", "height": "768"}},
+        {"label": "1600 × 900", "set": {"width": "1600", "height": "900"}},
+        {"label": "1920 × 1080", "set": {"width": "1920", "height": "1080"}},
+        {"label": "1920 × 1200", "set": {"width": "1920", "height": "1200"}},
+        {"label": "2560 × 1080", "set": {"width": "2560", "height": "1080"}},
+        {"label": "2560 × 1440", "set": {"width": "2560", "height": "1440"}},
+        {"label": "2560 × 1600", "set": {"width": "2560", "height": "1600"}},
+        {"label": "3440 × 1440", "set": {"width": "3440", "height": "1440"}},
+        {"label": "3840 × 1080", "set": {"width": "3840", "height": "1080"}},
+        {"label": "3840 × 1600", "set": {"width": "3840", "height": "1600"}},
+        {"label": "3840 × 2160", "set": {"width": "3840", "height": "2160"}},
+        {"label": "5120 × 1440", "set": {"width": "5120", "height": "1440"}}
+      ],
+      "defaults": {"width": "0", "height": "0"}
+    },
+    {
+      "id": "aspect_mode", "label": "Aspect ratio", "group": "Display",
+      "help": "Ultrawide is experimental. Menus and HUD stay centered.",
+      "choices": [
+        {"label": "Original 16:9", "set": {"aspect_mode": "1"}},
+        {"label": "Match display", "set": {"aspect_mode": "3"}},
+        {"label": "21:9", "set": {"aspect_mode": "4"}},
+        {"label": "32:9", "set": {"aspect_mode": "5"}}
+      ],
+      "defaults": {"aspect_mode": "1"}
+    },
+    {
+      "id": "renderer", "label": "Graphics API", "group": "Display",
+      "choices": [
+        {"label": "Direct3D 12", "set": {"renderer": "'d3d12'"}},
+        {"label": "Direct3D 11", "set": {"renderer": "'d3d11'"}},
+        {"label": "Vulkan", "set": {"renderer": "'vulkan'"}}
+      ],
+      "defaults": {"renderer": "'d3d12'"}
+    },
+    {
+      "id": "fps_cap", "label": "Frame limit", "group": "Display",
+      "choices": [
+        {"label": "Display refresh", "set": {"fps_cap": "1"}},
+        {"label": "30 FPS", "set": {"fps_cap": "30"}},
+        {"label": "60 FPS", "set": {"fps_cap": "60"}},
+        {"label": "85 FPS", "set": {"fps_cap": "85"}},
+        {"label": "90 FPS", "set": {"fps_cap": "90"}},
+        {"label": "120 FPS", "set": {"fps_cap": "120"}},
+        {"label": "144 FPS", "set": {"fps_cap": "144"}},
+        {"label": "165 FPS", "set": {"fps_cap": "165"}},
+        {"label": "240 FPS", "set": {"fps_cap": "240"}},
+        {"label": "Unlimited", "set": {"fps_cap": "0"}}
+      ],
+      "defaults": {"fps_cap": "1"}
+    },
+    {
+      "id": "vsync", "label": "Vertical sync", "group": "Display",
+      "choices": [{"label": "Off", "set": {"vsync": "false"}}, {"label": "On", "set": {"vsync": "true"}}],
+      "defaults": {"vsync": "true"}
+    },
+    {
+      "id": "show_fps", "label": "FPS and frame time", "group": "Display",
+      "choices": [{"label": "Off", "set": {"show_fps": "false"}}, {"label": "On", "set": {"show_fps": "true"}}],
+      "defaults": {"show_fps": "false"}
+    },
+    {
+      "id": "hdr", "label": "HDR", "group": "Display",
+      "help": "Enable HDR on your display first. Adjust peak brightness and paper white in the game.",
+      "choices": [{"label": "Off", "set": {"hdr": "false"}}, {"label": "On", "set": {"hdr": "true"}}],
+      "defaults": {"hdr": "false"}
+    },
+    {
+      "id": "render_percent", "label": "Render scale (%)", "group": "Graphics",
+      "slider": {"key": "render_percent", "min": 50, "max": 200, "step": 25, "format": "%d"},
+      "defaults": {"render_percent": "100"}
+    },
+    {
+      "id": "anisotropic_filtering", "label": "Texture filtering", "group": "Graphics",
+      "choices": [
+        {"label": "Game default", "set": {"anisotropic_filtering": "0"}},
+        {"label": "2× anisotropic", "set": {"anisotropic_filtering": "2"}},
+        {"label": "4× anisotropic", "set": {"anisotropic_filtering": "4"}},
+        {"label": "8× anisotropic", "set": {"anisotropic_filtering": "8"}},
+        {"label": "16× anisotropic", "set": {"anisotropic_filtering": "16"}}
+      ],
+      "defaults": {"anisotropic_filtering": "0"}
+    },
+    {
+      "id": "msaa", "label": "Multisample AA", "group": "Graphics",
+      "choices": [
+        {"label": "Off", "set": {"msaa": "0"}},
+        {"label": "2×", "set": {"msaa": "2"}},
+        {"label": "4×", "set": {"msaa": "4"}},
+        {"label": "8×", "set": {"msaa": "8"}}
+      ],
+      "defaults": {"msaa": "0"}
+    },
+    {
+      "id": "motion_blur", "label": "Motion blur", "group": "Graphics",
+      "choices": [{"label": "Off", "set": {"motion_blur": "false"}}, {"label": "On", "set": {"motion_blur": "true"}}],
+      "defaults": {"motion_blur": "true"}
+    },
+    {
+      "id": "film_grain", "label": "Film grain", "group": "Graphics",
+      "choices": [{"label": "Off", "set": {"film_grain": "false"}}, {"label": "On", "set": {"film_grain": "true"}}],
+      "defaults": {"film_grain": "true"}
+    },
+    {
+      "id": "ambient_occlusion", "label": "Ambient occlusion (CACAO)", "group": "Graphics",
+      "choices": [
+        {"label": "Off", "set": {"ambient_occlusion": "0"}},
+        {"label": "Low", "set": {"ambient_occlusion": "1"}},
+        {"label": "Medium", "set": {"ambient_occlusion": "2"}},
+        {"label": "High", "set": {"ambient_occlusion": "3"}}
+      ],
+      "defaults": {"ambient_occlusion": "0"}
+    },
+    {
+      "id": "flashlight_shadows", "label": "Flashlight shadows", "group": "Graphics",
+      "choices": [
+        {"label": "Off", "set": {"flashlight_shadows": "false"}},
+        {"label": "On", "set": {"flashlight_shadows": "true"}}
+      ],
+      "defaults": {"flashlight_shadows": "false"}
+    },
+    {
+      "id": "world_fov_percent", "label": "World field of view (%)", "group": "Camera and HUD",
+      "slider": {"key": "view/world_fov_percent", "min": 50, "max": 200, "step": 1, "format": "%d"},
+      "defaults": {"view/world_fov_percent": "100"}
+    },
+    {
+      "id": "weapon_fov_percent", "label": "Weapon field of view (%)", "group": "Camera and HUD",
+      "slider": {"key": "view/weapon_fov_percent", "min": 50, "max": 150, "step": 1, "format": "%d"},
+      "defaults": {"view/weapon_fov_percent": "100"}
+    },
+    {
+      "id": "show_hud", "label": "Status HUD", "group": "Camera and HUD",
+      "help": "Prompts and subtitles stay visible with the HUD turned off.",
+      "choices": [{"label": "Off", "set": {"view/show_hud": "false"}}, {"label": "On", "set": {"view/show_hud": "true"}}],
+      "defaults": {"view/show_hud": "true"}
+    },
+    {
+      "id": "reticle_percent", "label": "Reticle size (%)", "group": "Camera and HUD",
+      "slider": {"key": "view/reticle_percent", "min": 0, "max": 200, "step": 1, "format": "%d"},
+      "defaults": {"view/reticle_percent": "100"}
+    },
+    {
+      "id": "skip_intro", "label": "Skip intro", "group": "Cinematics",
+      "help": "Skip startup videos when the game allows it. Campaign scenes still play.",
+      "choices": [{"label": "Off", "set": {"view/skip_intro": "false"}}, {"label": "On", "set": {"view/skip_intro": "true"}}],
+      "defaults": {"view/skip_intro": "false"}
+    },
+    {
+      "id": "movie_fill", "label": "Movie scaling", "group": "Cinematics",
+      "choices": [
+        {"label": "Original aspect", "set": {"view/movie_fill": "false"}},
+        {"label": "Fill frame", "set": {"view/movie_fill": "true"}}
+      ],
+      "defaults": {"view/movie_fill": "false"}
+    },
+    {
+      "id": "movie_zoom_percent", "label": "Movie zoom (%)", "group": "Cinematics",
+      "slider": {"key": "view/movie_zoom_percent", "min": 100, "max": 150, "step": 1, "format": "%d"},
+      "defaults": {"view/movie_zoom_percent": "100"}
+    },
+    {
+      "id": "cutscene_borders", "label": "Cutscene borders", "group": "Cinematics",
+      "choices": [
+        {"label": "Off", "set": {"view/cutscene_borders": "false"}},
+        {"label": "On", "set": {"view/cutscene_borders": "true"}}
+      ],
+      "defaults": {"view/cutscene_borders": "true"}
+    },
+    {
+      "id": "audio_output", "label": "Speaker output", "group": "Audio",
+      "help": "7.1 expands the original surround channels across the side and rear speakers.",
+      "choices": [
+        {"label": "Auto", "set": {"audio_output": "0"}},
+        {"label": "Stereo", "set": {"audio_output": "1"}},
+        {"label": "5.1 surround", "set": {"audio_output": "2"}},
+        {"label": "7.1 surround", "set": {"audio_output": "4"}},
+        {"label": "Mono", "set": {"audio_output": "3"}}
+      ],
+      "defaults": {"audio_output": "0"}
+    },
+    {
+      "id": "mouse_sensitivity", "label": "Mouse sensitivity", "group": "Controls",
+      "help": "0.002 is the default. Double it to double the look speed.",
+      "slider": {"key": "mouse_sensitivity", "min": 0.0002, "max": 0.01, "step": 0.0001, "format": "%.4f"},
+      "defaults": {"mouse_sensitivity": "0.002"}
+    },
+    {
+      "id": "mouse_invert_y", "label": "Invert mouse Y", "group": "Controls",
+      "choices": [{"label": "Off", "set": {"mouse_invert_y": "false"}}, {"label": "On", "set": {"mouse_invert_y": "true"}}],
+      "defaults": {"mouse_invert_y": "false"}
+    },
+    {
+      "id": "wheel_walk_speed", "label": "Mouse wheel walking speed", "group": "Controls",
+      "help": "Use the scroll wheel to change walking speed in campaign.",
+      "choices": [
+        {"label": "Off", "set": {"wheel_walk_speed": "false"}},
+        {"label": "On", "set": {"wheel_walk_speed": "true"}}
+      ],
+      "defaults": {"wheel_walk_speed": "false"}
+    },
+    {
+      "id": "auto_aim", "label": "Auto aim and lock-on", "group": "Controls",
+      "choices": [{"label": "Off", "set": {"auto_aim": "false"}}, {"label": "On", "set": {"auto_aim": "true"}}],
+      "defaults": {"auto_aim": "true"}
+    },
+    {
+      "id": "controller_prompts", "label": "Controller prompts", "group": "Controls",
+      "choices": [
+        {"label": "Auto", "set": {"controller_prompts": "0"}},
+        {"label": "Xbox", "set": {"controller_prompts": "1"}},
+        {"label": "PlayStation", "set": {"controller_prompts": "2"}},
+        {"label": "Nintendo", "set": {"controller_prompts": "3"}}
+      ],
+      "defaults": {"controller_prompts": "0"}
+    },
+    {
+      "id": "fist_upgrades_visible", "label": "Show fist upgrades", "group": "Game",
+      "choices": [
+        {"label": "Off", "set": {"fist_upgrades_visible": "false"}},
+        {"label": "On", "set": {"fist_upgrades_visible": "true"}}
+      ],
+      "defaults": {"fist_upgrades_visible": "true"}
+    },
+    {
+      "id": "ragdoll_changes", "label": "Ragdoll changes", "group": "Game",
+      "help": "Enable body grabs, walking pushes and weapon contacts.",
+      "choices": [{"label": "Off", "set": {"ragdoll_changes": "false"}}, {"label": "On", "set": {"ragdoll_changes": "true"}}],
+      "defaults": {"ragdoll_changes": "true"}
+    },
+    {
+      "id": "language", "label": "Text language", "group": "Game",
+      "choices": [
+        {"label": "System default", "set": {"language": "0"}},
+        {"label": "English", "set": {"language": "1"}},
+        {"label": "Español", "set": {"language": "5"}},
+        {"label": "Français", "set": {"language": "4"}},
+        {"label": "Italiano", "set": {"language": "6"}}
+      ],
+      "defaults": {"language": "0"}
+    },
+    {
+      "id": "pause_on_focus_loss", "label": "Pause on focus loss", "group": "Game",
+      "help": "Active online sessions keep running in the background.",
+      "choices": [
+        {"label": "Off", "set": {"pause_on_focus_loss": "false"}},
+        {"label": "On", "set": {"pause_on_focus_loss": "true"}}
+      ],
+      "defaults": {"pause_on_focus_loss": "true"}
+    }
+  ],
+  "looks": {"graphics_key": "renderer", "in": "main"}
 }

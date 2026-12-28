@@ -166,6 +166,28 @@ void TimeAlleyAttackerReveal(PPCContext& ctx,uint8_t*) {
         WriteFloat(timer+4,0.3f);
 }
 
+// realityRip starts a key only after its start time but retires the previous
+// one at its end. At an exact shared boundary keep the outgoing film frame
+// until the next update. Leave the authored gaps, clock and final fade alone.
+void HoldFilmBurnBoundary(PPCContext& ctx,uint8_t*) {
+    if(ctx.f[0]!=ctx.f[30] || !kernel::g_base) return;
+    const uint32_t fx=uint32_t(ctx.r[28]),next=uint32_t(ctx.r[29]);
+    if(!Range(fx,20) || kernel::R32(fx)!=0x820192F4 || ReadFloat(fx+16)!=7.6f ||
+       next==fx+4 || !Range(next,12)) return;
+    auto film=[](uint32_t key)->uint32_t {
+        if(!Range(key,24) || kernel::R32(key)!=0x82096620) return 0;
+        const uint32_t props=kernel::R32(key+20);
+        if(!Range(props,64) || kernel::R32(props)!=0x8209660C) return 0;
+        constexpr char path[]="fx\\overlay\\world\\burn\\filmburn_";
+        const uint32_t material=kernel::R32(props+60);
+        return Range(material,sizeof(path)-1) &&
+            std::memcmp(kernel::g_base+material,path,sizeof(path)-1)==0 ? props : 0;
+    };
+    const uint32_t current=film(uint32_t(ctx.r[31])),following=film(kernel::R32(next+8));
+    if(current && following && ReadFloat(current+8)==ctx.f[0] && ReadFloat(following+4)==ctx.f[0])
+        ctx.r[30]=0; // Native end-of-key flag, local to this update.
+}
+
 void ApplyFrontendMovieFill(PPCContext& ctx,uint8_t*) {
     FillMovie(ctx,112,88,92,96,100,"frontend");
 }

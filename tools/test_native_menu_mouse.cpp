@@ -15,6 +15,7 @@
 #include "app/app.h"
 #include "common/input.h"
 #include "common/native_options.h"
+#include "common/view_settings.h"
 #include "game/forensic_input.h"
 #include "game/tool_wheel.h"
 #include "game/tool_arrow_pixels.h"
@@ -71,6 +72,7 @@ unsigned desktop_requests = 0, native_key_originals = 0;
 unsigned attract_resets = 0;
 bool desktop_request_ok = true, attach_ok = true, bad_frontend = false;
 bool rex_online=false;
+bool skip_intro=false, intro_video=false, guide_open=false;
 bool pc_settings_open=false,pc_close_allowed=true,merged_options_ready=false;
 bool pc_last_close_hover=false;
 bool pc_body_enabled=false;
@@ -112,6 +114,9 @@ bool IsCommitted(uint32_t address) {
 }
 namespace condemned2 {
 bool RexLivelessOnline() { return rex_online; }
+bool RexLivelessInputHeld() { return guide_open; }
+bool FullscreenVideoActive() { return intro_video; }
+ViewPreferences GetViewPreferences() { ViewPreferences v;v.skip_intro=skip_intro;return v; }
 bool observed_player_menu=false;
 void ObservePlayerMenu(uint32_t, bool active) { observed_player_menu=active; }
 void RefreshGameplayInput() { ++gameplay_refreshes; }
@@ -189,6 +194,7 @@ void Box(const std::string& path,Rect rect,const std::string& parent="_root",uin
 }
 void Reset(bool main=true,bool player=false) {
     rex_online=false;
+    skip_intro=intro_video=guide_open=false;
     properties.clear(); bounds.clear(); depths.clear(); invocations.clear(); assignments.clear(); pulses.clear();forbidden_queries.clear();
     active_context={{object,2},{other_object,2}};
     bad_stack=pulse_pending=fail_update=false; option_mode_allowed=true; consumes=gameplay_refreshes=attract_resets=0;
@@ -752,6 +758,33 @@ int main() {
     Reset(false); Event(MenuMouseKind::Move); Run(other_object);
     Check(!consumes&&queued.events.size()==1,"unrelated movie cannot steal pending menu events");
     Check(gameplay_refreshes==1,"valid unrelated display refreshes stale gameplay capture without camera or HUD callbacks");
+    const auto splash=[] {
+        Reset();skip_intro=intro_video=true;active_context[object]=0;
+        properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(1);
+    };
+    splash();Run();
+    Check(Calls("_root.HandleKeyDown")==1 && invocations.back().args[0].number==13 && pulses.empty() && !attract_resets,
+        "intro skip uses the original splash handler with no queued title input");
+    active_context[object]=1;Run();Run(other_object);
+    Check(Calls("_root.HandleKeyDown")==1 && pulses.empty(),"skip stops on the title screen even before the old video disappears");
+    for(int guard=0;guard<12;++guard) {
+        splash();
+        if(guard==0)skip_intro=false;
+        if(guard==1)intro_video=false;
+        if(guard==2)guide_open=true;
+        if(guard==3)kernel::W8(0x829361D8,1);
+        if(guard==4)kernel::W8(0x829361E8,1);
+        if(guard==5)kernel::W8(0x829363E4,1);
+        if(guard==6)kernel::W32(0x82936328,2);
+        if(guard==7)active_context[object]=31;
+        if(guard==8)active_context[object]=30;
+        if(guard==9)properties[object]["_root.Menu_main_m._currentframe"]=Value::Number(2);
+        if(guard==10)active_context[object]=-1;
+        if(guard==11)bad_frontend=true;
+        Run();
+        Check(!Calls("_root.HandleKeyDown") && pulses.empty(),
+            "intro skip respects disabled, hidden, Guide, attract, locked, loading, campaign, legal, Extras and invalid states");
+    }
     Reset();Main();Run();Check(gameplay_refreshes==1,"active frontend display refreshes gameplay capture even with no queued mouse event");
     Check(!attract_resets,"idle menu frames leave the native attract countdown running");
     Event(MenuMouseKind::Move,900,500);Run();

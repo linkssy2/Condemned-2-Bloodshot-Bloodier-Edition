@@ -29,7 +29,21 @@ void Observe(int port, const input::Pad& pad) {
 
 void RexLivelessWindow(void* window) {
     SettingsWindow(window);
-    rexglue_guide::ConfigureFonts(ImGui::GetIO().Fonts);
+    auto* atlas = ImGui::GetIO().Fonts;
+    const int first_guide_font = atlas->ConfigData.Size;
+    rexglue_guide::ConfigureFonts(atlas);
+    if (app::RussianInstalled()) {
+        static const ImWchar cyrillic[] = {0x400,0x45f, 0x2116,0x2116, 0};
+        const auto path = (app::RussianPack() / "Roboto-Medium.ttf").u8string();
+        const int end = atlas->ConfigData.Size;
+        for (int i = first_guide_font; i < end; ++i) {
+            ImFontConfig config;
+            config.MergeMode = true;
+            config.DstFont = atlas->ConfigData[i].DstFont;
+            atlas->AddFontFromFileTTF(reinterpret_cast<const char*>(path.c_str()),
+                                      atlas->ConfigData[i].SizePixels, &config, cyrillic);
+        }
+    }
     // Adding Guide fonts invalidates the atlas; install color sprites last.
     FinalizeSettingsFonts();
 }

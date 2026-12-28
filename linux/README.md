@@ -1,28 +1,32 @@
 # Native Linux build
 
-Version 0.4.9 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
+Version 0.5.0 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
 
-Fixed an assault rifle aiming problem in Practice and Campaign. If a melee move left its zoom setting behind, the rifle could block your view with a red lens, even after a reload. Aiming now restores the scope on affected saves.
+PlayStation prompts now use the Options and Create symbols. Tutorial diagrams and trigger labels match PlayStation and Nintendo controllers. The opening brick hit no longer flashes back to gameplay during the whiteout.
 
-On Junk Barge, the keyboard movement prompt now fits below Activate Magnet. The mouse prompt replaces the controller trigger icon without covering the label.
+In **Options → Graphics**, find **Skip intro** under **Cinematics** and **Pause on focus loss** under **Display**. Moving across menu items should also feel smoother.
 
 **Mouse wheel walk speed (campaign)** is off by default. Enable it in **Options → Controls** and choose **Apply**. Scroll down to slow your keyboard movement or up to return to normal speed. Hold **Ctrl** to walk at the slowest pace or **Shift** to sprint. Release the key to resume your selected pace.
 
 Linux runs the Direct3D 12 renderer through vkd3d and Vulkan. The graphics API selector is available only on Windows.
 
-See the [0.4.9 release notes](../docs/RELEASE_NOTES_0.4.9.md) for changes and testing limits.
+See the [0.5.0 release notes](../docs/RELEASE_NOTES_0.5.0.md) for changes and testing limits.
 
 The Linux target runs the game as x86-64 ELF code. SDL3 supplies the window and input, FAudio supplies audio, and the existing renderer uses the native vkd3d Vulkan library. Wine and the Proton runtime are not needed.
 
 ## Portable setup
 
-Run `BloodierEdition.sh` in the assembled Linux package. The package includes its Python/GTK launcher, runtime libraries, title-update helper, shader compiler and LLVM compiler. A compiler or Python installation on the target machine is not required.
+Download **Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage**, make it executable and start it from a native Linux filesystem. The AppImage includes the launcher, runtime libraries, title-update helper, shader compiler and LLVM compiler. For a machine without FUSE, use the runtime’s `--appimage-extract-and-run` option.
 
-Place your supported ISO or complete original extracted disc folder and matching title update in the package's `assets` folder, or select them in the launcher. Use **Choose game folder** for a disc root containing **default.xex**, `Layer*.Arch*` files and every expected manifest file, including **$systemupdate**. Preparation verifies and extracts or copies the disc, applies the update, compiles native game code, prepares translated shaders, then validates the completed installation. Keep the entire package together when moving it. Settings, saves, logs and caches remain beside the game.
+The default writable directory is `$XDG_DATA_HOME/Condemned2-BloodierEdition` or `~/.local/share/Condemned2-BloodierEdition`. Select your supported ISO or original extracted disc folder and matching title update in the launcher, or place them in the writable directory’s **assets** folder. Choose **Prepare game**. See [installation and saves](../docs/INSTALL.md#experimental-native-linux) for details.
 
-Use **Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz**. Apply local packages manually. Public 0.4.1 also requires a manual package update because its updater rejects `recomplauncher.json` before replacing anything. Do not remove the file or disable validation. A 0.4.2 or newer launcher can offer **Install update** for compatible releases after publication.
+**Upgrading from 0.4.9** — Back up the old installation, including **hdd/** and **settings.toml**. After closing the old launcher, open a terminal in its directory and run the following command. Supply the same data path on subsequent launches.
 
-Quit the game, close the launcher, and back up **hdd/** and **settings.toml**. Extract the archive's top-level folder **contents over the existing Linux installation**, replacing package files and preserving executable permissions, then run **Prepare game**. Do not nest the versioned folder or mirror/delete the existing installation. Leave saves, settings, **assets**, and installation state in place. Preparation verifies and reuses installed retail data, then rebuilds shaders and game code. Missing or corrupt installed data, or a changed source selection, requires your supported ISO or complete extracted disc folder and matching title update. Keep temporary space available for the download, backups and build output. Original source files and unknown user files remain untouched. If extraction was interrupted, repeat it with both applications closed. Preparation failures can be retried. See the [full upgrade guide](../docs/INSTALL.md#upgrading-to-049).
+```sh
+C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
+```
+
+Choose **Prepare game** to verify your installed files and rebuild game code and shaders. Keep the backup until you have loaded a checkpoint successfully. RecompLauncher uses its own managed data folder.
 
 Shader preparation compiles the translated game shaders. Driver-specific graphics pipelines are also cached as the game encounters them; preparation cannot eliminate every first-use pipeline cost on a different GPU.
 
@@ -32,7 +36,7 @@ The package needs a filesystem supporting atomic no-replace renames, such as ext
 
 Steam Deck is a target. The launcher has been checked at 1280x800. Actual Deck graphics, controller integration, performance and suspend/resume still require hardware acceptance. The launcher supports keyboard navigation; Steam Input may provide keyboard/mouse navigation for it. Do not enable a forced Proton compatibility tool for this native package.
 
-For Steam Deck transfer, extract the supplied `.tar.gz` in Desktop Mode into a writable folder on the Deck's internal Linux filesystem or an ext4-formatted card. Extracting the archive on Linux preserves executable permissions for the launcher and all bundled tools. Supply your ISO or complete extracted disc folder plus the matching title update, and run `BloodierEdition.sh` to prepare the game. Add that script as a non-Steam shortcut, set the shortcut's working directory to the package folder, and leave forced compatibility tools disabled. Keep the complete folder when moving it; a shortcut alone does not contain the game.
+For Steam Deck testing, use Desktop Mode, mark the AppImage executable, and add it as a non-Steam shortcut. Use a native Linux filesystem and leave forced Proton compatibility disabled.
 
 ## Development build
 
@@ -114,3 +118,9 @@ Version 0.1 validation compiled the native host, shader preparer, updater, recom
 For 0.2, the native runtime and shader-preparation targets rebuilt successfully. The updated input checks passed 74 assertions using a real SDL library with a hidden dummy window. Production gamma hook, LUT, and queue checks passed 3,087 assertions for each configured and fallback variant. These are component checks, not a Linux GPU rendering test or physical-controller acceptance. The live corrected-gamma verification was performed on Windows; an original-console display calibration remains outstanding.
 
 For 0.3, the native runtime rebuilt with the investigation and controller-family changes. Focused Linux input checks and real SDL virtual-controller polling passed, alongside shared prompt and controller-artwork checks. These checks do not establish physical PlayStation/Switch controller acceptance or coverage of every dialogue in the campaign. See the [0.3 release notes](../docs/RELEASE_NOTES_0.3.md) for the shared changes and limits.
+
+## Packaging the AppImage
+
+Use `tools/package_appimage_linux.py --stage <assembled-linux-folder> --runtime-dir <pinned-runtime-folder> --output <output-folder>` on Linux. The script checks the package manifest, executable modes, type-2 runtime and license hashes and verifies the finished image after extraction. The runtime folder must contain `runtime-x86_64` and `appimage-license.txt`. Keep staging archives private.
+
+Keep the ImGui checkout from the build instructions in place. The launcher needs `out/build/release/_deps/imgui-src/misc/fonts/Roboto-Medium.ttf` to display Cyrillic before a language pack is installed. The packager checks the font and `tools/russian/Roboto-LICENSE.txt` against `launcher/russian_manifest.json` and includes both in the AppImage.

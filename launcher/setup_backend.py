@@ -480,7 +480,7 @@ def native_dependencies(root, paths):
                 + (result.stderr or result.stdout).strip()[:4000])
 
 
-def game_running(executable):
+def game_running(executable, *, exclude_pid=None):
     if LINUX:
         if not executable.exists():
             return False
@@ -525,7 +525,7 @@ def game_running(executable):
         entry = Entry(); entry.size = ctypes.sizeof(entry)
         more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            if entry.exe.casefold() == executable.name.casefold():
+            if entry.pid != exclude_pid and entry.exe.casefold() == executable.name.casefold():
                 process = kernel.OpenProcess(0x1000, False, entry.pid)
                 require(process, "Cannot inspect an existing game process. Close it before setup.")
                 try:
@@ -621,8 +621,19 @@ class CheckedReader:
 class Backend:
     def __init__(self, root, cancel_file=None, reporter=emit):
         require(os.name == "nt" or LINUX, "This installer supports Windows and native Linux only.")
-        self.root = no_links(root)
-        require(self.root.is_dir(), "The portable game folder does not exist.")
+        self.package = no_links(root)
+        require(self.package.is_dir(), "The portable game folder does not exist.")
+        managed = os.environ.get("RECOMPLAUNCHER_DATA") if os.environ.get("RECOMPLAUNCHER") == "1" else None
+        self.root = self.package
+        if managed:
+            location = Path(managed)
+            require(location.is_absolute() and ".." not in location.parts,
+                    "RecompLauncher requires an absolute data directory.")
+            self.root = no_links(location)
+            require(self.root != self.root.parent and not self.package.is_relative_to(self.root)
+                    and (not self.root.is_relative_to(self.package) or self.root == self.package / "recompdata"),
+                    "RecompLauncher data must be separate from the program folder.")
+            self.root.mkdir(parents=True, exist_ok=True)
         self.assets = inside(self.root, "assets")
         state, legacy = inside(self.root, "launcher"), inside(self.root, ".launcher")
         require(not (state.exists() and legacy.exists()),
@@ -630,7 +641,7 @@ class Backend:
         self.state = legacy if legacy.exists() else state
         require(not self.state.exists() or self.state.is_dir(), "The launcher metadata path must be a folder.")
         self.organized = False
-        portable = inside(self.state, "portable.json")
+        portable = inside(self.package, "launcher/portable.json") if managed else inside(self.state, "portable.json")
         if not LINUX and portable.exists():
             metadata = read_json(portable)
             layout = metadata.get("layout", 1)
@@ -639,6 +650,14 @@ class Backend:
             self.organized = layout == 2
         prefix = "game/" if self.organized else ""
         self.runtime_root = inside(self.root, "game") if self.organized else self.root
+        if managed:
+            self.runtime_root.mkdir(parents=True, exist_ok=True)
+            self.state.mkdir(parents=True, exist_ok=True)
+            if self.organized:
+                marker = inside(self.state, "portable.json")
+                if not marker.exists():
+                    atomic_json(marker, dict(schema=1, layout=2))
+                require(read_json(marker) == dict(schema=1, layout=2), "Invalid managed runtime layout.")
         self.runtime_path = prefix + RUNTIME
         self.game_code_path = prefix + GAME_CODE
         self.cache_path = prefix + "cache/shaders.bin"
@@ -653,6 +672,12 @@ class Backend:
             require(target.parent == self.state and CANCEL.fullmatch(target.name), "Invalid cancellation file.")
             self.cancel_file = target
         self.last_progress = 0.0
+
+    def runtime_environment(self):
+        env = child_environment(self.package)
+        if self.package != self.root:
+            env["C2_RUNTIME_DATA"] = str(self.runtime_root)
+        return env
 
     def cancelled(self):
         if self.cancel_file:
@@ -812,7 +837,7 @@ class Backend:
         active_path = inside(self.state, "active.json")
         if LINUX:
             try:
-                native_dependencies(self.runtime_root, [inside(self.root, self.runtime_path)])
+                native_dependencies(self.package, [inside(self.package, self.runtime_path)])
             except (OSError, ValueError) as error:
                 return dict(ready=False, message=str(error))
         if not active_path.exists():
@@ -852,7 +877,7 @@ class Backend:
             if game_only:
                 return dict(ready=True, game=active["game"], message="Installed game data verified.")
             for item in prepared:
-                path = inside(self.root, item["path"])
+                path = inside(self.package if item["path"] == self.runtime_path else self.root, item["path"])
                 if item["path"] == self.cache_path:
                     require(shader_cache_ready(path), "Shader cache is missing or needs preparation.")
                     continue
@@ -918,7 +943,9 @@ class Backend:
 
     def run_helper(self, command, phase, log_path):
         self.progress(phase, "Preparing " + phase, force=True)
-        env = child_environment(self.root)
+        # ShaderPrep supplies its own ExeDir for the transactional --output folder.
+        # Only the game compiler and multiplayer builder should write into runtime_root.
+        env = self.runtime_environment() if phase == "compiling" else child_environment(self.package)
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         process = subprocess.Popen([str(part) for part in command], cwd=self.runtime_root, env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags,
@@ -1502,7 +1529,7 @@ class Backend:
                 "Installed manifest changed during verification.")
         manifest = read_json(manifest_path)
         runtime = next(item for item in manifest["prepared"] if item["path"] == self.runtime_path)
-        if verify_file(inside(self.root, self.runtime_path), runtime.get("sha256"), self.cancelled):
+        if verify_file(inside(self.package, self.runtime_path), runtime.get("sha256"), self.cancelled):
             return None
         for selected, kind in ((iso, "iso"), (tu, "tu")):
             name = manifest.get(kind)
@@ -1562,21 +1589,21 @@ class Backend:
     def prepare(self, iso=None, tu=None):
         with self.lock(), ExitStack() as held:
             self.cancelled()
-            require(not game_running(inside(self.root, self.runtime_path)), "Close this copy of Condemned 2 before installing or repairing it.")
+            require(not game_running(inside(self.package, self.runtime_path)), "Close this copy of Condemned 2 before installing or repairing it.")
             self.recover_commit()
             self.recover_code()
             self.recover_import()
-            patcher = inside(self.root, self.patcher_path)
-            shader = inside(self.root, self.shader_path)
-            runtime = inside(self.root, self.runtime_path)
+            patcher = inside(self.package, self.patcher_path)
+            shader = inside(self.package, self.shader_path)
+            runtime = inside(self.package, self.runtime_path)
             for helper in (patcher, shader, runtime):
                 if LINUX:
                     native_binary(helper)
                 else:
                     require(helper.is_file(), f"Installer component is missing: {helper.name}")
             if LINUX:
-                native_dependencies(self.root, [runtime, shader, patcher, *(
-                    inside(self.root, "compiler/" + name) for name in ("xex_recomp", "clang++", "ld.lld"))])
+                native_dependencies(self.package, [runtime, shader, patcher, *(
+                    inside(self.package, "compiler/" + name) for name in ("xex_recomp", "clang++", "ld.lld"))])
                 self.check_publication()
             reused = self.runtime_update_source(iso, tu)
             if reused:
@@ -1658,8 +1685,8 @@ class Backend:
                                         "assets/" + imported_tu.name, log, source_kind="folder" if folder else "iso")
 
     def prepare_runtime(self, stage, relative, installed, iso, tu, log, *, reuse=False, source_kind="iso"):
-        runtime = inside(self.root, self.runtime_path)
-        shader = inside(self.root, self.shader_path)
+        runtime = inside(self.package, self.runtime_path)
+        shader = inside(self.package, self.shader_path)
         shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
         require(not shader_output.exists(), "Shader preparation folder already exists.")
         try:
@@ -1672,7 +1699,7 @@ class Backend:
             scratch = {path.relative_to(stage).as_posix(): file_hash(path, self.cancelled)
                        for path in (shader_output / "shader-preparation.json", shader_cache)} if reuse else None
         except BaseException:
-            if reuse: self.discard_shader_work(stage, shader_output)
+            self.discard_shader_work(stage, shader_output)
             raise
         try:
             with self.code_transaction(stage, relative, scratch=scratch):
@@ -1695,8 +1722,8 @@ class Backend:
                     item["mtime_ns"] = target.stat().st_mtime_ns
                 if folder:
                     self.community_overlays(folder, stage)
-                prepared = [dict(path=str(path.relative_to(self.root)).replace("\\", "/"), size=path.stat().st_size,
-                                 sha256=file_hash(path, self.cancelled)) for path in (runtime, code)]
+                prepared = [dict(path=name, size=path.stat().st_size, sha256=file_hash(path, self.cancelled))
+                            for name, path in ((self.runtime_path, runtime), (self.game_code_path, code))]
                 prepared.append(dict(path=self.cache_path, size=shader_cache.stat().st_size, sha256=file_hash(shader_cache, self.cancelled)))
                 temporary = self.temporary_files(stage, shader_output)
                 if reuse:
@@ -1713,15 +1740,15 @@ class Backend:
                 self.cancelled()
                 self.commit(stage, relative, shader_cache, manifest_path)
         except BaseException:
-            if reuse and not (self.state / "code.json").exists(): self.discard_shader_work(stage, shader_output)
+            if not (self.state / "code.json").exists(): self.discard_shader_work(stage, shader_output)
             raise
         return dict(ready=True, message=self.cleanup_message("Installation complete. Ready to play."))
 
     def community_payload(self):
         if not self.organized:
             return None
-        folder = inside(self.root, "support/payload/multiplayer")
-        manifest_path = inside(self.root, "support/package-manifest.json")
+        folder = inside(self.package, "support/payload/multiplayer")
+        manifest_path = inside(self.package, "support/package-manifest.json")
         if not folder.exists() and not manifest_path.exists():
             return None
         manifest = read_json(manifest_path)
@@ -1729,7 +1756,7 @@ class Backend:
         for item in manifest["files"]:
             if item["path"].startswith("support/payload/multiplayer/"):
                 require(folder.is_dir(), "Missing multiplayer folder. Restore the package and retry.")
-                path = inside(self.root, item["path"])
+                path = inside(self.package, item["path"])
                 require(verify_file(path, item["sha256"], self.cancelled),
                         f"Damaged multiplayer file: {path.name}. Restore the package and retry.")
                 checked.add(path)
@@ -1776,16 +1803,26 @@ class Backend:
                 os.replace(no_links(temporary), no_links(target))
         return cache
 
-    def launch(self, diagnostics=False, wait=False):
+    def launch(self, diagnostics=False, wait=False, *, direct_args=None):
         with self.lock():
+            direct = direct_args is not None
+            if direct:
+                require(self.organized and not LINUX, "Direct start requires the complete Windows package.")
             result = self.install_state(deep=True)
             require(result["ready"], result["message"])
-            executable = inside(self.root, self.runtime_path)
-            require(not game_running(executable), "This copy of Condemned 2 is already running.")
+            executable = inside(self.package, self.runtime_path)
+            # A direct start comes from the waiting game executable itself.
+            running = game_running(executable, exclude_pid=os.getppid()) if direct else game_running(executable)
+            require(not running, "This copy of Condemned 2 is already running.")
             self.cancelled()
             message = self.cleanup_message("Diagnostic run started. Logs are in the launcher's diagnostics folder." if diagnostics else "Game started.")
-            env = child_environment(self.root)
-            if folder := self.community_payload():
+            env = self.runtime_environment()
+            if inside(self.state, "russian/active.json").is_file():
+                module("c2_russian", HERE / "russian_pack.py").activate(sys.modules[__name__], self, env)
+            folder = self.community_payload()
+            if direct:
+                require(folder is not None, "Missing multiplayer support. Restore the complete Windows package.")
+            if folder:
                 guide = inside(self.root, "Multiplayer/Integrated/rex-profile")
                 binding = inside(self.root, "Multiplayer/GuideKey.txt")
                 key = "Home"
@@ -1804,7 +1841,7 @@ class Backend:
                     run.mkdir(parents=True, exist_ok=False)
                     output = streams.enter_context((run / "runtime.log").open("xb"))
                     env.update(C2_DIAGNOSTICS="1", XEX_CAPTURE_DIR=str(run))
-                process = subprocess.Popen([str(executable)], cwd=self.runtime_root, close_fds=True,
+                process = subprocess.Popen([str(executable), *(direct_args or ())], cwd=self.runtime_root, close_fds=True,
                                            start_new_session=LINUX and not wait, env=env, stdin=subprocess.DEVNULL,
                                            stdout=output, stderr=output)
         result = dict(ready=True, message=message, pid=process.pid)
@@ -1814,17 +1851,30 @@ class Backend:
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if os.name == "nt" and argv[:1] == ["--direct"]:
+        # All following arguments belong to the game, even if they resemble launcher switches.
+        try:
+            backend = Backend(DEFAULT_ROOT, reporter=lambda *args, **kwargs: None)
+            return backend.launch(wait=True, direct_args=argv[1:])["exit_code"]
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            ctypes.windll.user32.MessageBoxW(None, f"{error}\n\nOpen Condemned 2 Bloodier Edition.exe to check your installation.",
+                                             "Condemned 2", 0x10)
+            return 1
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "check", "prepare", "cancel", "launch"))
+    parser.add_argument("action", choices=("status", "check", "prepare", "cancel", "launch", "install-russian", "remove-russian"))
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--iso", type=Path)
+    source.add_argument("--iso", "--game", type=Path)
     source.add_argument("--game-folder", dest="iso", type=Path, help="Install from a complete extracted disc folder")
     parser.add_argument("--tu", type=Path)
+    parser.add_argument("--pack", type=Path, help="Install Russian from a local language ZIP")
     parser.add_argument("--cancel-file", type=Path)
     parser.add_argument("--diagnostics", action="store_true", help="Record diagnostics for this game launch only")
     parser.add_argument("--recomplauncher", action="store_true", help="Headless setup/play with RecompLauncher progress and session tracking")
     args = parser.parse_args(argv)
+    if args.pack and args.action != "install-russian":
+        parser.error("--pack requires install-russian")
     if args.diagnostics and args.action != "launch":
         parser.error("--diagnostics is only valid with launch")
     report = recomplauncher_report if args.recomplauncher else emit
@@ -1841,6 +1891,9 @@ def main(argv=None):
             with backend.cancel_file.open("xb"):
                 pass
             result = dict(ready=False, message="Cancellation requested.")
+        elif args.action in ("install-russian", "remove-russian"):
+            language = module("c2_russian", HERE / "russian_pack.py")
+            result = language.change(sys.modules[__name__], backend, args.action == "remove-russian", args.pack)
         elif args.action == "prepare":
             # Explicit new inputs still go through the full disc/TU validation.
             if args.recomplauncher and args.iso is None and args.tu is None and backend.install_state(deep=True)["ready"]:
@@ -1850,7 +1903,9 @@ def main(argv=None):
             if args.recomplauncher:
                 report("progress", result["message"], progress=1.0)
         elif args.action == "launch":
-            result = backend.launch(args.diagnostics, wait=True) if args.recomplauncher else backend.launch(args.diagnostics)
+            # Keep the mounted AppImage (or its extract-and-run copy) alive until the game exits.
+            wait = args.recomplauncher or (LINUX and bool(os.environ.get("C2_APPIMAGE_DATA")))
+            result = backend.launch(args.diagnostics, wait=True) if wait else backend.launch(args.diagnostics)
         else:
             result = backend.status(args.iso, args.tu, args.action == "check")
         ok = args.action != "check" or result["ready"]

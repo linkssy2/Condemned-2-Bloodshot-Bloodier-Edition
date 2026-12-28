@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Focused real-process and offscreen GTK checks; never starts the game."""
+import base64
 import hashlib
 import io
 import json
@@ -9,6 +10,7 @@ import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -33,9 +35,9 @@ class WorkerTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def worker(self, code, action="prepare"):
+    def worker(self, code, action="prepare", diagnostics=False):
         (self.root / "payload/setup_backend.py").write_text(code)
-        worker = launcher.Worker(self.root, action, cancel_grace=.08)
+        worker = launcher.Worker(self.root, action, cancel_grace=.08, diagnostics=diagnostics)
         worker.thread.start()
         return worker
 
@@ -75,6 +77,16 @@ class WorkerTests(unittest.TestCase):
         final, _ = self.finish(self.worker('print(\'{"event":"result","ok":true,"ready":true}\')\nraise SystemExit(7)'))
         self.assertEqual(final["exit_code"], 7)
 
+    def test_language_actions_exclude_original_sources_and_diagnostics(self):
+        for action in ("install-russian", "remove-russian"):
+            worker = launcher.Worker(self.root, action, "old.iso", "title update", diagnostics=True)
+            self.assertEqual(worker.command[5:], [action, "--cancel-file", str(worker.cancel_file)])
+        path = self.root / "Русский язык.zip"
+        worker = launcher.Worker(self.root, "install-russian", pack=path)
+        self.assertEqual(worker.command[-1], "--pack=" + str(path))
+        with self.assertRaises(ValueError):
+            launcher.Worker(self.root, "remove-russian", pack=path)
+
     def test_diagnostics_flag_only_for_opted_in_launch(self):
         for action in ("status", "prepare", "check", "launch"):
             for enabled in (False, True):
@@ -83,6 +95,22 @@ class WorkerTests(unittest.TestCase):
                     self.assertEqual("--diagnostics" in worker.command, action == "launch" and enabled)
                     self.assertFalse(worker.thread.is_alive())
         self.assertNotIn("--diagnostics", launcher.Worker(self.root, "launch").command)
+
+    def test_routine_workers_save_logs_only_on_failure_or_diagnostic_launch(self):
+        success = 'import sys\nprint("fixture stderr",file=sys.stderr)\nprint(\'{"event":"result","ok":true,"ready":true}\')'
+        for action in ("status", "check", "launch"):
+            worker = self.worker(success, action)
+            final, _ = self.finish(worker)
+            self.assertEqual(final["exit_code"], 0)
+            self.assertFalse(worker.log_path.exists())
+        diagnostic = self.worker(success, "launch", diagnostics=True)
+        self.finish(diagnostic)
+        self.assertIn("fixture stderr", diagnostic.log_path.read_text())
+        for code in (success + "\nraise SystemExit(7)", "print('bad reply')", "print('{}')",
+                     'print(\'{"event":"result","ok":false,"message":"failed"}\')'):
+            failed = self.worker(code, "launch")
+            self.finish(failed)
+            self.assertIn("Action: launch", failed.log_path.read_text())
 
     def test_extracted_folder_uses_its_source_option(self):
         folder = self.root / "extracted game folder"
@@ -125,6 +153,72 @@ class WorkerTests(unittest.TestCase):
         legacy.mkdir()
         with self.assertRaises(ValueError):
             launcher.private_directory(self.root)
+
+    def test_appimage_uses_separate_writable_data_and_rejects_redirects(self):
+        with tempfile.TemporaryDirectory(prefix="appimage data ") as tmp:
+            data = Path(tmp)
+            with patch.dict(os.environ, C2_APPIMAGE_DATA=str(data)):
+                worker = launcher.Worker(self.root, "launch")
+                self.assertEqual(worker.log_path.parent, data / "launcher")
+                self.assertEqual(worker.backend, self.root / "payload/setup_backend.py")
+                self.assertFalse((self.root / "launcher").exists())
+                with self.assertRaises(ValueError):
+                    launcher.Worker(self.root, "install_update", version=NEXT_VERSION)
+                (data / "assets").symlink_to(self.root, target_is_directory=True)
+                with self.assertRaises(ValueError):
+                    launcher.data_directory(self.root)
+            for location in ("relative", str(self.root), str(self.root / "lib"), str(self.root.parent)):
+                with patch.dict(os.environ, C2_APPIMAGE_DATA=location), self.assertRaises(ValueError):
+                    launcher.data_directory(self.root)
+
+    def test_managed_backend_uses_local_state_and_private_environment(self):
+        state = self.root / "recompdata/launcher"
+        state.mkdir(parents=True)
+        (state / "active.json").write_text("{}")
+        code = """import json, os, sys
+from pathlib import Path
+root = Path(sys.argv[sys.argv.index("--root")+1])
+data = root / "recompdata"
+assert root == Path.cwd()
+assert os.environ["RECOMPLAUNCHER"] == "1" and os.environ["RECOMPLAUNCHER_DATA"] == str(data)
+assert Path(sys.argv[sys.argv.index("--cancel-file")+1]).parent == data / "launcher"
+print(json.dumps(dict(event="result", ok=True, ready=True)))"""
+        with patch.dict(os.environ, RECOMPLAUNCHER_DATA="ignored", RECOMPLAUNCHER="0"):
+            for action in ("status", "launch", "install-russian", "remove-russian"):
+                worker = self.worker(code, action)
+                final, _ = self.finish(worker)
+                self.assertEqual(final["exit_code"], 0, final)
+                self.assertEqual(worker.log_path.parent, state)
+                self.assertEqual(worker.log_path.exists(), action in ("install-russian", "remove-russian"))
+            self.assertEqual(os.environ["RECOMPLAUNCHER_DATA"], "ignored")
+            self.assertEqual(os.environ["RECOMPLAUNCHER"], "0")
+        with self.assertRaises(ValueError):
+            launcher.Worker(self.root, "install_update", version=NEXT_VERSION)
+        self.assertFalse((self.root / "launcher").exists())
+        for name in ("launcher", ".launcher"):
+            standalone = self.root / name
+            standalone.mkdir()
+            (standalone / "active.json").write_text("{}")
+            self.assertEqual(launcher.data_directory(self.root), self.root)
+            (standalone / "active.json").unlink()
+            standalone.rmdir()
+
+    def test_managed_data_rejects_redirects(self):
+        state = self.root / "recompdata/launcher"
+        state.mkdir(parents=True)
+        (state / "active.json").write_text("{}")
+        for relative in ("recompdata", "recompdata/launcher", "recompdata/launcher/active.json",
+                         "recompdata/launcher/russian", "recompdata/settings.toml", "recompdata/game"):
+            path = self.root / relative
+            backup = self.root / "real"
+            if path.exists():
+                path.rename(backup)
+            path.symlink_to(backup)
+            with self.assertRaises(ValueError):
+                launcher.Worker(self.root, "status")
+            path.unlink()
+            if backup.exists():
+                backup.rename(path)
 
     def test_cooperative_cancel_and_retry(self):
         worker = self.worker('import json,pathlib,sys,time\np=pathlib.Path(sys.argv[sys.argv.index("--cancel-file")+1])\nwhile not p.exists(): time.sleep(.005)\nprint(json.dumps(dict(event="result",ok=False,cancelled=True)))')
@@ -299,6 +393,146 @@ class GtkTests(unittest.TestCase):
         self.ui.snapshot(path)
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
+    def art_result(self):
+        # No disc or captured game assets required.
+        api = self.ui.Pixbuf
+        result = {"stamp": "a" * 64}
+        for name, size in launcher.TITLE_SIZES.items():
+            bitmap = api.Pixbuf.new(api.Colorspace.RGB, True, 8, *size)
+            bitmap.fill(0x311212ff if name == "background" else 0x812016ee)
+            _, png = bitmap.save_to_bufferv("png", [], [])
+            result[name] = base64.b64encode(png).decode()
+        return result
+
+    def finish_title(self):
+        ui = self.ui
+        deadline = time.monotonic() + 5
+        while ui.title_loading and time.monotonic() < deadline:
+            ui.Gtk.main_iteration_do(False)
+            time.sleep(.005)
+        self.assertFalse(ui.title_loading)
+
+    def test_optional_title_art_poll_refresh_and_recovery(self):
+        ui = self.ui
+        ui.active = True
+        title = self.art_result()
+        with patch.object(launcher, "title_reader") as helper:
+            read = helper.return_value
+            read.side_effect = [title, None, {"stamp": "b"*64}, {**title, "rule": "invalid"},
+                                title, OSError("device removed")]
+            ui.poll_title(100)
+            self.finish_title()
+            self.assertTrue(ui.title)
+            first = ui.title
+            self.assertFalse(ui.cover.get_visible())
+            self.assertTrue(ui.buttons["primary"].get_sensitive())
+            self.assertFalse(ui.refresh_hint.get_visible())
+            ui.poll_title(101)
+            ui.active = False
+            ui.poll_title(104)
+            ui.busy, ui.active = True, True
+            ui.poll_title(105)
+            self.assertEqual(read.call_count, 1)
+            ui.busy = False
+            ui.poll_title(106)
+            self.finish_title()
+            read.assert_called_with(ui.data, None, title["stamp"])
+            self.assertIs(ui.title, first)
+            for n, native in enumerate((False, False, True, False)):
+                ui.poll_title(110 + 4*n)
+                self.finish_title()
+                self.assertEqual(bool(ui.title), native)
+                self.assertEqual(ui.cover.get_visible(), not native)
+                self.assertEqual(ui.title_rule.get_visible(), native)
+                self.assertTrue(ui.ready)
+                self.assertIsNone(ui.error)
+
+    def test_late_title_result_after_user_changed_source(self):
+        ui = self.ui
+        result = self.art_result()
+        release = threading.Event()
+
+        def slow(*_):
+            release.wait(2)
+            return result
+
+        with patch.object(launcher, "title_reader") as helper, patch.object(ui.Gtk, "FileChooserDialog") as chooser:
+            read = helper.return_value
+            read.side_effect = slow
+            ui.poll_title(100)
+            self.assertTrue(ui.title_loading)
+            dialog = chooser.return_value
+            dialog.run.return_value = ui.Gtk.ResponseType.ACCEPT
+            dialog.get_filename.return_value = "/media/test disc"
+            ui.choose(True, folder=True)
+            release.set()
+            self.finish_title()
+            self.assertIsNone(ui.title)
+            ui.poll_title(100.1)
+            self.finish_title()
+            read.assert_called_with(ui.data, "/media/test disc", None)
+            self.assertTrue(ui.title)
+
+    def test_title_layout_focus_motion_and_high_contrast(self):
+        ui = self.ui
+        ui.set_title_art(launcher.title_images(ui.Pixbuf, self.art_result()))
+        ui.window.set_default_size(920, 650)
+        ui.window.set_size_request(920, 650)
+        ui.window.resize(920, 650)
+        ui.select("check_updates", reveal=True)
+        self.shot("test-title-layout.png")
+        self.assertTrue(ui.marker.get_visible() and ui.splatter.get_visible())
+        self.assertEqual(ui.title_label.get_allocation().x, ui.button_rects["primary"][0])
+        self.assertLess(ui.marker_y + 82, ui.footer.get_allocation().y)
+        self.assertEqual(ui.marker_x, ui.button_rects["check_updates"][0]-68)
+        ui.preview_motion = True
+        ui.reduced.set_active(False)
+        ui.start = time.monotonic()
+        ui.tick()
+        moving = ui.splatter.get_opacity()
+        ui.start -= .38
+        ui.tick()
+        self.assertNotEqual(moving, ui.splatter.get_opacity())
+        ui.reduced.set_active(True)
+        ui.tick()
+        fixed = ui.splatter.get_opacity()
+        ui.start -= .6
+        ui.tick()
+        self.assertEqual(fixed, ui.splatter.get_opacity())
+        with patch.object(ui.Gtk, "Settings") as settings:
+            settings.get_property.return_value = "HighContrast"
+            ui.theme_changed(settings)
+            self.assertFalse(ui.decorations.get_visible())
+            self.assertIsNone(ui.title)
+            self.assertTrue(ui.buttons["primary"].get_sensitive())
+
+    def test_managed_catalog_preferences_and_updates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fonts").symlink_to(PROJECT / "resources/fonts", target_is_directory=True)
+            state = root / "recompdata/launcher"
+            (state / "russian").mkdir(parents=True)
+            (state / "active.json").write_text("{}")
+            (state / "russian/active.json").write_text(json.dumps({"ui": {"Play": "Играть"}}))
+            ui = launcher.Launcher(root, preview=True)
+            try:
+                ui.preview_state("ready")
+                ui.tick()
+                self.assertEqual(ui.buttons["primary"].get_child().get_text(), "Играть")
+                self.assertTrue(ui.buttons["russian"].get_sensitive())
+                self.assertFalse(ui.buttons["check_updates"].get_visible())
+                with patch.object(ui, "run") as run:
+                    ui.startup(True)
+                    run.assert_called_once_with("status")
+                with patch.object(ui, "preview", False):
+                    ui.save_preference()
+                    ui.check_updates()
+                    self.assertIsNone(ui.update_check)
+                self.assertTrue((state / "linux-ui.json").is_file())
+                self.assertFalse((root / "launcher").exists())
+            finally:
+                ui.window.destroy()
+
     def test_language_switch_updates_existing_controls(self):
         with tempfile.TemporaryDirectory() as folder:
             self.ui.localization.root=Path(folder)
@@ -320,7 +554,7 @@ class GtkTests(unittest.TestCase):
             self.shot("launcher-%dx%d.png"%(width,height))
             self.assertEqual((ui.width,ui.height),(width,height))
             self.assertLessEqual(ui.footer.get_allocation().y+ui.footer.get_allocation().height,height)
-            for name in ("primary","iso","game_folder","update","refresh","folder","log","check_updates"):
+            for name in ("primary","iso","game_folder","update","refresh","russian","folder","log","check_updates"):
                 self.assertTrue(ui.buttons[name].get_can_focus())
                 ui.buttons[name].grab_focus()
                 self.assertIs(ui.window.get_focus(),ui.buttons[name])
@@ -430,6 +664,70 @@ class GtkTests(unittest.TestCase):
                     self.assertEqual(ui.brushes["release"].get_opacity(), 0)
         self.assertIs(ui.update_status.get_parent(), ui.details)
         self.assertTrue(ui.update_status.get_line_wrap())
+
+    def test_language_menu_and_recovery(self):
+        ui = self.ui
+        control = ui.buttons["russian"]
+        ui.preview_state("fresh")
+        self.assertFalse(control.get_sensitive())
+        ui.preview_state("ready")
+        self.assertTrue(control.get_sensitive())
+        with patch.object(ui.Gtk.Menu, "popup_at_widget") as popup, patch.object(ui, "run") as run, patch.object(ui, "choose") as choose:
+            control.clicked()
+            popup.assert_called_once()
+            download, local, remove = ui.pack_menu.get_children()
+            download.activate()
+            run.assert_called_once_with("install-russian")
+            local.activate()
+            choose.assert_called_once_with(False, pack=True)
+            remove.activate()
+            run.assert_called_with("remove-russian")
+        with patch.object(launcher, "Worker") as factory, patch.object(ui, "preview", False):
+            worker = factory.return_value
+            worker.cancel_time, worker.handoff_ready = None, False
+            for action, outcome in (("install-russian", dict(error="Network unavailable", exit_code=1)),
+                                    ("install-russian", dict(result=dict(ok=True, ready=True), exit_code=0)),
+                                    ("remove-russian", dict(requested_cancel=True, exit_code=2))):
+                worker.action = action
+                ui.run(action)
+                self.assertFalse(control.get_sensitive())
+                ui.event(dict(event="finished", **outcome))
+                self.assertTrue(control.get_sensitive())
+                self.assertEqual(ui.buttons["primary"].get_label(), "Play")
+
+    def test_russian_catalog_changes_apply_without_restarting(self):
+        ui = self.ui
+        texts = {"Play": "Играть", "Ready to return.": "Можно возвращаться.",
+                 "Download and install": "Скачать и установить", "Install from local ZIP…": "Установить из ZIP…",
+                 "Remove": "Удалить", "Russian translation installed.": "Русский перевод установлен."}
+        source = PROJECT / "localization/ru/ui.json"
+        catalog = json.loads(source.read_bytes()) if source.is_file() else texts
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ui, "preview", False), patch.object(launcher, "Worker") as factory:
+            ui.localization.root = Path(tmp)
+            (Path(tmp) / "settings.toml").write_text("language = 1\n")
+            marker = Path(tmp) / "launcher/russian/active.json"
+            marker.parent.mkdir(parents=True)
+            worker = factory.return_value
+            worker.cancel_time, worker.handoff_ready = None, False
+            for install in (True, False):
+                worker.action = "install-russian" if install else "remove-russian"
+                ui.run(worker.action)
+                if install:
+                    marker.write_text(json.dumps({"ui": catalog}), encoding="utf-8")
+                else:
+                    marker.unlink()
+                message = "Russian translation installed." if install else "Russian translation removed."
+                ui.event(dict(event="finished", exit_code=0, result=dict(ok=True, ready=True, message=message)))
+                expected = texts if install else {}
+                self.assertEqual(ui.heading.get_text(), expected.get("Ready to return.", "Ready to return."))
+                self.assertEqual(ui.description.get_text(), expected.get(message, message))
+                self.assertEqual(ui.buttons["primary"].get_child().get_text(), expected.get("Play", "Play"))
+                with patch.object(ui.Gtk.Menu, "popup_at_widget"):
+                    ui.buttons["russian"].clicked()
+                    self.assertEqual([item.get_label() for item in ui.pack_menu.get_children()],
+                                     [expected.get(label, label) for label in ("Download and install", "Install from local ZIP…", "Remove")])
+                if install:
+                    self.shot("launcher-russian.png")
 
     def begin_install(self):
         ui = self.ui
@@ -558,7 +856,7 @@ class GtkTests(unittest.TestCase):
         ui.preview = False
         try:
             with tempfile.TemporaryDirectory(prefix="gtk-diagnostics-") as temporary:
-                ui.root = Path(temporary)
+                ui.root = ui.data = Path(temporary)
                 for enabled in (False, True):
                     ui.diagnostics.set_active(enabled)
                     for action in ("status", "prepare", "check", "launch"):
@@ -568,6 +866,7 @@ class GtkTests(unittest.TestCase):
                             self.assertEqual(worker.call_args.kwargs["diagnostics"], enabled and action == "launch")
                             worker.return_value.thread.start.assert_called_once()
                             self.assertFalse(ui.diagnostics.get_sensitive())
+                            self.assertEqual(ui.diagnostics.get_active(), enabled and action != "launch")
                         ui.worker = None
                 ui.save_preference()
                 saved = json.loads((ui.root/"launcher/linux-ui.json").read_text())

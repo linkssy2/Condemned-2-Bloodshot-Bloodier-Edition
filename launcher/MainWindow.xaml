@@ -56,6 +56,33 @@
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style x:Key="NativeMenu" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontSize" Value="29"/><Setter Property="Foreground" Value="#B9B3AF"/>
+      <Setter Property="Height" Value="42"/><Setter Property="Padding" Value="0,0,12,0"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Grid x:Name="Frame" Background="Transparent">
+          <Grid Margin="{TemplateBinding Padding}">
+            <Image x:Name="Blood" Source="{DynamicResource NativeSplatter}" Stretch="Fill" HorizontalAlignment="Left"
+                   Width="192" Height="84" Margin="-20,-21,0,-21" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.22,0.5">
+              <Image.RenderTransform><ScaleTransform/></Image.RenderTransform>
+            </Image>
+            <Image x:Name="Underline" Source="{DynamicResource NativeBrush}" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                   Width="286" Height="20" Opacity="0.22" Margin="-8,0,0,-3" IsHitTestVisible="False"/>
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+              <ContentPresenter RecognizesAccessKey="True"/>
+            </Viewbox>
+          </Grid>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.8"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.48"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="NativePrimary" TargetType="Button" BasedOn="{StaticResource NativeMenu}">
+      <Setter Property="Padding" Value="58,0,12,0"/>
+    </Style>
     <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="8"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
         <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" ViewportSize="{TemplateBinding ViewportSize}" Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
@@ -68,6 +95,7 @@
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#B7ADA1"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="5,2"/></Style>
   </Window.Resources>
   <Grid x:Name="Surface" Background="#080605" ClipToBounds="True">
+    <Grid x:Name="CoverLayer" IsHitTestVisible="False">
     <Image Source="{DynamicResource MenuBackground}" Stretch="Fill" Opacity="0.9" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5"><Image.RenderTransform><ScaleTransform ScaleX="-1"/></Image.RenderTransform></Image>
     <Grid IsHitTestVisible="False"><Grid.ColumnDefinitions><ColumnDefinition Width="0.4*"/><ColumnDefinition Width="0.6*"/></Grid.ColumnDefinitions>
       <Image Grid.Column="1" x:Name="CoverArt" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" Opacity="0.9" AutomationProperties.Name="Condemned 2 Bloodshot cover art"/>
@@ -78,28 +106,37 @@
     <Rectangle IsHitTestVisible="False"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#30000000" Offset="0"/><GradientStop Color="#00000000" Offset="0.55"/><GradientStop Color="#E5080605" Offset="1"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
     <Canvas x:Name="Grain" Opacity="0.14" IsHitTestVisible="False"/>
     <Rectangle x:Name="CoverLight" Opacity="0.04" IsHitTestVisible="False"><Rectangle.Fill><RadialGradientBrush Center="0.8,0.6" GradientOrigin="0.8,0.6" RadiusX="0.6" RadiusY="0.7"><GradientStop Color="#FFE8C7" Offset="0"/><GradientStop Color="#00FFE8C7" Offset="1"/></RadialGradientBrush></Rectangle.Fill></Rectangle>
-    <Grid>
+    </Grid>
+    <Grid x:Name="NativeLayer" IsHitTestVisible="False" Visibility="Collapsed">
+      <Image x:Name="NativeWallpaper" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#7B000000" Offset="0"/><GradientStop Color="#57000000" Offset="0.35"/><GradientStop Color="#00000000" Offset="0.61"/>
+      </LinearGradientBrush></Rectangle.Fill></Rectangle>
+    </Grid>
+    <Grid x:Name="Layout">
       <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="118"/><RowDefinition Height="*"/><RowDefinition Height="104"/></Grid.RowDefinitions>
       <Border x:Name="TitleBar" Background="#77000000">
-        <Grid><TextBlock Text="Condemned 2 Bloodshot: Bloodier Edition" Margin="22,0,100,0" VerticalAlignment="Center" Foreground="#A49B90" FontSize="11"/>
+        <Grid><TextBlock x:Name="BarCaption" Text="Condemned 2 Bloodshot: Bloodier Edition" Margin="22,0,100,0" VerticalAlignment="Center" Foreground="#A49B90" FontSize="11"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="MinimizeButton" Content="—" Width="43" Padding="0" HorizontalContentAlignment="Center" ToolTip="Minimize" AutomationProperties.Name="Minimize launcher"/>
             <Button x:Name="CloseButton" Content="×" FontSize="22" Width="43" Padding="0" HorizontalContentAlignment="Center" ToolTip="Close" AutomationProperties.Name="Close launcher"/>
           </StackPanel>
         </Grid>
       </Border>
-      <Grid Grid.Row="2" Margin="52,0,0,14">
+      <Grid x:Name="NativeHeader" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False">
+        <TextBlock Text="Condemned 2 Bloodshot: Bloodier Edition" FontSize="24" Foreground="#E6DBD1" Margin="0,2,0,0" VerticalAlignment="Top"/>
+        <Rectangle Fill="#B86F291B" Height="1" Margin="0,0,0,22" VerticalAlignment="Bottom"/>
+      </Grid>
+      <Grid x:Name="MenuArea" Grid.Row="2" Margin="52,0,0,14">
         <Grid.ColumnDefinitions><ColumnDefinition Width="0.42*"/><ColumnDefinition Width="0.58*"/></Grid.ColumnDefinitions>
-        <Grid Margin="0,0,22,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <StackPanel>
+        <Grid Margin="0,0,22,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Button x:Name="PrimaryButton" Content="Prepare game" Style="{StaticResource PrimaryMenu}" IsDefault="True" AutomationProperties.Name="Prepare game"/>
-            <Grid Margin="58,0,15,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid x:Name="HintRow" Grid.Row="1" Margin="58,0,15,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock x:Name="ActionHint" Text="Prepare your copy once to begin." Foreground="#B9A99A" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
               <Button x:Name="CancelButton" Grid.Column="1" Content="_Cancel" Visibility="Collapsed" Padding="10,2" MinHeight="28"/>
             </Grid>
-          </StackPanel>
-          <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="58,0,12,0">
-            <StackPanel>
+          <ScrollViewer x:Name="DetailsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="58,0,12,0">
+            <StackPanel x:Name="DetailsItems">
               <Border x:Name="ErrorPanel" BorderBrush="#A63826" BorderThickness="2,0,0,0" Background="#B82A0D09" Padding="12,10" Margin="0,0,0,13" Visibility="Collapsed"><StackPanel><TextBlock Text="Unable to continue" FontSize="19" Foreground="#EBAF91"/><TextBlock x:Name="ErrorMessage" FontSize="13" Foreground="#E4D4C5" Margin="0,4,0,0" LineHeight="18"/></StackPanel></Border>
               <Border x:Name="ProgressPanel" BorderBrush="#9D3E2A" BorderThickness="2,0,0,0" Padding="12,0,0,0" Margin="0,0,0,15" Visibility="Collapsed">
                 <StackPanel><DockPanel><TextBlock x:Name="StageLabel" Text="Checking files" Foreground="#D8B49A" FontSize="15"/><TextBlock x:Name="ProgressLabel" FontSize="13" HorizontalAlignment="Right" Foreground="#DFC7B3"/></DockPanel>
@@ -107,19 +144,20 @@
                   <TextBlock x:Name="ProgressMessage" Text="Checking your files…" FontSize="13" Foreground="#C0AD9B" LineHeight="18"/>
                 </StackPanel>
               </Border>
-              <StackPanel Margin="0,4,0,13">
+              <StackPanel x:Name="DiscGroup" Margin="0,4,0,13">
                 <Button x:Name="BrowseIsoButton" Content="_Choose ISO" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Choose your Xbox 360 disc image"/>
                 <Button x:Name="BrowseGameFolderButton" Content="Choose game _folder" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Choose the extracted folder containing default.xex."/>
                 <TextBlock x:Name="IsoName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="IsoDetail" Text="Xbox 360 ISO or extracted game folder" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/>
               </StackPanel>
-              <Image Source="{DynamicResource MenuRule}" Stretch="Fill" Height="3" Opacity="0.6"/>
-              <StackPanel Margin="0,13,0,10">
+              <Image x:Name="SourceDivider" Source="{DynamicResource MenuRule}" Stretch="Fill" Height="3" Opacity="0.6"/>
+              <StackPanel x:Name="TitleUpdateGroup" Margin="0,13,0,10">
                 <Button x:Name="BrowseUpdateButton" Content="Choose title _update" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Choose your title update package"/>
                 <TextBlock x:Name="UpdateName" Text="Looking in assets…" FontSize="13" Foreground="#C6B6A5" Margin="2,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock x:Name="UpdateDetail" Text="Required game update" FontSize="12" Foreground="#9E9386" Margin="2,2,0,0"/>
               </StackPanel>
               <Button x:Name="RefreshButton" Content="_Refresh files" Style="{StaticResource SecondaryMenu}"/>
-              <TextBlock Text="ISO, extracted game folder and update are found automatically in assets." Style="{StaticResource Muted}" Margin="2,0,0,0"/>
-              <StackPanel Margin="0,6,0,0">
+              <TextBlock x:Name="ScanHint" Text="ISO, extracted game folder and update are found automatically in assets." Style="{StaticResource Muted}" Margin="2,0,0,0"/>
+              <StackPanel x:Name="ExtrasGroup" Margin="0,6,0,0">
+                <Button x:Name="RussianButton" Content="Russian / Русский" Style="{StaticResource SecondaryMenu}" IsEnabled="False"/>
                 <Button x:Name="CheckUpdatesButton" Content="Chec_k for updates" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Check GitHub for Bloodier Edition updates"/>
                 <Button x:Name="ReleaseButton" Content="_View release" Visibility="Collapsed" Style="{StaticResource SecondaryMenu}"/>
                 <Button x:Name="InstallUpdateButton" Content="_Install update" Visibility="Collapsed" Style="{StaticResource SecondaryMenu}" AutomationProperties.Name="Download and install the verified update"/>
@@ -136,7 +174,7 @@
           <TextBlock x:Name="StatusLabel" Text="Checking" FontSize="14" Foreground="#BA4B37" VerticalAlignment="Center" Margin="0,0,18,0"/>
           <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="Heading" Text="Return to the scene." FontSize="16"/><TextBlock x:Name="Description" Text="Checking the files beside your launcher…" FontSize="12" Foreground="#ACA091"/></StackPanel>
         </Grid>
-        <TextBlock Grid.Row="2" Text="Version 0.4.9" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
+        <TextBlock Grid.Row="2" Text="Version 0.5.0" Margin="29,0" FontSize="12" Foreground="#ACA091" VerticalAlignment="Center"/>
         <Grid Grid.Row="3" Margin="22,0"><StackPanel Orientation="Horizontal"><CheckBox x:Name="ReduceMotion" Content="Reduce motion" VerticalAlignment="Center" ToolTip="Pause decorative animation; preparation progress remains accurate"/><CheckBox x:Name="DiagnosticRun" Content="_Diagnostic run" Margin="18,0,0,0" VerticalAlignment="Center" IsChecked="False" ToolTip="Record troubleshooting logs and enable frame captures for this launch." AutomationProperties.Name="Diagnostic run"/></StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="FolderButton" Content="Open _folder" FontSize="13" Padding="11,1" MinHeight="25"/><Button x:Name="LogButton" Content="View _log" FontSize="13" Padding="11,1" MinHeight="25"/></StackPanel>
         </Grid>

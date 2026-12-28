@@ -2,7 +2,9 @@
 
 These authored PlayStation and Nintendo button sheets use the game's worn, shaded controller-button presentation. They are presentation artwork, not playable game data. Each transparent RGBA PNG is a 4 by 4 sheet.
 
-The PlayStation sheet uses physical south/east/west/north Cross/Circle/Square/Triangle buttons. Its Back action uses a Share/Create symbol, because SDL maps that physical button to Back; the touchpad is not used. Nintendo's corresponding physical positions are B/A/Y/X. The game's Xbox glyphs remain native.
+The PlayStation sheet uses physical south/east/west/north Cross/Circle/Square/Triangle buttons. Nintendo's corresponding physical positions are B/A/Y/X. The game's Xbox glyphs remain native.
+
+The converter generates two DualSense symbols in place of the sheet's third-row Options and Share cells. Options has three bars above a right-leaning button. Create has three rays above a left-leaning button. SDL maps these buttons to Start and Back, so the game continues to use `PS_Options` and `PS_Back` for the title and objectives. The touchpad is unused.
 
 Image generation receipts, 2026-11-29:
 

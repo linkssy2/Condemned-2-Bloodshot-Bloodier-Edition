@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace Condemned2
@@ -35,10 +36,47 @@ namespace Condemned2
             Check(task.IsCompleted, "worker finished without deadlocking stdout or the dispatcher"); task.GetAwaiter().GetResult();
         }
         static void Mode(string name) { File.WriteAllText(Path.Combine(fixture,"fake-mode.txt"),name); }
+        static string Png(int width, int height) {
+            var image=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,new byte[width*height*4],width*4);
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using(var bytes=new MemoryStream()) {encoder.Save(bytes); return Convert.ToBase64String(bytes.ToArray());}
+        }
+        static int TitleWorker(string[] args, string root) {
+            File.AppendAllText(Path.Combine(root,"title-calls.txt"), String.Join(" ",args)+"\n");
+            if(File.Exists(Path.Combine(root,"malformed"))) { Console.Write("broken"); return 0; }
+            string python=Environment.GetEnvironmentVariable("C2_TEST_TITLE_PYTHON");
+            if(!String.IsNullOrEmpty(python)) {
+                string project=Environment.GetEnvironmentVariable("C2_TEST_TITLE_PROJECT");
+                var command="-B "+Launcher.Quote(Path.Combine(project,"launcher","title_art.py"));
+                for(int i=2; i<args.Length; ++i) command+=" "+Launcher.Quote(args[i]);
+                using(var child=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(python,command) {
+                    UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true
+                })) {Console.Write(child.StandardOutput.ReadToEnd()); child.WaitForExit();return child.ExitCode;}
+            }
+            int s=Array.IndexOf(args,"--source"), t=Array.IndexOf(args,"--stamp");
+            bool found=s>0 && Directory.Exists(args[s+1]) && !File.Exists(Path.Combine(args[s+1],"Layer01.Arch02"));
+            string stamp=new string(found ? 'a' : 'b',64);
+            if(t>0 && args[t+1]==stamp) return 0;
+            var row=Row("stamp",stamp);
+            if(found) {
+                row["background"]=Png(1280,720);row["marker"]=Png(128,128);
+                row["brush"]=Png(256,64);row["rule"]=Png(256,32);row["splatter"]=Png(256,128);
+            }
+            Console.WriteLine(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(row)); return 0;
+        }
         static int FakeWorker(string[] args) {
             int r=Array.IndexOf(args,"--root"), c=Array.IndexOf(args,"--cancel-file");
+            if(args.Length>1 && Path.GetFileName(args[1])=="title_art.py") return TitleWorker(args,args[r+1]);
             string root=args[r+1], mode=File.ReadAllText(Path.Combine(root,"fake-mode.txt"));
             Console.OutputEncoding=new UTF8Encoding(false);
+            if ((mode=="diagnostic") != (Array.IndexOf(args,"--diagnostics")>=0)) return 11;
+            if (mode=="managed") {
+                string data=Path.Combine(root,"recompdata");
+                if (Environment.GetEnvironmentVariable("RECOMPLAUNCHER")!="1" ||
+                    Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")!=data ||
+                    c<0 || Path.GetDirectoryName(args[c+1])!=Path.Combine(data,"launcher")) return 10;
+            }
             if (mode=="cancel") {
                 Console.WriteLine("{\"event\":\"progress\",\"phase\":\"extracting\",\"progress\":0.1,\"message\":\"Reading fixture\"}");
                 for (int i=0;i<1000 && !File.Exists(args[c+1]);++i) Thread.Sleep(10);
@@ -54,6 +92,63 @@ namespace Condemned2
             Console.WriteLine("{\"event\":\"result\",\"ok\":true,\"ready\":true,\"cancelled\":false,\"message\":\"Fixture ready\"}");
             if (mode=="duplicate") Console.WriteLine("{\"event\":\"result\",\"ok\":true,\"ready\":true}");
             return mode=="bad-exit" ? 5 : 0;
+        }
+
+        static void VerifyTitle(string extracted) {
+            var title=new Launcher(fixture,true);
+            string project=Environment.GetEnvironmentVariable("C2_TEST_TITLE_PROJECT");
+            string source=String.IsNullOrEmpty(project) ? extracted : Path.Combine(project,"assets");
+            string calls=Path.Combine(fixture,"title-calls.txt");
+            Pump(title.RefreshTitle(null,true));
+            Check(!title.NativeTitle && Find<Grid>(title,"CoverLayer").Visibility==Visibility.Visible,"empty source keeps embedded cover");
+            string state=Path.Combine(fixture,"launcher"), active=Path.Combine(state,"active.json");
+            Directory.CreateDirectory(state);
+            File.WriteAllText(active,"{malformed");
+            Pump(title.RefreshTitle(source,true));
+            Check(title.NativeTitle && Find<Grid>(title,"CoverLayer").Visibility==Visibility.Collapsed,"valid selected source wins over malformed active metadata");
+            Check(Find<Image>(title,"NativeWallpaper").Stretch==Stretch.UniformToFill,"native wallpaper fills without stretching");
+            var original=Find<Image>(title,"NativeWallpaper").Source;
+            Check(((BitmapSource)original).PixelWidth==1280 && Find<Grid>(title,"NativeHeader").Visibility==Visibility.Visible,"native header with full background");
+            Pump(title.RefreshTitle(source,false));
+            Check(File.ReadAllLines(calls).Length==2,"unchanged timer tick does not spawn Python");
+            Pump(title.RefreshTitle(source,true));
+            Check(File.ReadAllLines(calls)[2].Contains("--stamp ") && original==Find<Image>(title,"NativeWallpaper").Source,"refresh sends stamp and retains decoded textures");
+            File.Delete(active);
+            Directory.Delete(state);
+            title.RenderSnapshot(Path.Combine(fixture,"native-ready.png"),"ready");
+            title.PreviewSelection("RussianButton");
+            title.RenderCurrentSnapshot(Path.Combine(fixture,"native-russian.png"),920,650);
+            var menu=Find<Grid>(title,"Surface");
+            var heading=Find<Grid>(title,"NativeHeader");
+            var scroll=Find<ScrollViewer>(title,"DetailsScroll");
+            var row=Find<Button>(title,"RussianButton");
+            Check(Math.Abs(heading.TranslatePoint(new Point(),menu).X-row.TranslatePoint(new Point(),menu).X)<2,"native heading and labels align");
+            Check(row.TranslatePoint(new Point(0,row.ActualHeight),scroll).Y<=scroll.ActualHeight,"native Russian action visible at minimum size");
+            Find<CheckBox>(title,"ReduceMotion").IsChecked=false;
+            title.PreviewMotion(true); title.PreviewSelection("BrowseIsoButton");
+            var isoButton=Find<Button>(title,"BrowseIsoButton");
+            var stain=(Image)isoButton.Template.FindName("Blood",isoButton);
+            Check(((ScaleTransform)stain.RenderTransform).HasAnimatedProperties==SystemParameters.ClientAreaAnimation,"animated selection uses native splatter");
+            Find<CheckBox>(title,"ReduceMotion").IsChecked=true;
+            Check(!((ScaleTransform)stain.RenderTransform).HasAnimatedProperties,"reduced motion freezes native splatter");
+            title.PreviewMotion(false);
+            title.RenderSnapshot(Path.Combine(fixture,"native-preparing.png"),"preparing",920,650);
+            title.RenderSnapshot(Path.Combine(fixture,"native-error.png"),"error",920,650);
+            title.SetTitle(null,true);
+            Check(!title.NativeTitle && Find<Grid>(title,"CoverLayer").Visibility==Visibility.Hidden,"contrast mode hides artwork");
+            Pump(title.RefreshTitle(null,true));
+            title.RenderSnapshot(Path.Combine(fixture,"native-removed.png"),"ready");
+            Check(!title.NativeTitle && Find<Grid>(title,"CoverLayer").Visibility==Visibility.Visible,"source removal restores the cover");
+            string damaged=Path.Combine(fixture,"damaged disc");
+            Directory.CreateDirectory(damaged);
+            File.WriteAllText(Path.Combine(damaged,"Layer01.Arch02"),"truncated");
+            Pump(title.RefreshTitle(damaged,false));
+            Check(!title.NativeTitle,"unreadable archive keeps the cover");
+            Pump(title.RefreshTitle(source,false));
+            Check(title.NativeTitle,"disc recovery works without a restart");
+            File.WriteAllText(Path.Combine(fixture,"malformed"),"");
+            Pump(title.RefreshTitle(source,true));
+            Check(!title.NativeTitle && title.Ready,"malformed optional art cannot disable Play");
         }
 
         [STAThread]
@@ -81,6 +176,8 @@ namespace Condemned2
                 Find<CheckBox>(ui,"DiagnosticRun").IsChecked=true;
                 Check(Find<CheckBox>(new Launcher(fixture,true),"DiagnosticRun").IsChecked==false,"diagnostic selection is not persisted");
                 ui.PreviewState("ready");
+                var packMenu=ui.RussianMenu();
+                Check(packMenu.Items.Count==3 && packMenu.PlacementTarget==Find<Button>(ui,"RussianButton"),"Russian menu has three actions at its button");
                 ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","Version 0.2 is available.","url",Launcher.ReleasePage+"/tag/v0.2"));
                 Check(ui.Ready && !ui.Busy,"update notification preserves prepared state");
                 Check(Find<Button>(ui,"ReleaseButton").Visibility==Visibility.Visible,"verified newer release can be opened");
@@ -136,6 +233,7 @@ namespace Condemned2
                     var view=new Launcher(fixture,true); view.PreviewState(state);
                     Check(view.Busy==(state=="preparing"),state+" busy state");
                     Check(view.Ready==(state=="ready"),state+" ready state");
+                    Check(Find<Button>(view,"RussianButton").IsEnabled==(state=="ready"),state+" language menu availability");
                     Check(Find<Button>(view,"PrimaryButton").IsEnabled==(state!="preparing"),state+" action availability");
                     Check(Find<Button>(view,"CancelButton").Visibility==(state=="preparing"?Visibility.Visible:Visibility.Collapsed),state+" cancel visibility");
                     Check(Find<Border>(view,"ErrorPanel").Visibility==(state=="error"?Visibility.Visible:Visibility.Collapsed),state+" error visibility");
@@ -226,6 +324,11 @@ namespace Condemned2
                 var folderWorker=Launcher.Worker(fixture,"prepare",extracted,@"E:\title update",null);
                 Check(folderWorker.Arguments.Contains(" --game-folder "+Launcher.Quote(extracted)) && !folderWorker.Arguments.Contains(" --iso "),"folder selection uses the quoted game-folder option");
                 Check(folderWorker.Arguments.Contains(" --tu "+Launcher.Quote(@"E:\title update")),"folder preparation retains the title update");
+                string pack=Path.Combine(fixture,"Russian pack.zip");
+                var packWorker=Launcher.Worker(fixture,"install-russian",extracted,"old update",null,true,pack);
+                Check(packWorker.Arguments.EndsWith(" install-russian "+Launcher.Quote("--pack="+pack)), "ZIP path stays one argument without disc or diagnostics");
+                foreach (string action in new[]{"install-russian","remove-russian"})
+                    Check(Launcher.Worker(fixture,action,"old iso","old update",null,true).Arguments.EndsWith(" "+action),"clean language action "+action);
                 Check(!Launcher.Worker(fixture,"launch",null,null,null).Arguments.Contains("--diagnostics"),"ordinary Play has no diagnostic option");
                 Check(Launcher.Worker(fixture,"launch",null,null,null,true).Arguments.EndsWith(" --diagnostics"),"checked diagnostic run reaches game launch");
                 foreach(string action in new[]{"status","check","prepare"})
@@ -235,6 +338,8 @@ namespace Condemned2
                 Check(worker.FileName==Path.Combine(fixture,"payload","python","python.exe"),"legacy package worker remains supported");
                 Directory.CreateDirectory(Path.Combine(fixture,"support"));
                 Directory.Move(Path.Combine(fixture,"payload"),Path.Combine(fixture,"support","payload"));
+                File.WriteAllText(Path.Combine(fixture,"support","payload","title_art.py"),"fixture only");
+                VerifyTitle(extracted);
                 var organized=Launcher.Worker(fixture,"status",null,null,null);
                 File.WriteAllText(Path.Combine(fixture,"support","payload","release_install.py"),"fixture only");
                 var install=Launcher.InstallWorker(fixture,"0.3",Path.Combine(fixture,"launcher","cancel-fixture"));
@@ -269,6 +374,8 @@ namespace Condemned2
                     Check(!live.Busy && live.Ready==(mode=="ready"),"worker result/recovery "+mode);
                     Check(Find<Button>(live,"BrowseIsoButton").IsEnabled && Find<Button>(live,"PrimaryButton").IsEnabled,"worker returns controls "+mode);
                 }
+                var failures=Directory.GetFiles(Path.Combine(fixture,".launcher"),"launcher-*.log");
+                Check(failures.Length==4 && Array.Exists(failures,path=>File.ReadAllText(path).Contains("stderr: Retained worker failure")),"status logs only failures and preserves stderr");
                 Mode("cancel"); Task cancellation=live.Run("prepare");
                 Check(live.Busy && !Find<Button>(live,"PrimaryButton").IsEnabled,"prepare owns controls");
                 Check(!Find<CheckBox>(live,"DiagnosticRun").IsEnabled,"diagnostic option cannot change during operation");
@@ -276,12 +383,12 @@ namespace Condemned2
                 Check(!Find<Button>(live,"CancelButton").IsEnabled,"cancel sent only once"); Pump(cancellation);
                 Check(!live.Busy && !live.Ready && Find<Button>(live,"PrimaryButton").IsEnabled,"cancel safely returns retry");
                 Check(Directory.GetFiles(Path.Combine(fixture,".launcher"),"cancel-*").Length==0,"owned cancellation token cleaned");
-                Check(Directory.GetFiles(Path.Combine(fixture,".launcher"),"launcher-*.log").Length==7,"each worker raw log retained");
+                Check(Directory.GetFiles(Path.Combine(fixture,".launcher"),"launcher-*.log").Length==5,"cancelled preparation retains a recovery log");
                 Directory.Move(Path.Combine(fixture,".launcher"),Path.Combine(fixture,"launcher"));
                 var renamed=new Launcher(fixture);
                 Check(Find<CheckBox>(renamed,"ReduceMotion").IsChecked==true,"renamed folder preserves preferences");
                 Mode("ready"); Pump(renamed.Run("status"));
-                Check(renamed.Ready && Directory.GetFiles(Path.Combine(fixture,"launcher"),"launcher-*.log").Length==8,"worker logs use renamed state folder");
+                Check(renamed.Ready && Directory.GetFiles(Path.Combine(fixture,"launcher"),"launcher-*.log").Length==5,"successful status leaves existing logs alone");
                 Check(!Directory.Exists(Path.Combine(fixture,".launcher")),"renamed state never recreates dot folder");
                 renamed.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
                 Mode("failure"); Pump(renamed.Run("install-update"));
@@ -290,6 +397,14 @@ namespace Condemned2
                 Check(!Find<Button>(renamed,"CheckUpdatesButton").IsEnabled && !Find<Button>(renamed,"InstallUpdateButton").IsEnabled,"update owns check and install controls");
                 Find<Button>(renamed,"CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(updateCancellation);
                 Check(renamed.Ready && !renamed.Busy,"cancelled update preserves existing Play state");
+                Mode("failure"); Pump(renamed.Run("install-russian"));
+                Check(renamed.Ready && Find<Button>(renamed,"PrimaryButton").Content.ToString()=="Play","download failure preserves Play");
+                Mode("ready"); Pump(renamed.Run("install-russian",pack));
+                Check(renamed.Ready && Find<Button>(renamed,"RussianButton").IsEnabled,"retry with a ZIP keeps translation menu available");
+                Mode("cancel"); var removal=renamed.Run("remove-russian");
+                Check(!Find<Button>(renamed,"RussianButton").IsEnabled,"translation actions cannot overlap");
+                Find<Button>(renamed,"CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(removal);
+                Check(renamed.Ready && !renamed.Busy,"cancelled removal preserves Play");
                 var hint=Find<TextBlock>(renamed,"ActionHint");
                 Check(hint.Text=="Launches your prepared copy.","regular packages retain the original Play hint");
                 string mpFolder=Path.Combine(fixture,"support","payload","multiplayer");
@@ -300,8 +415,20 @@ namespace Condemned2
                 Check(play.IsDefault && play.IsEnabled && play.Content.ToString()=="Play" && renamed.Window.FindName("MultiplayerButton")==null,"community package keeps one default Play button");
                 string englishHint=hint.Text;
                 Check(englishHint.Contains("Multiplayer") && englishHint.Contains("Home or F10") && englishHint.Contains("IP and gamertag"),"community help explains sign-in and relay disclosure");
+                string stateFolder=Path.Combine(fixture,"launcher");
+                int beforePlay=Directory.GetFiles(stateFolder,"launcher-*.log").Length;
+                var diagnostic=Find<CheckBox>(renamed,"DiagnosticRun");
+                diagnostic.IsChecked=true;
+                Pump(renamed.Run("check"));
+                Check(diagnostic.IsChecked==true && Directory.GetFiles(stateFolder,"launcher-*.log").Length==beforePlay,"check stays quiet without consuming diagnostic choice");
+                Mode("diagnostic"); Pump(renamed.Run("launch"));
+                Check(renamed.Ready && diagnostic.IsChecked==false && Directory.GetFiles(stateFolder,"launcher-*.log").Length==beforePlay+1,"diagnostic Play records one run and clears the checkbox");
                 Mode("ready"); Pump(renamed.Run("launch"));
                 Check(renamed.Ready && !renamed.Busy && renamed.Window.WindowState==WindowState.Minimized,"normal Play works with community support present");
+                Check(Directory.GetFiles(stateFolder,"launcher-*.log").Length==beforePlay+1,"following normal Play stays quiet");
+                Mode("failure"); Pump(renamed.Run("launch"));
+                Check(!renamed.Ready && Directory.GetFiles(stateFolder,"launcher-*.log").Length==beforePlay+2,"failed normal Play retains a troubleshooting log");
+                Mode("ready"); Pump(renamed.Run("status"));
                 Directory.CreateDirectory(Path.Combine(fixture,"game"));
                 foreach(var choice in new[]{new[]{"5","Jugar"},new[]{"4","Jouer"},new[]{"6","Gioca"},new[]{"1","Play"}}) {
                     File.WriteAllText(Path.Combine(fixture,"game","settings.toml"),"language = "+choice[0]+"\n[other]\nlanguage = 99\n");
@@ -321,6 +448,60 @@ namespace Condemned2
                     button.Content="Try again";Check(button.Content.ToString()==Localization.Text("Try again"),"status changes translate immediately");
                     button.Content="Play";
                     Check(Localization.Text("85% / user-profile-123") == "85% / user-profile-123","runtime values and identifiers stay intact");
+                }
+                var russianText = new Dictionary<string,string> {
+                    {"Play", "Играть"}, {"Ready to return.", "Можно возвращаться."}, {"Play Condemned 2", "Играть в Condemned 2"},
+                    {"Download and install", "Скачать и установить"}, {"Install from local ZIP…", "Установить из ZIP…"}, {"Remove", "Удалить"}
+                };
+                string source = Path.Combine(Environment.CurrentDirectory,"localization","ru","ui.json");
+                string catalog = File.Exists(source) ? File.ReadAllText(source) :
+                    new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(russianText);
+                string marker = Path.Combine(fixture,"launcher","russian","active.json");
+                Directory.CreateDirectory(Path.GetDirectoryName(marker));
+                foreach(bool enabled in new[]{true,false}) {
+                    if (enabled) File.WriteAllText(marker,"{\"ui\":"+catalog+"}");
+                    else File.Delete(marker);
+                    Pump(renamed.Run(enabled ? "install-russian" : "remove-russian"));
+                    Check(play.Content.ToString()==(enabled ? russianText["Play"] : "Play"),"Play tracks installed translation immediately");
+                    Check(Find<TextBlock>(renamed,"Heading").Text==(enabled ? russianText["Ready to return."] : "Ready to return."),"heading tracks Russian catalog");
+                    Check(AutomationProperties.GetName(play)==(enabled ? russianText["Play Condemned 2"] : "Play Condemned 2"),"accessible Play name follows language pack");
+                    var menu = renamed.RussianMenu();
+                    int index=0;
+                    foreach(string key in new[]{"Download and install","Install from local ZIP…","Remove"})
+                        Check(((MenuItem)menu.Items[index++]).Header.ToString()==(enabled ? russianText[key] : key),"translated menu action "+key);
+                    if (enabled) new Launcher(fixture,true).RenderSnapshot(Path.Combine(fixture,"single-play-ru.png"),"ready",920,650);
+                }
+                string managedRoot=Path.Combine(fixture,"recompdata"), managedState=Path.Combine(managedRoot,"launcher");
+                string inheritedData=Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA");
+                Directory.CreateDirectory(Path.Combine(managedState,"russian"));
+                File.WriteAllText(Path.Combine(managedState,"active.json"),"{}");
+                Directory.CreateDirectory(Path.Combine(managedRoot,"game"));
+                File.WriteAllText(Path.Combine(managedRoot,"game","settings.toml"),"language = 5\n");
+                var managed=new Launcher(fixture);
+                Mode("managed"); Pump(managed.Run("status"));
+                var managedPlay=Find<Button>(managed,"PrimaryButton");
+                Check(managed.Ready && managedPlay.Content.ToString()=="Jugar","managed settings and backend share the same active game");
+                Check(Find<Button>(managed,"CheckUpdatesButton").Visibility==Visibility.Collapsed,"managed games leave updates to RecompLauncher");
+                Find<CheckBox>(managed,"ReduceMotion").IsChecked=true;
+                Check(File.Exists(Path.Combine(managedState,"ui.json")),"managed UI preferences follow the selected game");
+                File.WriteAllText(Path.Combine(managedRoot,"game","settings.toml"),"language = 1\n");
+                string managedMarker=Path.Combine(managedState,"russian","active.json");
+                File.WriteAllText(managedMarker,"{\"ui\":"+catalog+"}");
+                Pump(managed.Run("install-russian",pack));
+                Check(managedPlay.Content.ToString()=="Играть","managed Russian catalog is active");
+                File.Delete(managedMarker);
+                Pump(managed.Run("remove-russian"));
+                Check(managedPlay.Content.ToString()=="Play","managed Russian removal restores English");
+                Pump(managed.Run("launch"));
+                Check(managed.Ready && Directory.GetFiles(managedState,"launcher-*.log").Length==2,"managed status and Play stay quiet while both language changes keep logs");
+                Check(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")==inheritedData,"managed worker environment remains private");
+                foreach(string folder in new[]{"launcher",".launcher"}) {
+                    Directory.CreateDirectory(Path.Combine(fixture,folder));
+                    string standalone=Path.Combine(fixture,folder,"active.json");
+                    File.WriteAllText(standalone,"{}");
+                    Check(Launcher.DataDirectory(fixture)==fixture && Launcher.Worker(fixture,"status",null,null,null).EnvironmentVariables["RECOMPLAUNCHER_DATA"]==null,"standalone game takes precedence in "+folder);
+                    File.Delete(standalone);
+                    if(folder==".launcher") Directory.Delete(Path.Combine(fixture,folder));
                 }
                 Console.WriteLine("PASS "+checks+" launcher checks"); return 0;
             } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }

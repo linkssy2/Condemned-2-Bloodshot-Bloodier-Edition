@@ -1,6 +1,6 @@
 # Installation and saves
 
-[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.4.9.md)
+[Project home](../README.md) · [Controls](../CONTROLS.md) · [Release notes](RELEASE_NOTES_0.5.0.md)
 
 ## Windows requirements
 
@@ -23,11 +23,13 @@ For a removable drive, use a filesystem that supports files larger than 4 GB, su
 5. Choose **Prepare game**. Setup verifies the sources, extracts or copies the required files, applies the title update, prepares guest shaders, and builds the game code.
 6. Wait for preparation to finish, then choose **Play**.
 
+The launcher switches from the cover to the original menu artwork as soon as it can read the menu textures from your installed copy, ISO or extracted folder. You can add a source while the launcher is open. The artwork can appear before setup finishes. Use the **Play** button to tell when the game is ready.
+
 For a clean install, do not copy an old **assets/.installed** folder or old **launcher** installation metadata into the new folder. Supply your original ISO or complete extracted disc folder and matching title update, or select those originals from their existing location. Transfer your saves separately after preparation using the instructions below.
 
 Shader preparation is part of the launcher. There is no separate shader-preparation application to open. Graphics pipelines specific to your GPU, and combinations first encountered during gameplay, may still be created on first use.
 
-After preparation, **Condemned2.exe** starts the game directly. Keep that executable beside the launcher and the rest of the package.
+After preparation, both **Condemned2.exe** and **game/Condemned2.exe** run the same installation checks and multiplayer setup as **Play**. Keep the entire package together. To sign in, select **Multiplayer**, then press **F10** or **Home**.
 
 **Check for updates** contacts this project's GitHub releases page. When a newer compatible package is available with a verified download checksum, **Install update** downloads and verifies it, then restarts the launcher to replace package files and prepare the updated game. **View release** opens its release notes. Nothing is installed until you choose **Install update**; preparation and play do not require this optional check.
 
@@ -44,6 +46,18 @@ Successful imports no longer depend on the original folder for normal play or ru
 
 The setup backend also accepts **`--game-folder=/path/to/disc`** with **`--tu=/path/to/title-update`** for command-line preparation. **`--game-folder`** and **`--iso`** are mutually exclusive. Quote each complete argument when its path contains spaces; see the [headless entrypoints](RECOMPLAUNCHER.md#entrypoints-and-packaging).
 
+## Russian text and subtitles
+
+1. Prepare the game, close it and open the Bloodier Edition launcher. Scroll just below **Refresh files** and select **Russian / Русский**.
+2. Choose **Download and install** when the matching pack is available on GitHub. For a preview or an offline install, choose **Install from local ZIP…** and select **Condemned2-Russian.zip** without unpacking it.
+3. Start the game. The pack uses the Auto or English language slot. If another language is selected, choose **Options → Controls → Text language → Русский**. Enable **Subtitles** on the same page and apply the changes. In Russian, the path is **Настройки → Управление → Субтитры → Включено → Применить**.
+
+The translation covers menus, prompts and dialogue subtitles. The original voices and lettering embedded in images or video stay unchanged. This unofficial translation was created with AI assistance. The installer verifies the ZIP and builds the text and Cyrillic font changes locally using your prepared disc files. It preserves the original archives, saves and multiplayer changes.
+
+To restore English, close the game and select **Russian / Русский → Remove** (**Удалить**). If a later build requires a different language pack, install its matching ZIP or remove the old translation.
+
+With RecompLauncher, finish Easy Setup first. Open the Bloodier Edition launcher in the installed package to manage the language pack. When only the local **recompdata** installation is prepared, the launcher uses it automatically. When both standalone and managed games are prepared, it opens the standalone installation. See [managed installations](RECOMPLAUNCHER.md).
+
 ## Portable folder layout
 
 The Windows package uses this layout:
@@ -59,34 +73,45 @@ launcher/                        Installation state
 
 Move the **whole folder** together. Leave the installation-state folders in place. Older packages may use **.launcher** instead of **launcher**; do not create a second state folder by hand.
 
-The native Linux package keeps **Condemned2**, **hdd**, and **settings.toml** directly in the package root, alongside **BloodierEdition.sh**. Its **assets** and **launcher** folders serve the same purposes as on Windows. Keep its bundled **lib**, **compiler**, **payload**, and other support folders together.
+The [Linux AppImage](#experimental-native-linux) keeps its writable files in a separate data folder. Standalone installations default to `$XDG_DATA_HOME/Condemned2-BloodierEdition` or `~/.local/share/Condemned2-BloodierEdition`. RecompLauncher supplies its own data folder.
 
 <a id="upgrading-to-02"></a>
 <a id="upgrading-to-021"></a>
 <a id="upgrading-to-03"></a>
 <a id="upgrading-to-042"></a>
 
-## Upgrading to 0.4.9
+<a id="upgrading-to-049"></a>
+
+## Upgrading to 0.5.0
+
+### Native Linux
+
+The 0.4.9 launcher looks for the older Linux archive. Use **View release** to get the AppImage. Quit the game and launcher, back up the old installation, and preserve **hdd/** and **settings.toml**. To reuse installed game data, open a terminal in the old folder containing **BloodierEdition.sh** and run the following commands. Adjust the download path as needed.
+
+```sh
+chmod +x ~/Downloads/Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
+C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
+```
+
+Choose **Prepare game**. Keep using that absolute data path in `C2_DATA` on each launch, including in shortcuts. Verify your saved checkpoint before removing the backup. To revert, close the game, restore the backup and run the old launcher. For a managed installation, use RecompLauncher to update.
+
+### Windows
 
 **Wine and Proton.** If the updater rejects a redirected drive or home folder, use the manual steps below. The updated Windows setup checks Linux mount points above the launcher folder and still rejects links inside the package.
 
-From 0.4.8, use **Check for updates → Install update** once the release is published. Back up saves and settings first. The launcher verifies the package, restarts, and prepares the new runtime in the existing folder. A local test archive will not appear in the public update checker.
+On Windows, use the 0.4.9 launcher and choose **Check for updates → Install update** once the release is published. Back up saves and settings first. The launcher verifies the package, restarts, and prepares the new runtime in the existing folder. A local test archive will not appear in the public update checker.
 
-**Use a manual package update for locally supplied 0.4.9 packages.** Public 0.4.1 also requires these steps: its updater stops with `Release manifest includes user content: recomplauncher.json` before replacing package files. That file supports RecompLauncher; do not remove it or disable update validation. Follow the steps below to retain your installed game data, saves and settings.
+**Use a manual package update for locally supplied 0.5.0 packages.** Public 0.4.1 also requires these steps: its updater stops with `Release manifest includes user content: recomplauncher.json` before replacing package files. That file supports RecompLauncher; do not remove it or disable update validation. Follow the steps below to retain your installed game data, saves and settings.
 
 Earlier versions can use these same manual steps. Launchers distributed with **0.1 and 0.2 only link to downloads**. A 0.4.2 or newer launcher supports [automatic installation of compatible releases](#updates-from-the-launcher) after they are published. It does not discover local build packages.
 
 1. Quit the game normally and close the launcher. Back up the complete save folder and settings file listed below.
-2. Obtain the **0.4.9 package for the same platform** as your installation. Open the archive's top-level folder and merge its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
+2. Obtain the **0.5.0 package for the same platform** as your installation. Open the archive's top-level folder and merge its **contents into your existing game folder**, replacing matching package files. The new launcher must replace the old launcher at the same path; do not nest the archive's versioned folder inside the installation. On Linux, extract on Linux and preserve executable permissions.
 3. Leave **assets**, **launcher** installation state, saves, and settings in place. Do not mirror or delete the old folder. This preserves the managed game-data copy and its source metadata for both ISO and extracted-folder installations.
 4. Open the updated launcher and choose **Prepare game**. For a runtime update, setup verifies and reuses your installed game data in place, then rebuilds the shaders and game code. It does not extract or copy unchanged game data again, even if the original extracted folder is no longer available. Keep temporary space for the download, recovery copies, shaders and code. Missing or damaged installed files, or selecting different sources, require preparation from your supported ISO or complete extracted folder plus the matching title update.
 5. After successful preparation, setup removes superseded **installer-owned** game-data generations. Saves, settings, original sources, and unknown user files are preserved. There is no need to keep a second full installation folder. Launch the game and check your checkpoint before removing your save/settings backup.
 
-On Linux, this command strips the archive's versioned top folder while extracting into an existing installation. Replace the destination with your game folder, and run it only after closing the game and launcher:
 
-```sh
-tar -xzf Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz --strip-components=1 -C "/path/to/existing/BloodierEdition"
-```
 
 If replacement was interrupted or a package file is missing, close the game and launcher and extract the complete package contents over the same folder again. If preparation fails, resolve the reported error and use **Try again**; do not manually delete installation state or prepared data. Replacing package files is a manual operation and is not automatically rolled back. Cleanup deliberately leaves unknown files and folders untouched.
 
@@ -96,7 +121,7 @@ Existing brightness settings are retained. If upgrading from 0.1, the gamma corr
 
 ### Updates from the launcher
 
-These steps apply to compatible published releases using a 0.4.2 or newer launcher. Use the manual steps above for a locally supplied package or an installation still running public 0.4.1.
+These Windows steps apply to compatible published releases using a 0.4.2 or newer launcher. Use the manual steps above for a locally supplied package or an installation still running public 0.4.1.
 
 1. Quit the game normally and back up your saves and settings.
 2. Choose **Check for updates**. Read the release notes through **View release** if needed.
@@ -107,7 +132,9 @@ Downloads can be cancelled before installation is handed off. A failed download 
 
 ## Saves and settings
 
-| Data | Windows package | Native Linux package |
+On Linux, use the data folder selected by `C2_DATA`, or the default `$XDG_DATA_HOME/Condemned2-BloodierEdition` (usually `~/.local/share/Condemned2-BloodierEdition`).
+
+| Data | Windows package | Linux data folder |
 | --- | --- | --- |
 | Native game saves and checkpoint history | `game/hdd/` | `hdd/` |
 | PC settings and key bindings | `game/settings.toml` | `settings.toml` |
@@ -136,6 +163,12 @@ A verification failure means the observed bytes did not match the expected conte
 The launcher does not activate a partially prepared installation. Existing saves and settings are preserved during preparation.
 
 For display changes, the in-game settings offer a **15-second confirmation timer** that reverts an unconfirmed mode. The launcher's **Reduce motion** option disables decorative animation.
+
+## Startup and background play
+
+Choose **Options → Graphics → Cinematics → Skip intro** and select **Apply** to skip the startup videos on the next launch. The default is **Off**. The title prompt, legal screen and story scenes stay in place.
+
+**Options → Graphics → Display → Pause on focus loss** pauses single-player gameplay and audio when you switch windows or minimize the game. Select **Apply** to change it. The default is **On**. Active multiplayer matches keep running.
 
 ## Flashlight shadows
 
@@ -189,22 +222,19 @@ Release packages contain no recorded logs, captures, crash dumps, or test output
 
 ## Experimental native Linux
 
-Use **Condemned2-BloodierEdition-0.4.9-Linux-experimental.tar.gz**. The package needs Linux x86-64-v2, glibc 2.35 or newer, a suitable system C++ runtime, a supported Vulkan driver, and an X11 or Wayland desktop. See the [full Linux requirements](../linux/README.md#portable-setup).
+Use the Linux x86-64 AppImage on a system with x86-64-v2, glibc 2.35 or newer, a supported Vulkan driver, a suitable system C++ runtime and an X11 or Wayland desktop. See the [Linux guide](../linux/README.md). For upgrades, [reuse the installed data folder](#upgrading-to-050).
 
-1. Extract the `.tar.gz` **on Linux** into a new, empty, writable folder on a native Linux filesystem such as ext4. Keep executable permissions and the complete folder structure. Do not install or run from WSL's Windows-mounted filesystem.
-2. Create an **assets** folder inside the extracted package if it is absent. Supply your supported ISO or [complete extracted disc folder](#using-an-extracted-disc-folder), plus the matching title update, through **assets** or the launcher's source choosers. Do not copy old prepared data or installation metadata.
-3. Open a terminal in the extracted package folder and start the native launcher:
+1. Download the AppImage to a Linux filesystem and mark it executable. From its folder, run
 
    ```sh
-   ./BloodierEdition.sh
+   chmod +x Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
+   ./Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
    ```
 
-4. Choose **Prepare game**. Wait for source verification, extraction or copying, title updating, shader preparation, and game-code preparation to finish.
-5. Choose **Play**. Keep the complete package together when moving it.
+2. Select the ISO or [complete extracted disc folder](#using-an-extracted-disc-folder) and matching title update. You can also place them under **assets/** in the [writable data folder](#saves-and-settings).
+3. Choose **Prepare game**. Allow setup to verify and copy the game, apply the title update, prepare shaders and compile the game code. Once ready, choose **Play**.
 
-The launcher bundles Python, GTK and the compilation tools; you do not need to install a development toolchain. For troubleshooting and Linux save locations, use the [Linux launcher guide](../launcher/linux/README.md).
-
-**Steam Deck:** perform these steps in Desktop Mode on the internal Linux filesystem or an ext4-formatted card. Add **BloodierEdition.sh** as a non-Steam shortcut, set the shortcut's working directory to the extracted folder, and leave forced Proton compatibility disabled. This native package does not require Wine or Proton. Steam Deck performance, controls, audio and suspend/resume remain unverified on hardware.
+On Steam Deck, use Desktop Mode for setup and add the AppImage as a non-Steam shortcut. Leave forced Proton compatibility disabled. Steam Deck performance, controls, audio and suspend/resume remain unverified on hardware.
 
 The native Linux build runs without Wine or Proton. AO, HDR and Flashlight shadows default to Off. The packaged Linux build loaded the Preston Hotel rooftop under WSL with Mesa 23.2.1 and 25.2.8 software Vulkan. Movement, camera controls and the flashlight worked. On Mesa 25.2.8, switching **Graphics > Quality > Flashlight shadows** on and off at 720p changed the pipe shadow while the flashlight stayed on.
 

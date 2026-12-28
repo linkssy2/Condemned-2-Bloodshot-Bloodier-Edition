@@ -16,6 +16,10 @@ namespace Condemned2 {
     internal static class Localization {
         static readonly Dictionary<string,string[]> captions = Load();
         static int language = 1;
+        static Dictionary<string, string> russian;
+        sealed class RussianCatalog {
+            public Dictionary<string, string> ui { get; set; }
+        }
         static Dictionary<string,string[]> Load() {
             var result = new Dictionary<string,string[]>(StringComparer.Ordinal);
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.UiText"))
@@ -31,6 +35,8 @@ namespace Condemned2 {
         }
         internal static string Text(string text) {
             if (text == null) return null;
+            string translated;
+            if (language == 12 && russian != null && russian.TryGetValue(text, out translated)) return translated;
             string[] row;
             if (captions.TryGetValue(text, out row)) return row[language == 5 ? 1 : language == 4 ? 2 : language == 6 ? 3 : 0];
             if(language != 1) foreach(var pair in captions) {
@@ -81,6 +87,15 @@ namespace Condemned2 {
             int next = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? 5 :
                 CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr" ? 4 :
                 CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? 6 : 1;
+            string pack = Path.Combine(root, "launcher", "russian", "active.json");
+            russian = null;
+            try {
+                if (File.Exists(pack) && new FileInfo(pack).Length <= 1048576) {
+                    var data = new JavaScriptSerializer().Deserialize<RussianCatalog>(File.ReadAllText(pack));
+                    if (data != null) russian = data.ui;
+                    if (russian != null) next = 12;
+                }
+            } catch (IOException) {} catch (UnauthorizedAccessException) {} catch (ArgumentException) {} catch (InvalidOperationException) {}
             try {
                 string file = Path.Combine(root,"game","settings.toml");
                 if (!File.Exists(file)) file = Path.Combine(root,"settings.toml");
@@ -91,7 +106,7 @@ namespace Condemned2 {
                         var match = Regex.Match(line,@"^\s*language\s*=\s*(\d+)\s*(?:#.*)?$");
                         int value;
                         if (match.Success && Int32.TryParse(match.Groups[1].Value,out value) && value != 0)
-                            next = value == 4 || value == 5 || value == 6 ? value : 1;
+                            next = value == 4 || value == 5 || value == 6 ? value : russian != null ? 12 : 1;
                     }
                 }
             } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }

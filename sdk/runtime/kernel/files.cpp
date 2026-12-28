@@ -1,3 +1,4 @@
+#include "ranges.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -116,6 +117,8 @@ fs::path MatchCase(const fs::path& dir, const std::vector<std::string>& parts) {
 struct File : Object {
     fs::path host;
     std::string xbox;
+    const compact::Archive* layer=nullptr;
+    bool readonly=false;
     FILE* fp = nullptr;
     const Disc::Entry* entry = nullptr;  // on the disc image instead of a host path
     bool dir = false;
@@ -157,7 +160,8 @@ void FillNetworkInfo(uint32_t out, uint64_t t, uint64_t size, bool dir) {
 void FillNetworkInfo(uint32_t out, const fs::path& p) {
     std::error_code ec;
     bool dir = fs::is_directory(p, ec);
-    FillNetworkInfo(out, ToFileTime(fs::last_write_time(p, ec)), dir ? 0 : fs::file_size(p, ec), dir);
+    const auto* layer=compact::lookup(p);
+    FillNetworkInfo(out,ToFileTime(fs::last_write_time(p,ec)),dir?0:layer?layer->size:fs::file_size(p,ec),dir);
 }
 
 void FillNetworkInfo(uint32_t out, const Disc::Entry& e) {
@@ -307,6 +311,7 @@ namespace {
 
 struct Target {
     std::string host;                    // empty on the disc image or unmapped
+    bool readonly = false;
     bool disc = false;                   // on the mounted disc image
     const Disc::Entry* entry = nullptr;  // there: the file or folder, null when missing
 };
@@ -366,7 +371,9 @@ Target Resolve(const std::string& xbox_path, uint32_t root_handle) {
         if (part.find(':') != std::string::npos) return {};
     if (best->first == kCdRom) {
         if (std::optional<fs::path> host = OverlayPath(parts, best->second)) return {host->string()};
-        if (const Disc* disc = MountedDisc()) return {{}, true, disc->Find(parts)};
+        if (const Disc* disc = MountedDisc()) return {{},true,true,disc->Find(parts)};
+        if(std::find(parts.begin(),parts.end(),"..")!=parts.end())return {};
+        return {MatchCase(best->second,parts).string(),true};
     }
     return {MatchCase(best->second, parts).string()};
 }
@@ -422,6 +429,14 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out) {
         out.resize(t.entry->size);
         return MountedDisc()->Read(*t.entry, 0, out.data(), t.entry->size) == t.entry->size;
     }
+    if(auto* layer=compact::lookup(t.host)) {
+        auto* fp=std::fopen(t.host.c_str(),"rb");
+        if(!fp)return false;
+        out.resize(layer->size);
+        const size_t got=layer->read(fp,0,out.data(),out.size());
+        std::fclose(fp);
+        return got==out.size();
+    }
     std::ifstream f(t.host, std::ios::binary);
     if (!f) return false;
     out.assign(std::istreambuf_iterator<char>(f), {});
@@ -432,7 +447,7 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out) {
 
 namespace {
 
-uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest& r) {
+uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest& r,bool readonly) {
     std::error_code ec;
     uint32_t info = kOpened;
     if (!exists) {
@@ -454,6 +469,7 @@ uint32_t OpenDirectory(const std::string& host, bool exists, const OpenRequest& 
     f->host = host;
     f->xbox = Normalize(r.name);
     f->dir = true;
+    f->readonly=readonly;
     W32(r.handle_out, NewHandle(f));
     IoStatus(r.iosb, kSuccess, info);
     return kSuccess;
@@ -488,7 +504,7 @@ FileMode ModeFor(uint32_t disposition, bool exists) {
     }
 }
 
-uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r) {
+uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r,bool readonly) {
     FileMode m = ModeFor(r.disposition, exists);
     if (!m.mode) {
         if (m.status == kObjectNameNotFound) Report("missing %s", r.name.c_str());
@@ -501,7 +517,7 @@ uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r
         IoStatus(r.iosb, kObjectPathNotFound, 0);
         return kObjectPathNotFound;
     }
-    FILE* fp = std::fopen(host.c_str(), m.mode);
+    FILE* fp = std::fopen(host.c_str(), readonly ? "rb" : m.mode);
     if (!fp && std::string(m.mode) == "r+b") fp = std::fopen(host.c_str(), "rb");  // read only media
     if (!fp) {
         LOGR("files: cannot open %s", host.c_str());
@@ -512,6 +528,8 @@ uint32_t OpenHostFile(const std::string& host, bool exists, const OpenRequest& r
     f->host = host;
     f->xbox = Normalize(r.name);
     f->fp = fp;
+    f->readonly=readonly;
+    f->layer=compact::lookup(host);
     f->delete_on_close = r.options & kDeleteOnClose;
     W32(r.handle_out, NewHandle(f));
     IoStatus(r.iosb, kSuccess, m.info);
@@ -531,8 +549,14 @@ uint32_t Open(uint32_t attrs, const OpenRequest& r) {
     std::error_code ec;
     bool exists = fs::exists(t.host, ec);
     bool is_dir = exists && fs::is_directory(t.host, ec);
-    if ((r.options & kDirectoryFile) || is_dir) return OpenDirectory(t.host, exists, r);
-    return OpenHostFile(t.host, exists, r);
+    if(t.readonly && (!exists || (r.options & kDeleteOnClose) ||
+                 (r.disposition!=kOpen && r.disposition!=kOpenIf))) {
+        auto err=exists?kAccessDenied:kObjectNameNotFound;
+        IoStatus(r.iosb,err,exists?0:kDoesNotExist);
+        return err;
+    }
+    if ((r.options & kDirectoryFile) || is_dir) return OpenDirectory(t.host,exists,r,t.readonly);
+    return OpenHostFile(t.host, exists, r,t.readonly);
 }
 
 }  // namespace
@@ -578,6 +602,7 @@ constexpr uint32_t kSegmentElement = 8;
 size_t Move(File& f, bool write, uint64_t pos, uint32_t at, uint32_t chunk) {
     if (!write) mem::Unwatch(at, chunk);
     if (f.entry) return MountedDisc()->Read(*f.entry, pos, HostPtr(at), chunk);
+    if (f.layer) return f.layer->read(f.fp,pos,HostPtr(at),chunk);
     if (write) return std::fwrite(HostPtr(at), 1, chunk, f.fp);
     return std::fread(HostPtr(at), 1, chunk, f.fp);
 }
@@ -590,11 +615,11 @@ uint32_t Transfer(const Args& a, bool write, bool segments) {
     uint32_t len = a[6];
     auto f = FileFromHandle(a[0]);
     if (!f || (!f->fp && !f->entry)) return kInvalidHandle;
-    if (write && f->entry) return kAccessDenied;
+    if (write && (f->entry || f->readonly)) return kAccessDenied;
     ResetEvent(*f);
     std::lock_guard<std::mutex> lock(f->io);
     uint64_t pos = Offset(*f, a[7]);
-    if (f->fp) Seek(f->fp, pos);
+    if (f->fp && !f->layer) Seek(f->fp, pos);
     uint32_t n = 0;
     while (n < len) {
         uint32_t at = buf + n;
@@ -643,6 +668,7 @@ enum : uint32_t {
 uint64_t FileSize(File& f) {
     std::error_code ec;
     if (f.dir) return 0;
+    if(f.layer)return f.layer->size;
     if (f.entry) return f.entry->size;
     if (f.fp) std::fflush(f.fp);
     return fs::file_size(f.host, ec);
@@ -704,7 +730,8 @@ namespace {
 
 // FILE_RENAME_INFORMATION: ReplaceIfExists, RootDirectory, FileName (ANSI_STRING inline)
 uint32_t Rename(File& f, uint32_t in) {
-    std::string host = ResolvePath(ReadAnsiString(in + 8), R32(in + 4));
+    auto dest=Resolve(ReadAnsiString(in + 8), R32(in + 4)); if(dest.readonly)return kAccessDenied;
+    std::string host=dest.host;
     if (host.empty()) return kObjectPathNotFound;
     if (f.fp) std::fflush(f.fp);
     std::error_code ec;
@@ -731,7 +758,7 @@ KERNEL_EXPORT(0xF7, NtSetInformationFile) {
     uint32_t cls = a[4];
     auto f = FileFromHandle(a[0]);
     if (!f) return kInvalidHandle;
-    if (f->entry && cls != kFilePosition && cls != kFileBasic) return kAccessDenied;
+    if ((f->entry || f->readonly) && cls != kFilePosition && cls != kFileBasic) return kAccessDenied;
     uint32_t status = kSuccess;
     switch (cls) {
         case kFilePosition:
@@ -875,7 +902,8 @@ KERNEL_EXPORT(0xE7, NtQueryFullAttributesFile) {
 }
 
 KERNEL_EXPORT(0xD8, NtDeleteFile) {
-    std::string host = ResolvePath(ObjectName(a[0]), R32(a[0]));
+    auto dest=Resolve(ObjectName(a[0]), R32(a[0])); if(dest.readonly)return kAccessDenied;
+    std::string host=dest.host;
     std::error_code ec;
     if (host.empty() || !fs::remove(host, ec)) return kObjectNameNotFound;
     return kSuccess;

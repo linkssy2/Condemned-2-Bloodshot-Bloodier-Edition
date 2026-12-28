@@ -93,8 +93,17 @@ struct WheelWalk {
     uint32_t player = 0;
     int step = kWalkIntervals, remainder = 0;
 } wheel_walk;
-std::atomic<PromptDevice> prompt_device{PromptDevice::KeyboardMouse};
-input::PadFamily prompt_family = input::PadFamily::Xbox;
+const auto initial_pad = []() -> std::string_view {
+    const char* managed = std::getenv("RECOMPLAUNCHER");
+    const char* pad = std::getenv("RECOMPLAUNCHER_PAD");
+    if (managed && std::string_view(managed) == "1" && pad) {
+        if (std::string_view(pad) == "playstation") return "playstation";
+        if (std::string_view(pad) == "xbox") return "xbox";
+    }
+    return {};
+}();
+std::atomic<PromptDevice> prompt_device{initial_pad.empty() ? PromptDevice::KeyboardMouse : PromptDevice::Controller};
+input::PadFamily prompt_family = initial_pad == "playstation" ? input::PadFamily::PlayStation : input::PadFamily::Xbox;
 bool pointer_position_valid = false;
 int pointer_x = 0, pointer_y = 0;
 
