@@ -2,14 +2,20 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.5.0 release notes](docs/RELEASE_NOTES_0.5.0.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.5.1 release notes](docs/RELEASE_NOTES_0.5.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.5.0 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.5.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.5.0
+## New in 0.5.1
+
+On Linux, choose **Install location → Browse…** to use a mounted microSD card, another drive or an existing installation. The standalone AppImage remembers the folder for both **Play** and `--play`. Switching folders leaves your old installation and saves in place. See [Linux install location](docs/INSTALL.md#linux-install-location).
+
+Windows and Linux launchers now skip GitHub prereleases when checking for the next stable update.
+
+## Included from 0.5.0
 
 The launcher supports RecompLauncher setup, switches from the cover to the original menu artwork when your game files are available, and can install an optional Russian text pack. Both Windows shortcuts now start RexLiveless the same way as Play.
 
@@ -86,18 +92,18 @@ Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodsho
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.5.0-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.5.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage** | Experimental native Linux launcher and runtime. |
 | **Condemned2-Russian.zip** | Optional Russian text, menus and subtitles for both platforms. Install through the launcher. |
-| **Condemned2-BloodierEdition-0.5.0-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.5.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The package set includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation. The releases page lists published builds; locally prepared packages are not offered by **Check for updates**.
 
 ## Getting started
 
-On Windows, use the 0.4.9 launcher and choose **Check for updates → Install update** once 0.5.0 is published. Public 0.4.1 requires a manual upgrade.
+On Windows, use the 0.5.0 launcher and choose **Check for updates → Install update** once 0.5.1 is published. Public 0.4.1 requires a manual upgrade.
 
-For a local Windows upgrade, back up your saves and settings. Close the game and launcher, then merge the contents of the ZIP’s top-level folder into your existing installation and choose **Prepare game**. On Linux, [move from the old archive to the AppImage](docs/INSTALL.md#upgrading-to-050) using the existing data folder.
+For a local Windows upgrade, back up your saves and settings. Close the game and launcher, then merge the contents of the ZIP’s top-level folder into your existing installation and choose **Prepare game**. On Linux, [replace the AppImage](docs/INSTALL.md#upgrading-to-051) and keep the same data folder.
 
 ### Windows
 
@@ -109,7 +115,7 @@ For a local Windows upgrade, back up your saves and settings. Close the game and
 ### Native Linux — experimental
 
 1. Download the Linux x86-64 AppImage, allow execution in the file properties and run it.
-2. Select your Xbox 360 ISO or complete extracted disc folder and the matching title update.
+2. Choose **Install location** to change where the game is stored, then select your Xbox 360 ISO or complete extracted disc folder and the matching title update.
 3. Choose **Prepare game**, then **Play**. For an existing 0.4.9 installation, follow the [migration instructions](docs/INSTALL.md#upgrading-to-050) before launching.
 
 See the [Linux requirements and install guide](docs/INSTALL.md#experimental-native-linux). **Steam Deck:** use Desktop Mode for setup and leave forced Proton compatibility disabled. Device testing is still outstanding; [Deck setup details](linux/README.md#portable-setup) are provided for experimental testing.
@@ -124,8 +130,8 @@ The package includes presentation artwork, fonts, and icons. It does **not** inc
 
 | Platform | Status |
 | --- | --- |
-| Windows 10/11 x64 | Primary 0.5.0 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
-| Native Linux x86-64 | Experimental 0.5.0 build; separate native package |
+| Windows 10/11 x64 | Primary 0.5.1 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
+| Native Linux x86-64 | Experimental 0.5.1 build; separate native package |
 | Steam Deck | Not yet validated on the device |
 
 The native Linux build uses SDL, FAudio and Vulkan through vkd3d. In a Preston Hotel test under WSL, the flashlight shadow setting worked at 720p on Mesa 25.2.8 software Vulkan. Mesa 23.2.1 showed a translucent hand and bright sleeve. Hardware Vulkan gameplay, Linux multiplayer, HDR, physical controllers and Steam Deck support remain unverified. Read the [Linux status and requirements](linux/README.md).

@@ -6,7 +6,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 REPOSITORY = "linkssy2/Condemned-2-Bloodshot-Bloodier-Edition"
 RELEASES_URL = "https://github.com/" + REPOSITORY + "/releases"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases?per_page=100"
@@ -53,9 +53,8 @@ def select_release(rows, platform=None):
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Invalid release entry")
-        # Early numbered builds may be marked prerelease on GitHub. Drafts
-        # never count, and unrecognized tags never override a known version.
-        if row.get("draft") is not False or not isinstance(row.get("published_at"), str) or not row["published_at"]:
+        if (row.get("draft") is not False or row.get("prerelease", False) is not False or
+                not isinstance(row.get("published_at"), str) or not row["published_at"]):
             continue
         tag = row.get("tag_name")
         key = version_key(tag)

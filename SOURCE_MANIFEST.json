@@ -45,8 +45,8 @@
     {
       "category": "source",
       "path": "README.md",
-      "sha256": "fb2d4285ab2f0b2372ac661a58b1327ace6f11b1145d1d652d91a1b0319b2524",
-      "size": 17643
+      "sha256": "9efc73f85b5d874c9b2af0b8e1f376830dd12181f89e2263a718ad6cb1353d53",
+      "size": 18154
     },
     {
       "category": "source",
@@ -261,8 +261,8 @@
     {
       "category": "source",
       "path": "docs/INSTALL.md",
-      "sha256": "456e4d8ee92e66eb1c335275402d66bd4e28cc905d8fdc5548b7722aa8118334",
-      "size": 24723
+      "sha256": "89397c9de697e62b200833664fdfaee204177866d65d3b62235165f6bbd64940",
+      "size": 26732
     },
     {
       "category": "source",
@@ -386,6 +386,12 @@
     },
     {
       "category": "source",
+      "path": "docs/RELEASE_NOTES_0.5.1.md",
+      "sha256": "5c4a09dc1d58fe1f82444c8d837d994c7d2a797d7e953988f9fbec241548453f",
+      "size": 2990
+    },
+    {
+      "category": "source",
       "path": "docs/REXLIVELESS_PROVENANCE.md",
       "sha256": "32bbb798f48cbe590353917e7ab5ef8b6dcdb4e45a76c7a373996fcced2765b9",
       "size": 5282
@@ -414,8 +420,8 @@
     {
       "category": "source",
       "path": "launcher/Launcher.cs",
-      "sha256": "195e5b233df7aebda45337019a19257c1ef9979b0cd572862657126f2bd46997",
-      "size": 57653
+      "sha256": "5aa35da6899c47b12831313cce7b4fc197bf8936f5510fbbdbaf5ef11a21dc84",
+      "size": 57932
     },
     {
       "category": "source",
@@ -426,13 +432,13 @@
     {
       "category": "source",
       "path": "launcher/MainWindow.xaml",
-      "sha256": "601b972ad842d0433ef255db6e568033d4bb66760121ef1d9fc89f07e57a52f0",
+      "sha256": "adc8f3ef31b7f7670aca5d1cb4aa50eb8c18f981086860121dbf912b9e06c488",
       "size": 19728
     },
     {
       "category": "source",
       "path": "launcher/README.md",
-      "sha256": "c222e24029eff75f5c009674ce347262d4eff91981bb7bc63f3a0647160c0d7c",
+      "sha256": "59b46f23d8fab07840eb09170e68e15e66a5a88734fb8095d8f07a022f2a0bca",
       "size": 11205
     },
     {
@@ -502,20 +508,20 @@
     {
       "category": "source",
       "path": "launcher/linux/README.md",
-      "sha256": "406710f737bbb03a16b5a1147b26de0c790c2caf990539ac2b6923571d204faa",
-      "size": 9556
+      "sha256": "a4f21c49019713aef24ffdb8de97d5d15ef5b4becbc636fccc005ea6bb39bcef",
+      "size": 10815
     },
     {
       "category": "source",
       "path": "launcher/linux/appimage.py",
-      "sha256": "65c380abdd05e6ea3c41beb8164f484ce0db8231e5de72ec83bcb2d0f0be2782",
-      "size": 1801
+      "sha256": "80e12aaee169c961e5e52e14d551289a69e31276f0b18325626c2bc6b893b505",
+      "size": 12844
     },
     {
       "category": "source",
       "path": "launcher/linux/bootstrap.py",
-      "sha256": "c834e1d53eaa17bc53336e4b5db041ffb1fe116259f4db51cf69129fb4a9bf3c",
-      "size": 4664
+      "sha256": "690dcc0ef7e756b80ab44ad2e61a01b7d0c46b3b02fc13d023352aadc9a1154d",
+      "size": 5886
     },
     {
       "category": "source",
@@ -526,19 +532,19 @@
     {
       "category": "source",
       "path": "launcher/linux/launcher.py",
-      "sha256": "f14d83e6ff265f3a2ad28a2397226069ef318c752ff92083d30200ebd4a754d5",
-      "size": 69639
+      "sha256": "287234b3ca4ca716d23ff64eb6bed53f54178645e7e6bead36e9360fa4a5d676",
+      "size": 71534
     },
     {
       "category": "source",
       "path": "launcher/linux/localization.py",
-      "sha256": "8b83035d0116fcf190f29c002eb2e081754e82dd979ed13d0dc8f2bec1953c6b",
-      "size": 4218
+      "sha256": "197c3f8a053202619bef2e0faa0dd7ac8ef8fb2a967e0db0037eae91a1e2d2d3",
+      "size": 6813
     },
     {
       "category": "source",
       "path": "launcher/linux/recomplauncher.json",
-      "sha256": "6414eb01ac4a099fea21a525786527fd57a55368933d592c1c5522b1cf5413cb",
+      "sha256": "e677050c839bcaff5d1d80322e491a0ed120a7cd1a1884fa2ba8a0eddd328a1a",
       "size": 14755
     },
     {
@@ -550,8 +556,8 @@
     {
       "category": "source",
       "path": "launcher/linux/test_launcher.py",
-      "sha256": "62310fc1e2447e12e21339f40f0a47df9c242622cb0ce113d1ddb14fd54f8325",
-      "size": 52501
+      "sha256": "a33abb3e0f43902cd2fce9ef02c4c74c582edba7eda3fee355d334224dfb7c8e",
+      "size": 63647
     },
     {
       "category": "source",
@@ -580,8 +586,8 @@
     {
       "category": "source",
       "path": "launcher/release_updates.py",
-      "sha256": "1d50ae3f47b8d43b003a780d3fe669f147f3f03b09f3ca998794d21f9ce264a8",
-      "size": 5020
+      "sha256": "5f4f12e4aa9595a17425cf01677d0df5041900465b0954f626e6e43f5ffe02ea",
+      "size": 4930
     },
     {
       "category": "source",
@@ -616,8 +622,8 @@
     {
       "category": "source",
       "path": "linux/README.md",
-      "sha256": "589bcf0892fc474fcdfcd182089d893f5459da24e17911ba84d7261aebe20c7c",
-      "size": 12802
+      "sha256": "5be5f2e994a502757862a60ec59c185b6db374cc274f157932fcb3ecfa705382",
+      "size": 12962
     },
     {
       "category": "source",
@@ -4596,8 +4602,8 @@
     {
       "category": "source",
       "path": "tools/test_launcher.cs",
-      "sha256": "b35dabaa3be30b011da46ea99c6b10f8e69091f9b55b666e995b0abf04401a06",
-      "size": 48541
+      "sha256": "99bc0942e7827a6487d1591465dce48826482a3dea48999a2c8aa6e8ee1f0cde",
+      "size": 49896
     },
     {
       "category": "source",
@@ -4800,8 +4806,8 @@
     {
       "category": "source",
       "path": "tools/test_release_updates.py",
-      "sha256": "583bcd1d378e2c26912cce1482ad3872e00987c17c2ba6ae239e8a898cf3abb9",
-      "size": 5024
+      "sha256": "36fe32c5ec052d023bf2022f6ed7ee4026f2bd7833e91336756e4c7bb17d8691",
+      "size": 6268
     },
     {
       "category": "source",

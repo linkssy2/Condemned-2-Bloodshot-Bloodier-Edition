@@ -25,7 +25,7 @@ from bootstrap import appimage_directory, recover_pending, state_directory
 from localization import Localization
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
 VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
@@ -249,6 +249,7 @@ class Worker:
                     pass
             self.log("Action: " + self.action)
             env = os.environ.copy()
+            env.pop("C2_APPIMAGE_LOCK", None)
             if self.data != self.root:
                 env.update(RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=str(self.data))
             else:
@@ -346,6 +347,24 @@ def gtk_modules():
         raise RuntimeError("The native launcher requires Python 3, PyGObject and GTK 3. On Ubuntu/Debian install python3-gi and gir1.2-gtk-3.0.") from error
 
 
+def register_fonts(root, appimage, PangoCairo):
+    fonts = root / "fonts"
+    if not fonts.is_dir() and (root / "resources/fonts").is_dir():
+        fonts = root / "resources/fonts"
+    library = ctypes.util.find_library("fontconfig")
+    if library:
+        fontconfig = ctypes.CDLL(library)
+        fontconfig.FcConfigAppFontAddFile.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
+        fontconfig.FcConfigAppFontAddFile.restype = ctypes.c_int
+        names = ["MiramontePro.ttf", "MiramonteProBold.ttf"]
+        if appimage:
+            names.append("Roboto-Medium.ttf")  # Cyrillic, including the language chooser before installation.
+        for font in names:
+            if not fontconfig.FcConfigAppFontAddFile(None, os.fsencode(fonts / font)):
+                raise RuntimeError("The bundled fonts are missing. Extract the complete package again.")
+        PangoCairo.FontMap.get_default().changed()
+
+
 class Launcher:
     def __init__(self, root, preview=False, complete_update=False):
         self.Gtk, self.Gdk, self.Pixbuf, self.GLib, self.Pango, PangoCairo = gtk_modules()
@@ -390,21 +409,7 @@ class Launcher:
         if not assets.is_dir():
             assets = Path(__file__).parent.parent / "assets"
         self.art = {name: self.Pixbuf.Pixbuf.new_from_file(str(assets / name)) for name in ART}
-        fonts = self.root / "fonts"
-        if not fonts.is_dir() and (self.root / "resources/fonts").is_dir():
-            fonts = self.root / "resources/fonts"
-        library = ctypes.util.find_library("fontconfig")
-        if library:
-            fontconfig = ctypes.CDLL(library)
-            fontconfig.FcConfigAppFontAddFile.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
-            fontconfig.FcConfigAppFontAddFile.restype = ctypes.c_int
-            names = ["MiramontePro.ttf", "MiramonteProBold.ttf"]
-            if self.appimage:
-                names.append("Roboto-Medium.ttf")  # Cyrillic, including the language chooser before installation.
-            for font in names:
-                if not fontconfig.FcConfigAppFontAddFile(None, os.fsencode(fonts / font)):
-                    raise RuntimeError("The bundled fonts are missing. Extract the complete package again.")
-            PangoCairo.FontMap.get_default().changed()
+        register_fonts(self.root, self.appimage, PangoCairo)
 
         self.window = Gtk.OffscreenWindow() if preview else Gtk.Window(title=PRODUCT)
         self.window.set_default_size(1120, 760)
@@ -417,32 +422,32 @@ class Launcher:
         self.window.connect("notify::is-active", self.activation)
         css = Gtk.CssProvider()
         css.load_from_data(b"""
-          * { font-family: 'Miramonte Pro'; }
-          window, .surface { background-color: #080605; color: #eee9df; }
-          label { color: #eee9df; font-size: 13px; }
-          button { background: transparent; background-image: none; border: 0; border-radius: 0;
+          .surface * { font-family: 'Miramonte Pro'; }
+          .surface { background-color: #080605; color: #eee9df; }
+          .surface label { color: #eee9df; font-size: 13px; }
+          .surface button { background: transparent; background-image: none; border: 0; border-radius: 0;
                    box-shadow: none; text-shadow: none; color: #e5dcd0; padding: 4px 8px; font-size: 19px; }
-          button:hover { color: white; }
-          button:focus { outline: 1px solid #ead7b9; outline-offset: -3px; }
-          button:disabled { color: #74675e; }
-          button.primary { font-size: 36px; font-weight: bold; padding-left: 58px; }
-          button.menu-action { font-size: 25px; min-height: 36px; padding: 4px 0; }
-          button label { font-size: inherit; color: inherit; }
-          button.small { font-size: 14px; }
-          .muted { color: #bfb0a0; font-size: 13px; }
-          .detail { color: #a99a8a; font-size: 12px; }
-          .status { color: #c65b42; font-size: 14px; }
-          .heading { font-size: 16px; }
+          .surface button:hover { color: white; }
+          .surface button:focus { outline: 1px solid #ead7b9; outline-offset: -3px; }
+          .surface button:disabled { color: #74675e; }
+          .surface button.primary { font-size: 36px; font-weight: bold; padding-left: 58px; }
+          .surface button.menu-action { font-size: 25px; min-height: 36px; padding: 4px 0; }
+          .surface button label { font-size: inherit; color: inherit; }
+          .surface button.small { font-size: 14px; }
+          .surface .muted { color: #bfb0a0; font-size: 13px; }
+          .surface .detail { color: #a99a8a; font-size: 12px; }
+          .surface .status { color: #c65b42; font-size: 14px; }
+          .surface .heading { font-size: 16px; }
           .footer { background-color: rgba(0,0,0,0.86); }
           .shade { background-image: linear-gradient(to right, rgba(8,6,5,.80) 0%, rgba(8,6,5,.80) 30%, rgba(8,6,5,.54) 42%, rgba(8,6,5,.086) 56%, rgba(8,6,5,.086) 100%); }
           .lower-shade { background-image: linear-gradient(to bottom, rgba(0,0,0,.18) 0%, rgba(0,0,0,0) 55%, rgba(8,6,5,.90) 100%); }
           .light { background-image: linear-gradient(to right, transparent, #ffe8c7); }
           .error { background-color: rgba(42,13,9,.78); border-left: 2px solid #a63826; padding: 10px 12px; }
           .progress { border-left: 2px solid #9d3e2a; padding-left: 12px; }
-          progressbar trough { min-height: 3px; background: #45312a; border: 0; }
-          progressbar progress { min-height: 3px; background: #bc402d; border: 0; }
-          checkbutton { color: #b7ada1; font-size: 12px; }
-          scrollbar { background: transparent; } scrollbar slider { background: #715348; min-width: 5px; }
+          .surface progressbar trough { min-height: 3px; background: #45312a; border: 0; }
+          .surface progressbar progress { min-height: 3px; background: #bc402d; border: 0; }
+          .surface checkbutton { color: #b7ada1; font-size: 12px; }
+          .surface scrollbar { background: transparent; } .surface scrollbar slider { background: #715348; min-width: 5px; }
           .game-menu .title { color: #e9e3de; font-size: 24px; text-shadow: 1px 2px 3px black; }
           .game-menu button.menu-action, .game-menu button.primary {
               font-size: 29px; min-height: 38px; padding: 2px 0; color: #bdb7b3;
@@ -484,10 +489,13 @@ class Launcher:
         self.splatter = Gtk.Image()
         self.decorations.put(self.splatter, 0, 0)
         self.buttons, self.brushes = {}, {}
-        for name, text in (("primary", "Prepare game"), ("iso", "Choose ISO"), ("game_folder", "Choose game folder"), ("update", "Choose title update"),
+        for name, text in (("primary", "Prepare game"), ("location", "Install location"),
+                           ("iso", "Choose ISO"), ("game_folder", "Choose game folder"), ("update", "Choose title update"),
                            ("refresh", "Refresh files"), ("cancel", "Cancel"), ("folder", "Open folder"), ("log", "View log"),
                            ("russian", "Russian / Русский"), ("check_updates", "Check for updates"),
                            ("release", "View release"), ("install_update", "Install update")):
+            if name == "location" and (not self.appimage or self.managed or os.environ.get("C2_DATA")):
+                continue
             button = Gtk.Button.new_with_label(text)
             button.get_child().set_xalign(0)
             button.set_property("xalign", 0)
@@ -554,6 +562,18 @@ class Launcher:
         self.progress_box.pack_start(self.progress, False, False, 0)
         self.progress_box.pack_start(self.progress_text, False, False, 0)
         self.details.pack_start(self.progress_box, False, False, 0)
+        if "location" in self.buttons:
+            button = self.buttons["location"]
+            button.connect("clicked", self.install_location)
+            self.controls.remove(button)
+            location = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            location.pack_start(button, False, False, 0)
+            path = label(str(self.data), "muted")
+            path.set_line_wrap(False)
+            path.set_ellipsize(self.Pango.EllipsizeMode.MIDDLE)
+            path.set_tooltip_text(str(self.data))
+            location.pack_start(path, False, False, 0)
+            self.details.pack_start(location, False, False, 0)
         self.source_rows = {}
         for name in ("iso", "update"):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -805,6 +825,8 @@ class Launcher:
     def tick(self):
         if self.destroyed:
             return False
+        if not self.window.get_sensitive():
+            return True
         now = time.monotonic()
         if not self.preview:
             self.poll_title(now)
@@ -1007,6 +1029,8 @@ class Launcher:
     def refresh_controls(self):
         for name in ("primary", "iso", "game_folder", "update", "refresh"):
             self.buttons[name].set_sensitive(not self.busy and self.update_check is None)
+        if "location" in self.buttons:
+            self.buttons["location"].set_sensitive(not self.busy and self.update_check is None)
         self.buttons["russian"].set_sensitive(self.ready and not self.busy and self.update_check is None)
         self.buttons["check_updates"].set_visible(not self.managed)
         self.buttons["check_updates"].set_sensitive(not self.managed and not self.busy and self.update_check is None)
@@ -1199,6 +1223,21 @@ class Launcher:
             self.pack_menu.append(item)
         self.pack_menu.show_all()
         self.pack_menu.popup_at_widget(button, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, Gtk.get_current_event())
+
+    def install_location(self, button):
+        if self.busy or self.update_check or "location" not in self.buttons:
+            return
+        from appimage import choose_location
+        # GTK runs a nested event loop while the picker is open.
+        self.busy = True
+        self.window.set_sensitive(False)
+        try:
+            choose_location(self.Gtk, self.window, self.data, self.localization.text)
+        except (OSError, ValueError) as error:
+            self.fail(error)
+        finally:
+            self.window.set_sensitive(True)
+            self.busy = False
 
     def choose(self, disc, folder=False, pack=False):
         if self.busy:

@@ -1,6 +1,6 @@
 # Native Linux build
 
-Version 0.5.0 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
+Version 0.5.1 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
 
 PlayStation prompts now use the Options and Create symbols. Tutorial diagrams and trigger labels match PlayStation and Nintendo controllers. The opening brick hit no longer flashes back to gameplay during the whiteout.
 
@@ -10,20 +10,20 @@ In **Options → Graphics**, find **Skip intro** under **Cinematics** and **Paus
 
 Linux runs the Direct3D 12 renderer through vkd3d and Vulkan. The graphics API selector is available only on Windows.
 
-See the [0.5.0 release notes](../docs/RELEASE_NOTES_0.5.0.md) for changes and testing limits.
+See the [0.5.1 release notes](../docs/RELEASE_NOTES_0.5.1.md) for changes and testing limits.
 
 The Linux target runs the game as x86-64 ELF code. SDL3 supplies the window and input, FAudio supplies audio, and the existing renderer uses the native vkd3d Vulkan library. Wine and the Proton runtime are not needed.
 
 ## Portable setup
 
-Download **Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage**, make it executable and start it from a native Linux filesystem. The AppImage includes the launcher, runtime libraries, title-update helper, shader compiler and LLVM compiler. For a machine without FUSE, use the runtime’s `--appimage-extract-and-run` option.
+Download **Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage**, make it executable and start it from a native Linux filesystem. The AppImage includes the launcher, runtime libraries, title-update helper, shader compiler and LLVM compiler. For a machine without FUSE, use the runtime’s `--appimage-extract-and-run` option.
 
-The default writable directory is `$XDG_DATA_HOME/Condemned2-BloodierEdition` or `~/.local/share/Condemned2-BloodierEdition`. Select your supported ISO or original extracted disc folder and matching title update in the launcher, or place them in the writable directory’s **assets** folder. Choose **Prepare game**. See [installation and saves](../docs/INSTALL.md#experimental-native-linux) for details.
+The default writable directory is `$XDG_DATA_HOME/Condemned2-BloodierEdition` or `~/.local/share/Condemned2-BloodierEdition`. Before setup, use [Install location](../docs/INSTALL.md#linux-install-location) in the standalone launcher to select another drive or an existing installation. Select your supported ISO or original extracted disc folder and matching title update in the launcher, or place them in the writable directory’s **assets** folder. Choose **Prepare game**. See [installation and saves](../docs/INSTALL.md#experimental-native-linux) for details.
 
 **Upgrading from 0.4.9** — Back up the old installation, including **hdd/** and **settings.toml**. After closing the old launcher, open a terminal in its directory and run the following command. Supply the same data path on subsequent launches.
 
 ```sh
-C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage
+C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage
 ```
 
 Choose **Prepare game** to verify your installed files and rebuild game code and shaders. Keep the backup until you have loaded a checkpoint successfully. RecompLauncher uses its own managed data folder.

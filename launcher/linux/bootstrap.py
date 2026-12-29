@@ -9,8 +9,16 @@ def appimage_directory(root):
     value = os.environ.get("C2_APPIMAGE_DATA")
     if not value:
         return None
+    folder = checked_directory(root, value)
+    lock = os.environ.get("C2_APPIMAGE_LOCK")
+    if lock and not os.path.samestat(os.fstat(int(lock)), folder.stat()):
+        raise ValueError("Install folder changed. Reconnect the drive and reopen the launcher.")
+    return folder
+
+
+def checked_directory(root, value):
     path = Path(value)
-    if (not path.is_absolute() or ".." in path.parts or path == path.parent
+    if (not path.is_absolute() or ".." in path.parts or path == path.parent or any(ord(c) < 32 for c in str(path))
             or root.is_relative_to(path) or path.is_relative_to(root) and path != root / "recompdata"
             or any(part.is_symlink() for part in (path, *path.parents))):
         raise ValueError("Choose an absolute, unredirected data folder outside the AppImage.")
@@ -55,7 +63,7 @@ def recover_pending(root):
     return True
 
 
-def configure(root):
+def configure(root, folder=None):
     import json
     gtk = root / "payload/gtk"
     os.environ["GI_TYPELIB_PATH"] = str(gtk / "girepository-1.0")
@@ -71,11 +79,12 @@ def configure(root):
     os.environ["GTK_MODULES"] = ""
     # GdkPixbuf's generated cache contains absolute paths. Rewrite the bundled
     # template in the package's private working directory after every relocation.
-    data = appimage_directory(root) or root
-    folder = state_directory(data)
-    folder.mkdir(parents=True, exist_ok=True)
-    if data != root:
-        (data / "assets").mkdir(exist_ok=True)
+    if folder is None:
+        data = appimage_directory(root) or root
+        folder = state_directory(data)
+        folder.mkdir(exist_ok=True)
+        if data != root:
+            (data / "assets").mkdir(exist_ok=True)
     cache = folder / "pixbuf-loaders.cache"
     if cache.is_symlink():
         raise RuntimeError("The launcher's image-loader cache is redirected.")
@@ -91,8 +100,26 @@ def configure(root):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     try:
+        error = os.environ.pop("C2_INSTALL_ERROR", None)
+        if error:
+            from appimage import recover_location
+            recover_location(error)
+            raise SystemExit(0)
+        lock = os.environ.get("C2_APPIMAGE_LOCK")
+        if lock:
+            # Keep the directory locked in GTK, but release it on a location switch.
+            os.set_inheritable(int(lock), False)
         recover_pending(root)
-        configure(root)
+        try:
+            configure(root)
+        except (OSError, RuntimeError, ValueError) as error:
+            if not lock or os.environ.get("C2_DATA") or os.environ.get("RECOMPLAUNCHER") == "1":
+                raise
+            # A drive can come back read-only even when its marker is intact.
+            os.close(int(lock))
+            from appimage import recover_location
+            recover_location(str(error))
+            raise SystemExit(0)
         import runpy
         runpy.run_path(str(root / "linux/launcher.py"), run_name="__main__")
     except (OSError, RuntimeError, ValueError) as error:

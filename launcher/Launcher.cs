@@ -23,7 +23,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.5.1.0")]
 
 namespace Condemned2
 {
@@ -151,7 +151,7 @@ namespace Condemned2
                 if (initialized || preview) return;
                 initialized = true; Animate();
                 string updateError = Managed ? null : await CleanupUpdate();
-                await Run(completeUpdate && !Managed ? "prepare" : "status");
+                await CheckStartup(completeUpdate);
                 if (updateError != null) Get<TextBlock>("UpdateStatus").Text = updateError;
                 Get<Button>("PrimaryButton").Focus();
             };
@@ -498,7 +498,7 @@ namespace Condemned2
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.5.0 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.5.1 — checking GitHub releases…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;
@@ -531,6 +531,13 @@ namespace Condemned2
             }
             if (tooLong) overflow(); else if (line.Length != 0) receive(line.ToString().TrimEnd('\r'));
         }
+        internal async Task CheckStartup(bool completeUpdate)
+        {
+            await Run("status");
+            if (completeUpdate && !Managed && !ready && error == null && !closing && !cancelRequested)
+                await Run("prepare");
+        }
+
         internal async Task Run(string action, string pack = null)
         {
             bool russian = RussianAction(action);
@@ -629,6 +636,7 @@ namespace Condemned2
         {
             bool cancelled = result != null && Flag(result, "cancelled");
             if (cancelled) {
+                cancelRequested = true;
                 ready = false; error = null; Get<Border>("ErrorPanel").Visibility = Visibility.Collapsed;
                 Get<TextBlock>("Heading").Text = action == "install-update" ? "Update cancelled." : "Preparation cancelled.";
                 Get<TextBlock>("Description").Text = Field(result, "message", "Choose Prepare to try again, or Refresh to check your current installation.");

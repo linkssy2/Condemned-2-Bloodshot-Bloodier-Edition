@@ -23,13 +23,13 @@
     }
   ],
   "prepare": {
-    "program": ["Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage", "linux/recomplauncher.sh"],
+    "program": ["Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage", "linux/recomplauncher.sh"],
     "args": ["prepare", "--game={input:game}", "--tu={input:update}"],
     "label": "Verify the disc and update, build the game and prepare shaders",
     "keeps_copy": true,
     "done": ["{data}/launcher/active.json", "{data}/Condemned2.so", "{data}/cache/shaders.bin"]
   },
-  "start": {"program": ["Condemned2-BloodierEdition-0.5.0-Linux-x86_64.AppImage", "linux/recomplauncher.sh"], "args": ["launch"], "opens": "game"},
+  "start": {"program": ["Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage", "linux/recomplauncher.sh"], "args": ["launch"], "opens": "game"},
   "folders": {"game": [{"path": "{data}/assets/.installed"}], "logs": [{"path": "{data}/launcher/logs"}]},
   "actions": [{"id": "logs", "label": "Open setup logs", "open": "logs"}],
   "system": {

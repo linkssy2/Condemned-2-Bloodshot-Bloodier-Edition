@@ -5,6 +5,32 @@ from pathlib import Path
 import re
 
 
+# The install location picker is specific to the standalone Linux launcher.
+# Keep these strings available with the existing Russian pack.
+LOCATION_TEXT = {
+    "Install location": ("Ruta de instalación", "Emplacement du jeu", "Percorso di installazione", "Папка установки"),
+    "Choose a drive or game folder": ("Elige una unidad o carpeta del juego", "Choisissez un disque ou un dossier de jeu",
+                                      "Scegli un'unità o una cartella di gioco", "Выберите диск или папку игры"),
+    "Use folder": ("Usar carpeta", "Utiliser ce dossier", "Usa cartella", "Выбрать папку"),
+    "Use default": ("Usar ubicación predeterminada", "Par défaut", "Usa predefinita", "По умолчанию"),
+    "Browse…": ("Examinar…", "Parcourir…", "Sfoglia…", "Обзор…"),
+    "Reconnect": ("Volver a conectar", "Reconnecter", "Riconnetti", "Подключить снова"),
+    "Available space": ("Espacio disponible", "Espace disponible", "Spazio disponibile", "Свободно"),
+    "Existing installation": ("Instalación existente", "Installation existante", "Installazione esistente", "Игра уже установлена"),
+    "New installation": ("Nueva instalación", "Nouvelle installation", "Nuova installazione", "Новая установка"),
+    "The launcher will reopen. Existing files and saves stay in their current folder.": (
+        "El lanzador se volverá a abrir. Los archivos y partidas guardadas permanecerán en su carpeta actual.",
+        "Le lanceur va redémarrer. Vos fichiers et sauvegardes resteront dans leur dossier actuel.",
+        "Il programma di avvio si riaprirà. I file e i salvataggi rimarranno nella cartella attuale.",
+        "Лаунчер перезапустится. Файлы и сохранения останутся в текущей папке."),
+    "Reconnect the drive or choose another folder.": (
+        "Vuelve a conectar la unidad o elige otra carpeta.", "Reconnectez le disque ou choisissez un autre dossier.",
+        "Ricollega l'unità o scegli un'altra cartella.", "Подключите диск снова или выберите другую папку."),
+    "Install folder unavailable": ("Carpeta de instalación no disponible", "Dossier d’installation inaccessible",
+                                   "Cartella di installazione non disponibile", "Папка установки недоступна"),
+}
+
+
 class Localization:
     def __init__(self, root, catalog=None):
         self.root = Path(root)
@@ -59,6 +85,8 @@ class Localization:
         index = {5: 1, 4: 2, 6: 3}.get(self.language, 0)
         if self.russian and not index and value in self.russian:
             return self.russian[value]
+        if (index or self.russian) and value in LOCATION_TEXT:
+            return LOCATION_TEXT[value][index - 1]
         if value in self.rows:
             return self.rows[value][index]
         if index or self.russian:

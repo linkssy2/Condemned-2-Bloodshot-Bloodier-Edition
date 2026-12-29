@@ -50,11 +50,31 @@ class UpdateTests(unittest.TestCase):
         for tag in (None, True, 1, "", "0.01", "0.1/dev", "0.2#evil", "v9999999.0", "0.2-beta", "0.2.3.4"):
             self.assertIsNone(updates.version_key(tag), tag)
 
-    def test_published_prerelease_and_highest_number(self):
-        row = updates.select_release([release("v0.2", prerelease=True), release("v0.10"), release("v0.9")])
+    def test_highest_stable_release_skips_newer_prereleases(self):
+        row = updates.select_release([release("v0.11", prerelease=True), release("v0.10"), release("v0.9")])
         self.assertTrue(row["available"])
         self.assertEqual(row["latest"], "0.10")
         self.assertEqual(row["url"], updates.RELEASES_URL + "/tag/v0.10")
+
+    def test_next_patch_uses_windows_zip_and_linux_release_page(self):
+        major, minor, patch = updates.version_key(updates.VERSION)
+        later = f"{major}.{minor}.{patch + 1}"
+        tag = "v" + later
+        assets = []
+        for suffix in ("Windows.zip", "Linux-x86_64.AppImage"):
+            name = f"Condemned2-BloodierEdition-{later}-{suffix}"
+            assets.append(dict(name=name, state="uploaded", size=100, digest="sha256:" + "a" * 64,
+                               browser_download_url=f"{updates.RELEASES_URL}/download/{tag}/{name}"))
+        ignored = [dict(release("v9.0"), draft=True), release("v8.0", prerelease=True), release(updates.VERSION)]
+        self.assertFalse(updates.select_release(ignored)["available"])
+        rows = ignored + [release(tag, prerelease=False, assets=assets)]
+        windows = updates.select_release(rows, "windows")
+        self.assertTrue(windows["installable"])
+        self.assertEqual(windows["asset_name"], assets[0]["name"])
+        linux = updates.select_release(rows, "linux")
+        self.assertTrue(linux["available"])
+        self.assertFalse(linux["installable"])
+        self.assertEqual(linux["url"], updates.RELEASES_URL + "/tag/" + tag)
 
     def test_drafts_unpublished_and_invalid_tags_do_not_count(self):
         rows = [dict(release("v9.0"), draft=True), dict(release("v8.0"), published_at=None), release("nightly")]

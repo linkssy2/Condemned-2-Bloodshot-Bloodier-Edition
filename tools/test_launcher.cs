@@ -70,6 +70,17 @@ namespace Condemned2
             if(args.Length>1 && Path.GetFileName(args[1])=="title_art.py") return TitleWorker(args,args[r+1]);
             string root=args[r+1], mode=File.ReadAllText(Path.Combine(root,"fake-mode.txt"));
             Console.OutputEncoding=new UTF8Encoding(false);
+            if (mode.StartsWith("startup-",StringComparison.Ordinal)) {
+                string action=args[r+2];
+                File.AppendAllText(Path.Combine(root,"startup.txt"),action+" ");
+                if (action=="status" && mode=="startup-stale") {
+                    Console.WriteLine("{\"event\":\"result\",\"ok\":true,\"ready\":false}"); return 0;
+                }
+                if (action=="status" && mode=="startup-cancel") {
+                    Console.WriteLine("{\"event\":\"result\",\"ok\":false,\"cancelled\":true}"); return 2;
+                }
+                if (mode=="startup-error") return 3;
+            }
             if ((mode=="diagnostic") != (Array.IndexOf(args,"--diagnostics")>=0)) return 11;
             if (mode=="managed") {
                 string data=Path.Combine(root,"recompdata");
@@ -390,6 +401,12 @@ namespace Condemned2
                 Mode("ready"); Pump(renamed.Run("status"));
                 Check(renamed.Ready && Directory.GetFiles(Path.Combine(fixture,"launcher"),"launcher-*.log").Length==5,"successful status leaves existing logs alone");
                 Check(!Directory.Exists(Path.Combine(fixture,".launcher")),"renamed state never recreates dot folder");
+                string startup=Path.Combine(fixture,"startup.txt");
+                foreach(string mode in new[]{"error","cancel","ready","stale"}) {
+                    File.WriteAllText(startup,""); Mode("startup-"+mode); Pump(renamed.CheckStartup(true));
+                    Check(File.ReadAllText(startup)==(mode=="stale" ? "status prepare " : "status ") &&
+                          renamed.Ready==(mode=="ready" || mode=="stale"),"update restart "+mode);
+                }
                 renamed.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
                 Mode("failure"); Pump(renamed.Run("install-update"));
                 Check(renamed.Ready && Find<Button>(renamed,"PrimaryButton").Content.ToString()=="Play","failed update keeps prepared game playable");
@@ -478,6 +495,8 @@ namespace Condemned2
                 Directory.CreateDirectory(Path.Combine(managedRoot,"game"));
                 File.WriteAllText(Path.Combine(managedRoot,"game","settings.toml"),"language = 5\n");
                 var managed=new Launcher(fixture);
+                File.WriteAllText(startup,""); Mode("startup-stale"); Pump(managed.CheckStartup(true));
+                Check(!managed.Ready && File.ReadAllText(startup)=="status ","managed startup leaves preparation to RecompLauncher");
                 Mode("managed"); Pump(managed.Run("status"));
                 var managedPlay=Find<Button>(managed,"PrimaryButton");
                 Check(managed.Ready && managedPlay.Content.ToString()=="Jugar","managed settings and backend share the same active game");

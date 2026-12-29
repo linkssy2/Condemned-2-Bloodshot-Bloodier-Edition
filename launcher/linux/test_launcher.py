@@ -26,6 +26,152 @@ EVIDENCE = Path(os.environ.get("C2_LAUNCHER_TEST_EVIDENCE", PROJECT / "evidence/
 EVIDENCE.mkdir(exist_ok=True)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux AppImage")
+class InstallLocationTests(unittest.TestCase):
+    def setUp(self):
+        import appimage
+        self.app = appimage
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.base = Path(scratch.name)
+        env = patch.dict(os.environ, HOME=scratch.name, XDG_CONFIG_HOME=str(self.base / "config"),
+                         XDG_DATA_HOME=str(self.base / "local"), RECOMPLAUNCHER_DATA="", RECOMPLAUNCHER="",
+                         C2_DATA="", C2_APPIMAGE_LOCK="")
+        env.start()
+        self.addCleanup(env.stop)
+        self.card = self.base / "Карта памяти"
+        self.card.mkdir()
+        self.target = self.card / appimage.TITLE
+
+    def test_reuse_and_reset_leave_both_installations_intact(self):
+        app = self.app
+        self.assertEqual(app.saved_directory(), app.default_directory())
+        self.assertEqual(app.destination(self.card), self.target)
+        self.assertFalse(self.target.exists())
+        app.remember(self.target)
+        self.assertEqual(app.saved_directory(), self.target)
+        self.assertEqual(app.destination(self.target), self.target)
+        other = self.base / "Previous build"
+        for name in ("assets", ".launcher", "hdd"):
+            (other / name).mkdir(parents=True)
+        (other / ".launcher/active.json").write_text('{"title_id":"534507EF"}')
+        save = other / "hdd/checkpoint"
+        save.write_bytes(b"save")
+        self.assertEqual(app.destination(other), other)
+        app.remember(other)
+        self.assertEqual(app.saved_directory(), other)
+        app.remember(app.default_directory())
+        self.assertFalse(app.preference().exists())
+        self.assertEqual(app.saved_directory(), app.default_directory())
+        self.assertTrue(app.marker(self.target).is_file())
+        self.assertEqual(save.read_bytes(), b"save")
+
+    def test_unplug_replacement_and_reconnect(self):
+        app = self.app
+        app.remember(self.target)
+        lock = app.lock_directory(self.target)
+        self.addCleanup(os.close, lock)
+        unplugged = self.card.rename(self.base / "absent")
+        with self.assertRaisesRegex(ValueError, "Reconnect"):
+            app.main(["--play"])
+        self.assertFalse(self.card.exists())
+        self.assertFalse(app.default_directory().exists())
+        self.target.mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            app.saved_directory()
+        with patch.dict(os.environ, C2_APPIMAGE_LOCK=str(lock), C2_APPIMAGE_DATA=str(self.target)):
+            with self.assertRaisesRegex(ValueError, "changed"):
+                launcher.data_directory(app.ROOT)
+        self.assertFalse(list(self.target.iterdir()))
+        self.card.rename(self.base / "replacement")
+        unplugged.rename(self.card)
+        self.assertEqual(app.saved_directory(), self.target)
+        with self.assertRaisesRegex(BlockingIOError, "already running"):
+            app.remember(self.target)
+
+    def test_unusable_storage_does_not_change_selection(self):
+        app = self.app
+        app.remember(self.target)
+        previous = app.preference().read_bytes()
+        other = self.base / "other"
+        other.mkdir()
+        with patch.object(app.shutil, "disk_usage") as usage:
+            usage.return_value.free = 0
+            with self.assertRaisesRegex(ValueError, "GiB"):
+                app.remember(other)
+        with patch.object(app.mmap, "mmap", side_effect=PermissionError):
+            with self.assertRaisesRegex(ValueError, "noexec"):
+                app.remember(other)
+        self.assertFalse(list(other.iterdir()))
+        redirected = self.base / "link"
+        redirected.symlink_to(other, target_is_directory=True)
+        for unsafe in (redirected, self.target / "launcher", app.ROOT, Path("relative")):
+            with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
+                app.destination(unsafe)
+        self.assertEqual(app.preference().read_bytes(), previous)
+
+    def test_default_and_other_titles_checked_before_switching(self):
+        app = self.app
+        app.remember(self.target)
+        default = app.default_directory()
+        default.mkdir(parents=True)
+        lock = app.lock_directory(default)
+        try:
+            with self.assertRaises(BlockingIOError):
+                app.remember(default)
+        finally:
+            os.close(lock)
+        (default / "assets").write_text("file conflict")
+        with self.assertRaisesRegex(ValueError, "assets"):
+            app.remember(default)
+        other = self.base / "different game"
+        (other / "launcher").mkdir(parents=True)
+        (other / "launcher/active.json").write_text('{"title_id":"00000000"}')
+        with self.assertRaisesRegex(ValueError, "Condemned 2"):
+            app.destination(other)
+        self.assertEqual(app.saved_directory(), self.target)
+
+    def test_mount_swapped_before_lock(self):
+        app = self.app
+        app.remember(self.target)
+        acquire = app.lock_directory
+
+        def swap(folder, **options):
+            self.card.rename(self.base / "disconnected")
+            self.target.mkdir(parents=True)
+            return acquire(folder, **options)
+
+        with patch.object(app, "lock_directory", swap), patch.object(app.os, "execv") as execute:
+            with self.assertRaisesRegex(ValueError, "Reconnect"):
+                app.main(["status"])
+            execute.assert_not_called()
+        self.assertFalse(list(self.target.iterdir()))
+
+    def test_incomplete_install_defers_space_check_to_setup(self):
+        app = self.app
+        (self.target / "launcher").mkdir(parents=True)
+        (self.target / "launcher/pending.json").write_text(json.dumps(
+            dict(schema=1, game="assets/.installed/" + "a" * 32, phase="extracting")))
+        with patch.object(app.shutil, "disk_usage") as usage:
+            usage.return_value.free = 1024
+            app.remember(self.target)
+        self.assertEqual(app.saved_directory(), self.target)
+
+    def test_explicit_and_managed_roots_ignore_saved_choice(self):
+        app = self.app
+        app.preference().parent.mkdir(parents=True)
+        app.preference().write_text("invalid")
+        direct, managed = self.base / "direct", self.base / "managed"
+        for overrides, expected in ((dict(C2_DATA=str(direct)), direct),
+                                    (dict(C2_DATA=str(direct), RECOMPLAUNCHER_DATA=str(managed)), managed)):
+            with patch.dict(os.environ, overrides), patch.object(app.os, "execv") as run:
+                app.main([])
+                os.close(int(os.environ["C2_APPIMAGE_LOCK"]))
+                self.assertEqual(os.environ["C2_APPIMAGE_DATA"], str(expected))
+                self.assertEqual(run.call_args.args[0], app.ROOT / "BloodierEdition.sh")
+        self.assertEqual(app.preference().read_text(), "invalid")
+
+
 class WorkerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="gtk-fixture-", dir=EVIDENCE)
@@ -377,6 +523,25 @@ class RecoveryTests(unittest.TestCase):
 
 
 class GtkTests(unittest.TestCase):
+    def test_install_location_browse_cancel_and_confirm(self):
+        import appimage
+        gtk = self.ui.Gtk
+        with tempfile.TemporaryDirectory(prefix="SD card ") as tmp, \
+                patch.object(gtk, "FileChooserDialog") as browser, \
+                patch.object(gtk.Dialog, "run") as respond, \
+                patch.object(appimage, "remember") as remember, patch.object(appimage, "reopen") as reopen:
+            browser.return_value.run.return_value = gtk.ResponseType.ACCEPT
+            browser.return_value.get_filename.return_value = tmp
+            respond.side_effect = [1, gtk.ResponseType.CANCEL]
+            appimage.choose_location(gtk, None, self.ui.data, str)
+            remember.assert_not_called()
+            reopen.assert_not_called()
+            self.assertEqual(browser.call_args.kwargs["action"], gtk.FileChooserAction.SELECT_FOLDER)
+            respond.side_effect = [1, gtk.ResponseType.ACCEPT]
+            appimage.choose_location(gtk, None, self.ui.data, str)
+            remember.assert_called_once_with(Path(tmp) / appimage.TITLE)
+            reopen.assert_called_once()
+
     def setUp(self):
         self.ui = launcher.Launcher(PROJECT, preview=True)
         self.ui.preview_state("ready")
@@ -521,6 +686,7 @@ class GtkTests(unittest.TestCase):
                 self.assertEqual(ui.buttons["primary"].get_child().get_text(), "Играть")
                 self.assertTrue(ui.buttons["russian"].get_sensitive())
                 self.assertFalse(ui.buttons["check_updates"].get_visible())
+                self.assertNotIn("location", ui.buttons)
                 with patch.object(ui, "run") as run:
                     ui.startup(True)
                     run.assert_called_once_with("status")
@@ -530,6 +696,55 @@ class GtkTests(unittest.TestCase):
                     self.assertIsNone(ui.update_check)
                 self.assertTrue((state / "linux-ui.json").is_file())
                 self.assertFalse((root / "launcher").exists())
+            finally:
+                ui.window.destroy()
+
+    def test_standalone_appimage_install_location(self):
+        self.assertNotIn("location", self.ui.buttons)
+        with tempfile.TemporaryDirectory(prefix="Мои игры ") as tmp, \
+                patch.dict(os.environ, C2_APPIMAGE_DATA=tmp, C2_DATA="", RECOMPLAUNCHER=""), \
+                patch.object(launcher.ctypes.util, "find_library", return_value=None):
+            for override in ({"RECOMPLAUNCHER": "1"}, {"C2_DATA": tmp}):
+                with patch.dict(os.environ, override):
+                    ui = launcher.Launcher(PROJECT, preview=True)
+                    self.assertNotIn("location", ui.buttons)
+                    ui.window.destroy()
+            ui = launcher.Launcher(PROJECT, preview=True)
+            try:
+                button = ui.buttons["location"]
+                path = button.get_parent().get_children()[1]
+                self.assertEqual(path.get_text(), tmp)
+                self.assertEqual(path.get_tooltip_text(), tmp)
+                self.assertTrue(button.get_can_focus())
+                for state in ("fresh", "ready"):
+                    ui.preview_state(state)
+                    ui.snapshot(EVIDENCE / ("location-" + state + ".png"))
+                    self.assertTrue(button.get_mapped() and button.is_sensitive())
+                    self.assertLess(button.translate_coordinates(ui.scroller, 0, 0)[1],
+                                    ui.buttons["iso"].translate_coordinates(ui.scroller, 0, 0)[1])
+                ui.localization.russian = {"Play": "Играть"}
+                ui.localization.refresh(ui.window, ui.Gtk)
+                self.assertEqual(button.get_child().get_text(), "Папка установки")
+
+                def cancel(*args):
+                    self.assertFalse(button.is_sensitive())
+                    self.assertTrue(ui.busy)
+                    ui.tick()
+                    ui.check_updates()
+                    ui.run("prepare")
+
+                with patch("appimage.choose_location", side_effect=cancel, create=True) as choose, \
+                        patch.object(ui, "poll_title") as poll, patch.object(ui, "preview", False):
+                    button.emit("clicked")
+                    choose.assert_called_once_with(ui.Gtk, ui.window, Path(tmp), ui.localization.text)
+                    self.assertTrue(ui.ready and button.is_sensitive())
+                    self.assertFalse(ui.busy or ui.worker or ui.update_check)
+                    poll.assert_not_called()
+                    for ui.busy, ui.update_check in ((True, None), (False, object())):
+                        ui.refresh_controls()
+                        self.assertFalse(button.is_sensitive())
+                        button.emit("clicked")
+                    choose.assert_called_once()
             finally:
                 ui.window.destroy()
 
