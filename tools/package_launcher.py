@@ -150,8 +150,7 @@ def assemble(output, build, python, launcher_binary=None, multiplayer=False):
         ("launcher/README.md", "Read me.md"),
     ):
         copy(ROOT / source, output / "support" / target)
-    for name in ("Condemned2ShaderPrep.exe", "dxcompiler.dll", "dxil.dll",
-                 "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+    for name in ("Condemned2ShaderPrep.exe", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
         copy(build / name, output / "support/payload/tools" / name)
     sdk_notices = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Windows Kits/10/Licenses"
     licenses = sorted(sdk_notices.glob("*/sdk_license.rtf"), key=lambda p: tuple(map(int, p.parent.name.split("."))))

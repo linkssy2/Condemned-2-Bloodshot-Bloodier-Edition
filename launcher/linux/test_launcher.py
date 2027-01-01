@@ -18,7 +18,7 @@ from unittest.mock import patch
 import launcher
 
 NEXT_VERSION = str(int(launcher.VERSION.split(".")[0]) + 1) + ".0"
-NEXT_URL = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v" + NEXT_VERSION
+NEXT_URL = "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases/v" + NEXT_VERSION
 import bootstrap
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -433,6 +433,9 @@ class UpdateTests(unittest.TestCase):
         result = dict(ok=True, available=True, installable=True, latest=NEXT_VERSION,
                       url=NEXT_URL)
         self.assertEqual(launcher.installable_version(result), NEXT_VERSION)
+        github = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v" + NEXT_VERSION
+        self.assertEqual(launcher.installable_version(dict(result, url=github)), NEXT_VERSION)
+        self.assertIsNone(launcher.installable_version(dict(result, url=github.replace("linkssy2", "wrong"))))
         for field, value in (("installable", False), ("installable", "true"), ("latest", "0.2"),
                              ("latest", "0.4"), ("latest", "0.03"), ("latest", None), ("available", False)):
             self.assertIsNone(launcher.installable_version(dict(result, **{field: value})))
@@ -442,10 +445,10 @@ class UpdateTests(unittest.TestCase):
             root = Path(temporary)
             (root / "payload").mkdir()
             checker = root / "payload/release_updates.py"
-            url = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.2"
+            url = "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases/v0.2"
             checker.write_text("import json,sys\nassert sys.flags.isolated and sys.flags.no_site\nprint(json.dumps(" + repr(dict(ok=True, available=True, url=url)) + "))\n")
             self.assertEqual(launcher.check_release(root)["url"], url)
-            for bad in (url.replace("github.com/", "github.com.evil/"), url+"?download=1", url+"/../../other", "file:///tmp/game", "https://github.com/other/repo/releases/tag/v0.2"):
+            for bad in (url.replace("gitlab.com/", "gitlab.com.evil/"), url+"?download=1", url+"/../../other", "file:///tmp/game", "https://gitlab.com/other/repo/releases/tag/v0.2"):
                 checker.write_text("print(" + repr(json.dumps(dict(ok=True, available=True, url=bad))) + ")\n")
                 self.assertFalse(launcher.check_release(root)["ok"])
             for text in ("print('x'*65537)", "print('[]')", "print('{}')", "print('{}'); raise SystemExit(3)", "import time;time.sleep(30)"):
@@ -807,7 +810,7 @@ class GtkTests(unittest.TestCase):
             ui.root = Path(temporary)
             (ui.root/"payload").mkdir()
             checker = ui.root/"payload/release_updates.py"
-            url = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v0.2"
+            url = "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases/v0.2"
             checker.write_text("import time; time.sleep(.15)\nprint(" + repr(json.dumps(dict(ok=True, available=True, url=url))) + ")\n")
             ui.preview_state("preparing")
             ui.check_updates()

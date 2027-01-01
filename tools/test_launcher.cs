@@ -56,7 +56,8 @@ namespace Condemned2
             }
             int s=Array.IndexOf(args,"--source"), t=Array.IndexOf(args,"--stamp");
             bool found=s>0 && Directory.Exists(args[s+1]) && !File.Exists(Path.Combine(args[s+1],"Layer01.Arch02"));
-            string stamp=new string(found ? 'a' : 'b',64);
+            // Missing and damaged inputs need distinct fixture stamps to exercise recovery.
+            string stamp=new string(found ? 'a' : s>0 ? 'c' : 'b',64);
             if(t>0 && args[t+1]==stamp) return 0;
             var row=Row("stamp",stamp);
             if(found) {
@@ -189,15 +190,18 @@ namespace Condemned2
                 ui.PreviewState("ready");
                 var packMenu=ui.RussianMenu();
                 Check(packMenu.Items.Count==3 && packMenu.PlacementTarget==Find<Button>(ui,"RussianButton"),"Russian menu has three actions at its button");
-                ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","Version 0.2 is available.","url",Launcher.ReleasePage+"/tag/v0.2"));
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","Version 0.2 is available.","url",Launcher.ReleasePage+"/v0.2"));
                 Check(ui.Ready && !ui.Busy,"update notification preserves prepared state");
                 Check(Find<Button>(ui,"ReleaseButton").Visibility==Visibility.Visible,"verified newer release can be opened");
                 Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Collapsed,"release without verified archive cannot be installed");
-                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/v0.3"));
                 Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Visible,"verified platform archive exposes Install update");
-                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.4","url",Launcher.ReleasePage+"/tag/v0.3"));
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.4","url",Launcher.ReleasePage+"/v0.3"));
                 Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Collapsed,"mismatched install version is rejected");
-                foreach(string url in new[]{"https://example.com/releases/v0.2",Launcher.ReleasePage+"/tag/v0.2/evil",Launcher.ReleasePage+"/tag/v0.2?redirect=1"}) {
+                ui.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","1.0","url",Launcher.GitHubPage+"/v1.0"));
+                Check(Find<Button>(ui,"InstallUpdateButton").Visibility==Visibility.Visible,"verified GitHub archive exposes Install update");
+
+                foreach(string url in new[]{"https://example.com/releases/v0.2",Launcher.ReleasePage+"/v0.2/evil",Launcher.ReleasePage+"/v0.2?redirect=1"}) {
                     ui.ApplyUpdateResult(Row("ok",true,"available",true,"message","New release", "url",url));
                     Check(Find<Button>(ui,"ReleaseButton").Visibility==Visibility.Collapsed,"untrusted release URL cannot be opened");
                 }
@@ -264,7 +268,7 @@ namespace Condemned2
                 Check(Find<Button>(small,"PrimaryButton").ActualHeight>=59,"primary target remains usable at minimum size");
                 foreach(int width in new[]{920,1120}) {
                     var updates=new Launcher(fixture,true); updates.PreviewState("ready");
-                    updates.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","message","Version 0.3 is available. Choose Install update.","url",Launcher.ReleasePage+"/tag/v0.3"));
+                    updates.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","message","Version 0.3 is available. Choose Install update.","url",Launcher.ReleasePage+"/v0.3"));
                     int height=width==920?650:760;
                     updates.RenderCurrentSnapshot(Path.Combine(fixture,"updates-"+width+".png"),width,height);
                     var surface=Find<Grid>(updates,"Surface");
@@ -407,7 +411,7 @@ namespace Condemned2
                     Check(File.ReadAllText(startup)==(mode=="stale" ? "status prepare " : "status ") &&
                           renamed.Ready==(mode=="ready" || mode=="stale"),"update restart "+mode);
                 }
-                renamed.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/tag/v0.3"));
+                renamed.ApplyUpdateResult(Row("ok",true,"available",true,"installable",true,"latest","0.3","url",Launcher.ReleasePage+"/v0.3"));
                 Mode("failure"); Pump(renamed.Run("install-update"));
                 Check(renamed.Ready && Find<Button>(renamed,"PrimaryButton").Content.ToString()=="Play","failed update keeps prepared game playable");
                 Mode("cancel"); var updateCancellation=renamed.Run("install-update");

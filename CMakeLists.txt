@@ -75,15 +75,29 @@ target_compile_definitions(Condemned2 PRIVATE IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
 # Both executables need their own app-local CRT; a player's PC need not have Visual Studio installed.
 if(WIN32)
     enable_language(RC)
-    add_executable(Condemned2Play WIN32 tools/game_entry.cpp resources/game_entry.rc)
-    target_include_directories(Condemned2Play PRIVATE resources)
-    target_link_libraries(Condemned2Play PRIVATE user32)
-    set_property(TARGET Condemned2Play PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    set(C2_PLAY_EXE "${CMAKE_CURRENT_BINARY_DIR}/Condemned2Play.exe")
+    cmake_path(NATIVE_PATH CMAKE_CURRENT_SOURCE_DIR C2_PLAY_SRC)
+    add_custom_command(OUTPUT "${C2_PLAY_EXE}"
+        COMMAND "$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /codepage:65001
+            "/win32icon:${C2_PLAY_SRC}\\resources\\condemned2.ico" /out:Condemned2Play.exe
+            "${C2_PLAY_SRC}\\tools\\game_entry.cs"
+        DEPENDS tools/game_entry.cs resources/condemned2.ico
+        VERBATIM)
+    add_custom_target(Condemned2Play ALL DEPENDS "${C2_PLAY_EXE}")
+    add_executable(test_game_entry EXCLUDE_FROM_ALL tools/test_game_entry.cpp)
+    add_dependencies(test_game_entry Condemned2Play)
+    add_test(NAME game_entry COMMAND test_game_entry
+        "${CMAKE_CURRENT_BINARY_DIR}/Direct play 日本語" "${C2_PLAY_EXE}")
     add_library(Arch02 SHARED EXCLUDE_FROM_ALL tools/arch02_decode.cpp ${SDK}/runtime/xex/lzx.cpp)
     target_include_directories(Arch02 PRIVATE ${SDK}/runtime src)
     set_property(TARGET Arch02 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_sources(Condemned2 PRIVATE resources/cursors.rc)
     target_include_directories(Condemned2 PRIVATE resources)
+    # Let the Release linker discard unused generated functions while keeping the private PDB.
+    set_property(SOURCE generated/game/host_bodies.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:-ffunction-sections>")
+    target_link_options(Condemned2 PRIVATE "$<$<CONFIG:Release>:-Wl,/OPT:REF>")
     target_link_libraries(Condemned2 PRIVATE windowscodecs ole32 gdi32 bcrypt shell32)
     # build_native.cmd initializes the matching Visual Studio toolchain and redist environment.
     file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" C2_REDIST_ROOT)

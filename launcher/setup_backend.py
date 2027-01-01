@@ -72,6 +72,12 @@ class SetupError(ValueError):
     pass
 
 
+class WrongInput(SetupError):
+    def __init__(self, input_id, message):
+        super().__init__(message)
+        self.input_id = input_id
+
+
 class Cancelled(SetupError):
     pass
 
@@ -1596,7 +1602,10 @@ class Backend:
             patcher = inside(self.package, self.patcher_path)
             shader = inside(self.package, self.shader_path)
             runtime = inside(self.package, self.runtime_path)
-            for helper in (patcher, shader, runtime):
+            helpers = [patcher, shader, runtime]
+            if self.organized:
+                helpers.extend(inside(self.package, "game/" + name) for name in ("dxil.dll", "dxcompiler.dll"))
+            for helper in helpers:
                 if LINUX:
                     native_binary(helper)
                 else:
@@ -1621,8 +1630,14 @@ class Backend:
             iso_stream = None if folder else held.enter_context(iso_source(iso_path, self.cancelled))
             tu_stream = held.enter_context(source_file(tu_path))
             self.progress("validating", "Checking the disc edition and title update", force=True)
-            files = self.inspect_folder(iso_path) if folder else self.inspect_iso(iso_stream)
-            require(digest(tu_stream, self.cancelled) == TU_SHA, "Unsupported title update SHA256.")
+            try:
+                files = self.inspect_folder(iso_path) if folder else self.inspect_iso(iso_stream)
+            except Cancelled:
+                raise
+            except ValueError as error:
+                raise WrongInput("game", str(error)) from error
+            if digest(tu_stream, self.cancelled) != TU_SHA:
+                raise WrongInput("update", "Unsupported title update SHA256.")
             streams = [tu_stream] if folder else [iso_stream, tu_stream]
             identities = [fingerprint(stream) for stream in streams]
             relative, stage = self.pending_stage()
@@ -1690,7 +1705,9 @@ class Backend:
         shader_output = stage / (".setup/shaders-" + uuid.uuid4().hex)
         require(not shader_output.exists(), "Shader preparation folder already exists.")
         try:
-            self.run_helper([shader, "--assets", stage, "--output", shader_output], "shaders", log)
+            # Managed installs keep runtime data separate from the packaged compiler.
+            dxc = ["--dxc-dir", runtime.parent] if self.organized else []
+            self.run_helper([shader, *dxc, "--assets", stage, "--output", shader_output], "shaders", log)
             shader_info = read_json(shader_output / "shader-preparation.json")
             require(shader_info.get("schema") == 1 and shader_info.get("scope") == "guest-dxil", "Shader preparation returned invalid metadata.")
             shader_cache = shader_output / "cache/shaders.bin"
@@ -1915,6 +1932,9 @@ def main(argv=None):
         report("result", str(error), ok=False, ready=False, cancelled=True)
         return 2
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        if args.recomplauncher and isinstance(error, WrongInput):
+            report("error", f"wrong-input {error.input_id} {error}", ready=False)
+            return 1
         report("error", str(error), ready=False)
         report("result", str(error), ok=False, ready=False, cancelled=False)
         return 1

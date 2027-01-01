@@ -123,8 +123,19 @@ int main(int argc,char** argv) {
 #endif
     try {
         std::filesystem::path assets;
+#ifdef _WIN32
+        std::filesystem::path dxc;
+#endif
         for(int i=1;i<argc;++i) {
             const std::wstring arg=std::filesystem::path(argv[i]).wstring();
+#ifdef _WIN32
+            if(arg==L"--dxc-dir"&&i+1<argc) {
+                c2shader::Require(dxc.empty(),"Duplicate DXC directory");
+                dxc=argv[++i];
+                c2shader::Require(dxc.is_absolute(),"DXC directory must be absolute");
+                continue;
+            }
+#endif
             if((arg==L"--assets"||arg==L"--output")&&i+1<argc) {
                 auto& path=arg==L"--assets"?assets:output;c2shader::Require(path.empty(),"Duplicate shader preparation argument");path=argv[++i];
             } else throw std::runtime_error("Usage: Condemned2ShaderPrep.exe --assets <original game folder> --output <fresh staging folder>");
@@ -138,6 +149,15 @@ int main(int argc,char** argv) {
 #ifdef _WIN32
         SetConsoleCtrlHandler(Stop,TRUE);
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        // Bind the packaged pair before the compiler's first name-based lookup.
+        if(!dxc.empty()) {
+            for(const auto* name:{L"dxil.dll",L"dxcompiler.dll"}) {
+                const auto file=NativePath(dxc/name);
+                c2shader::Require(!Reparse(file)&&LoadLibraryExW(file.c_str(),nullptr,
+                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32),
+                    "Could not load the packaged shader compiler");
+            }
+        }
 #else
         std::signal(SIGINT,Stop);
         std::signal(SIGTERM,Stop);

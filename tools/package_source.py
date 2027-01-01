@@ -88,7 +88,7 @@ EXPLICIT_TEXT = {
     "launcher/README.md", "launcher/assets/CREDITS.md",
     "localization/ru/text.json", "localization/ru/ui.json", "localization/ru/README.txt",
     "tools/russian/BuildGlyphs.java",
-    "resources/cursor_ids.h", "resources/cursors.rc", "resources/game_entry.rc",
+    "resources/cursor_ids.h", "resources/cursors.rc", "tools/game_entry.cs",
     "resources/dead-crow-cursor.txt", "sdk/LICENSE", "sdk/README.md", "sdk/SDK_VERSION",
     "resources/prompts/README.md",
     "sdk/THIRD_PARTY.txt", "tools/title_update/LICENSE.Xenia",

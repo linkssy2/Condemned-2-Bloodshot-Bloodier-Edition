@@ -1,13 +1,13 @@
 """Download and verify an official release into an inactive, caller-owned stage."""
 import ast
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
 import stat
 import tarfile
-import urllib.parse
 import urllib.request
 import zipfile
 import zlib
@@ -15,7 +15,7 @@ import zlib
 import release_updates
 
 CHUNK = 1024 * 1024
-MAX_DOWNLOAD = 2 * 1024 ** 3
+MAX_DOWNLOAD = release_updates.MAX_DOWNLOAD
 MAX_UNPACKED = 4 * 1024 ** 3
 MAX_FILES = 10000
 MAX_MANIFEST = 8 * 1024 * 1024
@@ -189,54 +189,86 @@ def verify_tree(root, files, cancel=lambda: None):
 
 
 def trusted_url(url):
-    if not isinstance(url, str):
-        raise ValueError("Invalid release download URL.")
-    parsed = urllib.parse.urlsplit(url)
-    if (url != url.strip() or any(ord(c) < 32 for c in url) or parsed.scheme != "https" or
-            parsed.netloc not in ("github.com", "release-assets.githubusercontent.com") or parsed.fragment):
-        raise ValueError("Release download redirected outside trusted HTTPS hosts.")
+    if url != release_updates.RUSSIAN_URL:
+        release_updates.asset_location(url)
     return url
 
 
-class ReleaseRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, new_url):
-        trusted_url(new_url)
-        return super().redirect_request(request, fp, code, message, headers, new_url)
+class Unavailable(ValueError):
+    """Only transport failures may switch mirrors."""
 
 
 def download(info, path, notify, cancel):
+    url = trusted_url(info["asset_url"])
+    mirror = info.get("mirror_url")
+    if mirror:
+        primary = release_updates.asset_location(url)
+        alternate = release_updates.asset_location(mirror)
+        if primary[1:] != alternate[1:] or bool(primary[0]) == bool(alternate[0]):
+            raise ValueError("Unexpected release mirror.")
+    for source in (url, mirror):
+        try:
+            return transfer(source, info, path, notify, cancel)
+        except Unavailable:
+            if not mirror or source == mirror:
+                raise
+            notify("progress", "Restarting download from the other host...", phase="downloading", progress=0)
+
+
+def transfer(url, info, path, notify, cancel):
     size, sha = info.get("asset_size"), info.get("asset_digest")
     if (type(size) is not int or not 0 < size <= MAX_DOWNLOAD or
             not isinstance(sha, str) or not re.fullmatch("sha256:[0-9a-f]{64}", sha)):
-        raise ValueError("GitHub did not provide a supported release size and SHA256.")
-    request = urllib.request.Request(trusted_url(info["asset_url"]), headers={
+        raise ValueError("Release metadata did not provide a supported release size and SHA256.")
+    request = urllib.request.Request(url, headers={
         "User-Agent": "BloodierEdition-Updater/" + release_updates.VERSION, "Accept-Encoding": "identity"})
     hasher, count, last = hashlib.sha256(), 0, -1
     cancel()
-    with urllib.request.build_opener(ReleaseRedirect()).open(request, timeout=30) as response:
-        trusted_url(response.geturl())
+    try:
+        response = urllib.request.build_opener(release_updates.AssetRedirect()).open(request, timeout=30)
+    except urllib.error.HTTPError as error:
+        if error.headers.get("Retry-After"):
+            release_updates.retry_after("GitHub" if url.startswith("https://github.com/") else "GitLab",
+                                        error.headers["Retry-After"])
+        if error.code < 400:
+            raise ValueError("Unexpected release redirect.") from error
+        raise Unavailable("Release unavailable. Please retry later.") from error
+    except (OSError, HTTPException) as error:
+        raise Unavailable("Release unavailable. Please retry later.") from error
+    with response:
+        if not release_updates.valid_destination(url, response.geturl()):
+            raise ValueError("Unexpected release URL.")
         if response.status != 200:
             raise ValueError("Release download did not return a complete file.")
         length = response.headers.get("Content-Length")
         if length is not None and (not length.isdecimal() or int(length) != size):
-            raise ValueError("Release download size differs from GitHub metadata.")
-        with path.open("xb") as sink:
-            while True:
-                cancel()
-                block = response.read(CHUNK)
-                if not block:
-                    break
-                count += len(block)
-                if count > size:
-                    raise ValueError("Release download exceeds its declared size.")
-                sink.write(block)
-                hasher.update(block)
-                percent = int(65 * count / size)
-                if percent != last:
-                    notify("progress", "Downloading the new release...", phase="downloading", progress=percent / 100)
-                    last = percent
-    if count != size or hasher.hexdigest() != sha[7:]:
-        raise ValueError("Release download is incomplete or failed its SHA256 check.")
+            raise ValueError("Release download size differs from release metadata.")
+        try:
+            with path.open("xb") as sink:
+                while True:
+                    cancel()
+                    try:
+                        block = response.read(CHUNK)
+                    except (OSError, HTTPException) as error:
+                        raise Unavailable("Download interrupted. Please retry.") from error
+                    if not block:
+                        if count != size:
+                            raise Unavailable("Download interrupted. Please retry.")
+                        break
+                    count += len(block)
+                    if count > size:
+                        raise ValueError("Release download exceeds its declared size.")
+                    sink.write(block)
+                    hasher.update(block)
+                    percent = int(65 * count / size)
+                    if percent != last:
+                        notify("progress", "Downloading the new release...", phase="downloading", progress=percent / 100)
+                        last = percent
+        except Unavailable:
+            path.unlink()
+            raise
+    if hasher.hexdigest() != sha[7:]:
+        raise ValueError("Release download failed its SHA256 check.")
     return hasher.hexdigest()
 
 
@@ -369,10 +401,9 @@ def prepare(stage, platform, wanted_version, notify, cancel):
     if info.get("ok") is not True or info.get("installable") is not True or info.get("latest") != wanted_version:
         raise ValueError("The selected release changed or cannot be installed. Check for updates again.")
     asset = "Condemned2-BloodierEdition-" + wanted_version + "-" + release_updates.SUFFIX[platform]
-    # GitHub's selected release is the authority; never use a cached UI download URL.
-    if info.get("asset_name") != asset or info.get("asset_url") not in {
-            release_updates.RELEASES_URL + "/download/" + tag + "/" + asset
-            for tag in (wanted_version, "v" + wanted_version)}:
+    # The newly checked release is the authority; never use a cached UI download URL.
+    if (info.get("asset_name") != asset or
+            release_updates.asset_location(info.get("asset_url"))[1:] != (wanted_version, asset)):
         raise ValueError("Unexpected official release asset URL.")
     sha = download(info, archive, notify, cancel)
     cancel()

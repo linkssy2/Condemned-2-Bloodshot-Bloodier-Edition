@@ -2,18 +2,20 @@
 
 An unofficial native PC recompilation of **Condemned 2: Bloodshot**, built with [Xbox360XEXRecomp](https://github.com/TGP482/Xbox360XEXRecomp). Bloodier Edition brings mouse and keyboard controls, PC settings, and a portable launcher to the original game.
 
-**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.5.1 release notes](docs/RELEASE_NOTES_0.5.1.md)** · **[Report a bug](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues)**
+**[Downloads](#downloads)** · **[Installation](docs/INSTALL.md)** · **[Controls](CONTROLS.md)** · **[0.5.3 release notes](docs/RELEASE_NOTES_0.5.3.md)** · **[Report a bug](https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/issues)**
 
 ![Bloodier Edition launcher with the game's menu artwork and integrated edition title](docs/images/launcher.png)
 
 > [!IMPORTANT]
-> **Version 0.5.1 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
+> **Version 0.5.3 is an early build. Expect bugs.** Selected scenes and features have been tested; a complete campaign playthrough and broad hardware testing are still outstanding. Back up your saves before trying a new build. HDR, native Linux and ultrawide support are experimental; Steam Deck has not been verified on hardware.
 
-## New in 0.5.1
+## New in 0.5.3
+
+Standalone updates now check GitHub and GitLab. RecompLauncher handles managed updates and identifies which input needs replacing if setup fails. The Windows ZIP is about 9.7 MB smaller. After setup, use the new C# shortcut **Condemned2.exe** to play directly. The native Linux runtime is unchanged. See [how to upgrade](docs/INSTALL.md#upgrading-to-053).
+
+## Included from 0.5.1
 
 On Linux, choose **Install location → Browse…** to use a mounted microSD card, another drive or an existing installation. The standalone AppImage remembers the folder for both **Play** and `--play`. Switching folders leaves your old installation and saves in place. See [Linux install location](docs/INSTALL.md#linux-install-location).
-
-Windows and Linux launchers now skip GitHub prereleases when checking for the next stable update.
 
 ## Included from 0.5.0
 
@@ -73,7 +75,7 @@ The [0.2.1 changes](docs/RELEASE_NOTES_0.2.1.md), including launcher update inst
 - **Investigation controls:** hold right mouse to examine, use W/S to choose and E to accept, and use A/D for stacked choices. Hold R and move the mouse to select a forensic tool, with feedback using the original tool-wheel arrows.
 - **PC graphics settings:** display mode and resolution, frame-rate controls, render scale, filtering and anti-aliasing, brightness, motion blur, film grain, optional ambient occlusion, and experimental HDR.
 - **Camera and HUD options:** world and weapon field-of-view adjustment, a status-HUD toggle, and cinematic framing controls. Original 16:9 remains the default; [experimental ultrawide modes](docs/INSTALL.md#experimental-ultrawide) add Match display, 21:9, and 32:9 choices.
-- **Portable setup and saves:** an animated launcher handles the title update, shader preparation, and game-code preparation. A direct game executable, quick-save/load bindings, and checkpoint history are included. **Check for updates** offers **Install update** for newer compatible GitHub releases; nothing is installed until you choose it.
+- **Portable setup and saves:** an animated launcher handles the title update, shader preparation, and game-code preparation. A direct game executable, quick-save/load bindings, and checkpoint history are included. **Check for updates** offers **Install update** for newer compatible GitHub or GitLab releases. Nothing is installed until you choose it.
 - **Optional diagnostics:** normal play leaves troubleshooting capture off. Enable **Diagnostic run** in the launcher when collecting a bug report.
 - **Gameplay and presentation fixes:** investigation prompts, camera/GPS tool controls, corpse dragging, video playback, menu focus, and input-release handling have received attention.
 
@@ -88,22 +90,22 @@ The [0.2.1 changes](docs/RELEASE_NOTES_0.2.1.md), including launcher update inst
 
 ## Downloads
 
-Open the [GitHub releases page](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases) and choose the package for your platform:
+Open the releases page on [GitHub](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases) or [GitLab](https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases) and choose the package for your platform:
 
 | Package | Use |
 | --- | --- |
-| **Condemned2-BloodierEdition-0.5.1-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
-| **Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage** | Experimental native Linux launcher and runtime. |
+| **Condemned2-BloodierEdition-0.5.3-Windows.zip** | Windows launcher, runtime, and bundled setup tools. |
+| **Condemned2-BloodierEdition-0.5.3-Linux-x86_64.AppImage** | Experimental native Linux launcher and runtime. |
 | **Condemned2-Russian.zip** | Optional Russian text, menus and subtitles for both platforms. Install through the launcher. |
-| **Condemned2-BloodierEdition-0.5.1-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
+| **Condemned2-BloodierEdition-0.5.3-Source.zip** | Project source, the patched SDK, build instructions, and tests. For development. |
 
 The package set includes **SHA256SUMS.txt** for checking downloads. The source ZIP is not a playable installation. The releases page lists published builds; locally prepared packages are not offered by **Check for updates**.
 
 ## Getting started
 
-On Windows, use the 0.5.0 launcher and choose **Check for updates → Install update** once 0.5.1 is published. Public 0.4.1 requires a manual upgrade.
+From 0.5.2, choose **Check for updates** and then **Install update** on Windows or **View release** on Linux. If the release is missing on GitLab or you have 0.5.1 or earlier, download 0.5.3 manually from either host.
 
-For a local Windows upgrade, back up your saves and settings. Close the game and launcher, then merge the contents of the ZIP’s top-level folder into your existing installation and choose **Prepare game**. On Linux, [replace the AppImage](docs/INSTALL.md#upgrading-to-051) and keep the same data folder.
+For a local Windows upgrade, back up your saves and settings. Close the game and launcher, then merge the contents of the ZIP’s top-level folder into your existing installation and choose **Prepare game**. On Linux, [replace the AppImage](docs/INSTALL.md#upgrading-to-053) and keep the same data folder.
 
 ### Windows
 
@@ -130,15 +132,15 @@ The package includes presentation artwork, fonts, and icons. It does **not** inc
 
 | Platform | Status |
 | --- | --- |
-| Windows 10/11 x64 | Primary 0.5.1 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
-| Native Linux x86-64 | Experimental 0.5.1 build; separate native package |
+| Windows 10/11 x64 | Primary 0.5.3 target; Direct3D 12 default, Direct3D 11 and Vulkan options |
+| Native Linux x86-64 | Experimental 0.5.3 build; separate native package |
 | Steam Deck | Not yet validated on the device |
 
 The native Linux build uses SDL, FAudio and Vulkan through vkd3d. In a Preston Hotel test under WSL, the flashlight shadow setting worked at 720p on Mesa 25.2.8 software Vulkan. Mesa 23.2.1 showed a translucent hand and bright sleeve. Hardware Vulkan gameplay, Linux multiplayer, HDR, physical controllers and Steam Deck support remain unverified. Read the [Linux status and requirements](linux/README.md).
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/issues) with the release version, Windows/Linux version, GPU, input device, chapter or checkpoint, and steps to reproduce it. A short recording helps with visual or audio problems. If logs or a frame capture are needed, follow the [diagnostic-run instructions](docs/INSTALL.md#diagnostic-runs). Check logs for personal paths before sharing them; do not upload disc images, title updates, or extracted game files.
+Open an [issue](https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/issues) with the release version, Windows/Linux version, GPU, input device, chapter or checkpoint, and steps to reproduce it. A short recording helps with visual or audio problems. If logs or a frame capture are needed, follow the [diagnostic-run instructions](docs/INSTALL.md#diagnostic-runs). Check logs for personal paths before sharing them; do not upload disc images, title updates, or extracted game files.
 
 Want to work on the project? See [building from source](docs/BUILDING.md).
 

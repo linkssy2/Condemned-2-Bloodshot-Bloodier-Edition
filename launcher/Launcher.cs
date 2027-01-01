@@ -23,17 +23,18 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Condemned 2 Bloodshot: Bloodier Edition")]
 [assembly: AssemblyProduct("Condemned 2 Bloodshot: Bloodier Edition")]
-[assembly: AssemblyVersion("0.5.1.0")]
+[assembly: AssemblyVersion("0.5.3.0")]
 
 namespace Condemned2
 {
     public sealed partial class Launcher
     {
         const string Product = "Condemned 2 Bloodshot: Bloodier Edition";
-        internal const string ReleasePage = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases";
+        internal const string ReleasePage = "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases";
+        internal const string GitHubPage = "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag";
         readonly Window window;
         readonly string root, data;
-        bool Managed { get { return data != root; } }
+        bool Managed { get { return data != root || Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1"; } }
         readonly bool preview;
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
         readonly object logLock = new object();
@@ -64,11 +65,6 @@ namespace Condemned2
                 window = (Window)XamlReader.Load(stream);
             }
             Localization.Refresh(window);
-            using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.Icon.ico")) {
-                if (stream == null) throw new IOException("The launcher icon is missing. Extract the complete package again.");
-                var icon = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                icon.Freeze(); window.Icon = icon;
-            }
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Condemned2.Cover.png")) {
                 if (stream != null) {
                     var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
@@ -479,12 +475,12 @@ namespace Condemned2
             if (message.Length > 200) message = "Could not check for updates. Try again.";
             if (Flag(row, "ok") && Flag(row, "available")) {
                 string url = Field(row, "url");
-                string prefix = ReleasePage + "/tag/";
-                if (url.StartsWith(prefix, StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(url.Substring(prefix.Length), @"\Av?[0-9]{1,6}\.[0-9]{1,6}(\.[0-9]{1,6})?\z")) releaseUrl = url;
+                string prefix = url.StartsWith(GitHubPage + "/", StringComparison.Ordinal) ? GitHubPage + "/" : ReleasePage + "/";
+                if (url.StartsWith(prefix, StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(url.Substring(prefix.Length), @"\Av[0-9]{1,6}\.[0-9]{1,6}(\.[0-9]{1,6})?\z")) releaseUrl = url;
                 else message = "Could not verify the release link. Try again.";
                 string version = Field(row, "latest");
                 if (releaseUrl != null && Flag(row, "installable") &&
-                    (releaseUrl == prefix + version || releaseUrl == prefix + "v" + version)) updateVersion = version;
+                    releaseUrl == prefix + "v" + version) updateVersion = version;
             }
             Get<TextBlock>("UpdateStatus").Text = message;
             Get<Button>("ReleaseButton").Visibility = releaseUrl == null ? Visibility.Collapsed : Visibility.Visible;
@@ -498,7 +494,7 @@ namespace Condemned2
             RefreshControls();
             Get<Button>("ReleaseButton").Visibility = Visibility.Collapsed;
             Get<Button>("InstallUpdateButton").Visibility = Visibility.Collapsed;
-            Get<TextBlock>("UpdateStatus").Text = "Version 0.5.1 — checking GitHub releases…";
+            Get<TextBlock>("UpdateStatus").Text = "Version 0.5.3 — checking GitHub and GitLab…";
             try { ApplyUpdateResult(await Task.Run(delegate { return ReadUpdateResult(UpdateWorker(root)); })); }
             catch (Exception ex) {
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is ArgumentException)) throw;

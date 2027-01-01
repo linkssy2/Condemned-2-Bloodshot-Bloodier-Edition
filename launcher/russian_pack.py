@@ -36,7 +36,7 @@ def download(path, manifest, backend):
         import release_updates
     finally:
         sys.path.pop(0)
-    info = dict(asset_url=release_updates.RELEASES_URL + "/latest/download/" + NAME,
+    info = dict(asset_url=release_updates.RUSSIAN_URL,
                 asset_size=manifest["size"], asset_digest="sha256:" + manifest["sha256"])
     def progress(event, message, **fields):
         backend.progress("downloading", "Downloading Russian translation…", fields["progress"])

@@ -44,7 +44,7 @@ int main(){
     Check(std::string(UiText("Apply",app::kGerman))=="Apply","unsupported language keeps English");
     Check(UiDisplayText("Message to Player%123",app::kSpanish)=="Mensaje para Player%123","Guide translates its caption but preserves the account name");
     Check(UiDisplayText("Delete Test for everyone using it?",app::kFrench)=="Supprimer Test pour tous ses utilisateurs ?","Guide confirmation template preserves its subject");
-    Check(UiDisplayText("Version 0.4 — checking GitHub releases…",app::kItalian)=="Versione 0.4 — ricerca versioni su GitHub…","specific template wins over version prefix");
+    Check(UiDisplayText("Version 0.4 — checking GitLab releases…",app::kItalian)=="Versione 0.4 — ricerca versioni su GitLab…","specific template wins over version prefix");
     const auto now=int64_t(std::time(nullptr));
     for(auto language:{app::kEnglish,app::kSpanish,app::kFrench,app::kItalian}){
         app::Get().language=language;

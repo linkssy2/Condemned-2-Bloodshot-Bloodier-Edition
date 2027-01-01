@@ -829,8 +829,32 @@ raise SystemExit("interruption point was not reached")
             target=self.root/target_name;target.parent.mkdir(parents=True,exist_ok=True)
             (self.root/source_name).rename(target)
         (self.root/"payload/tools").rmdir();(self.root/"payload").rmdir()
+        for name in ("dxil.dll", "dxcompiler.dll"):
+            (self.root/"game"/name).write_bytes(b"packaged compiler")
         self.service=backend.Backend(self.root,reporter=lambda *args,**kwargs:None)
         self.service.run_helper=self.helper
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_organized_missing_shared_compiler_stops_before_setup(self):
+        self.organized_windows()
+        (self.root/"game/dxcompiler.dll").unlink()
+        with self.assertRaisesRegex(backend.SetupError, "dxcompiler.dll"):
+            self.prepare()
+        self.assertFalse(self.helpers)
+
+    @unittest.skipIf(backend.LINUX,"Windows portable layout")
+    def test_managed_shaders_use_package_compiler_with_separate_data(self):
+        self.organized_windows()
+        (self.root/".launcher").rename(self.root/"launcher")
+        data = self.root/"recompdata"
+        with patch.dict(os.environ, RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=str(data)):
+            self.service = backend.Backend(self.root, reporter=Mock())
+            self.service.run_helper = Mock(side_effect=self.helper)
+            self.assertTrue(self.prepare()["ready"])
+            command = self.service.run_helper.call_args_list[1].args[0]
+            self.assertEqual(command[1:3], ["--dxc-dir", self.root/"game"])
+            self.assertTrue((data/"game/cache/shaders.bin").is_file())
+            self.assertFalse((self.root/"game/cache/shaders.bin").exists())
 
     @unittest.skipIf(backend.LINUX,"Windows portable layout")
     def test_organized_fresh_install_check_and_launch(self):
@@ -844,6 +868,7 @@ raise SystemExit("interruption point was not reached")
         self.assertTrue(self.service.install_state(deep=True)["ready"])
         self.assertEqual([str(command[0].relative_to(self.root)).replace("\\","/") for command,phase in calls],
                          ["support/"+backend.PATCHER,"support/"+backend.SHADER_PREP,"game/"+backend.RUNTIME])
+        self.assertEqual(calls[1][0][1:3], ["--dxc-dir", self.root/"game"])
         manifest=backend.read_json(self.root/self.active()["game"]/".setup-manifest.json")
         self.assertEqual({item["path"] for item in manifest["prepared"]},
                          {"game/"+backend.RUNTIME,"game/"+backend.GAME_CODE,"game/cache/shaders.bin"})

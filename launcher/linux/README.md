@@ -5,8 +5,8 @@
 Mark the download executable and start it from a terminal or your file manager.
 
 ```sh
-chmod +x Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage
-./Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage
+chmod +x Condemned2-BloodierEdition-0.5.3-Linux-x86_64.AppImage
+./Condemned2-BloodierEdition-0.5.3-Linux-x86_64.AppImage
 ```
 
 Without FUSE, append `--appimage-extract-and-run` to the command. The launcher keeps your game in `$XDG_DATA_HOME/Condemned2-BloodierEdition` or, by default, `~/.local/share/Condemned2-BloodierEdition`. Put your ISO and title update in the **assets** folder there or select them from another location. Once prepared, append `--play` to start the game directly. Under RecompLauncher the same AppImage handles setup and direct play in the manager's data folder.
@@ -21,7 +21,7 @@ The standalone launcher and `--play` remember your selection across AppImage rep
 
 The launcher starts with the Bloodier Edition cover and switches to the original game menu artwork when it finds your installation, an ISO or an extracted game folder in **assets**. You can also select a source elsewhere. Missing or damaged menu files leave the cover in place. **Prepare game** checks the complete disc and title update separately.
 
-Version 0.5.1 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
+Version 0.5.3 is **experimental**. Achievement notifications include an animated badge and chime. The community multiplayer integration in this release is available on Windows only. Linux retains its existing multiplayer implementation.
 
 PlayStation prompts now use the Options and Create symbols. Tutorial diagrams and trigger labels match PlayStation and Nintendo controllers. The opening brick hit no longer flashes back to gameplay during the whiteout.
 
@@ -51,15 +51,15 @@ Running directly from source instead requires system Python3.10 or newer, PyGObj
 
 Close the game and launcher, and back up your installation. Saves live in **hdd/** and PC settings in **settings.toml**. If an earlier update was interrupted, finish its recovery with the old launcher first.
 
-For an earlier Linux archive such as 0.4.9, use **View release** to get the new AppImage. Select the old installation folder under **Install location**. Alternatively, open a terminal inside the old folder containing `BloodierEdition.sh` and set `C2_DATA` to its absolute path each time you run the AppImage, for example with the AppImage saved in Downloads.
+For an earlier Linux archive such as 0.4.9, download the new AppImage manually. Select the old installation folder under **Install location**. Alternatively, open a terminal inside the old folder containing `BloodierEdition.sh` and set `C2_DATA` to its absolute path each time you run the AppImage, for example with the AppImage saved in Downloads.
 
 ```sh
-C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.1-Linux-x86_64.AppImage
+C2_DATA="$PWD" ~/Downloads/Condemned2-BloodierEdition-0.5.3-Linux-x86_64.AppImage
 ```
 
 Keep **assets/**, **launcher/** (or **.launcher/**), **hdd/** and **settings.toml** together. Choose **Prepare game** to verify the installed data and rebuild the game code and shader cache. If setup cannot verify your copy, select the original ISO or complete extracted disc and matching title update. Keep your backup and the previous launcher until you have loaded a checkpoint. To revert, close everything, restore your backup and start the previous launcher.
 
-For later AppImage releases, **Check for updates** and **View release** let you download a replacement. Close the game and launcher, make the new file executable, and run it with the same data folder. RecompLauncher manages its own updates. Do not merge an unpacked AppImage into an older installation.
+Select **Check for updates**, then **View release** to download the new AppImage. This launcher checks GitHub and GitLab and selects a working release link. Older versions may check only one host. If the update is missing there, download the AppImage manually from the other host. Close the game and launcher, make the new file executable, and run it with the same data folder. RecompLauncher manages its own updates. Do not merge an unpacked AppImage into an older installation.
 
 Diagnostic run is off whenever the launcher starts. Enable it before Play to record troubleshooting logs and allow frame captures for that launch; output goes under `launcher/diagnostics/`. It does not affect preparation or update checks, and the preference is not saved.
 

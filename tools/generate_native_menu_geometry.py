@@ -118,7 +118,7 @@ def render(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--assets", type=Path, default=Path("C:/Users/Administrator/AppData/Local/Temp/condemned2-menu-reference"))
+    parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     rows, sources = [], {}

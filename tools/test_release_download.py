@@ -76,7 +76,7 @@ def write_archive(path, files, platform, extra=()):
                 archive.addfile(info, io.BytesIO(content))
     name = prefix + (".zip" if platform == "windows" else ".tar.gz")
     return dict(ok=True, installable=True, latest=VERSION, asset_name=name,
-                asset_url=d.release_updates.RELEASES_URL + "/download/v" + VERSION + "/" + name,
+                asset_url=d.release_updates.REPOSITORY + "/-/raw/" + "a" * 40 + "/v" + VERSION + "/" + name + "?inline=false",
                 asset_size=path.stat().st_size, asset_digest="sha256:" + d.digest(path))
 
 
@@ -265,11 +265,51 @@ class Downloads(unittest.TestCase):
         self.assertEqual(save.read_bytes(), b"keep")
         self.assertEqual(list(self.stage.iterdir()), [])
 
+    def test_restarts_interrupted_download_once_in_either_direction(self):
+        name = "Condemned2-BloodierEdition-0.5.2-Windows.zip"
+        lab = f"{d.release_updates.REPOSITORY}/-/raw/{'a'*40}/v0.5.2/{name}?inline=false"
+        hub = f"https://github.com/{d.release_updates.PROFILE}/releases/download/v0.5.2/{name}"
+        data = b"complete package"
+        target = self.stage / "archive"
+        for first, second in ((lab, hub), (hub, lab)):
+            info = dict(asset_url=first, mirror_url=second, asset_size=len(data),
+                        asset_digest="sha256:" + d.hashlib.sha256(data).hexdigest())
+            with patch.object(d.urllib.request, "build_opener") as opener:
+                responses = opener.return_value.open
+                responses.side_effect = [Response(data[:5], first, len(data)), Response(data, second)]
+                d.download(info, target, silent, silent)
+                self.assertEqual(target.read_bytes(), data)
+                self.assertEqual([call.args[0].full_url for call in responses.call_args_list], [first, second])
+                target.unlink()
+                responses.reset_mock()
+                responses.side_effect = [Response(b"x"*len(data), first), Response(data, second)]
+                with self.assertRaisesRegex(ValueError, "SHA256"):
+                    d.download(info, target, silent, silent)
+                self.assertEqual(responses.call_count, 1)
+                target.unlink()
+                responses.side_effect = [Response(data[:5], first, len(data))]
+                with self.assertRaises(d.Unavailable):
+                    d.download(dict(info, mirror_url=None), target, silent, silent)
+                self.assertFalse(target.exists())
+
     def test_redirect_allowlist(self):
-        for url in ("http://github.com/file", "https://github.com.evil/file", "https://user@github.com/file", "https://github.com:443/file", "https://release-assets.githubusercontent.com/file#frag"):
-            with self.subTest(url=url), self.assertRaises(ValueError):
-                d.trusted_url(url)
-        self.assertEqual(d.trusted_url("https://release-assets.githubusercontent.com/file?token=abc"), "https://release-assets.githubusercontent.com/file?token=abc")
+        url = d.release_updates.REPOSITORY + "/-/raw/" + "a" * 40 + "/v0.5.2/Condemned2-BloodierEdition-0.5.2-Windows.zip?inline=false"
+        self.assertEqual(d.trusted_url(url), url)
+        hub = f"https://github.com/{d.release_updates.PROFILE}/releases/download/v0.5.2/Condemned2-BloodierEdition-0.5.2-Windows.zip"
+        request = d.urllib.request.Request(hub, method="HEAD")
+        cdn = "https://release-assets.githubusercontent.com/blob?key=x"
+        redirect = d.release_updates.AssetRedirect().redirect_request
+        self.assertEqual(redirect(request, None, 302, "", {}, cdn).get_method(), "HEAD")
+        for bad in ("https://example.org/a", cdn.replace(".com/", ".com.evil/"), cdn.replace("https", "http")):
+            self.assertIsNone(redirect(request, None, 302, "", {}, bad))
+        self.assertIsNone(redirect(d.urllib.request.Request(url), None, 302, "", {}, cdn))
+        handler = d.release_updates.NoRedirect()
+        self.assertIsNone(handler.redirect_request(None, None, 302, "Moved", {}, url))
+        for bad in (url.replace("https:", "http:"), url.replace("gitlab.com", "gitlab.com.evil"),
+                    url.replace("gitlab.com", "user@gitlab.com"), url.replace("a" * 40, "main"),
+                    url.replace("gitlab.com", "gitlab.com:443"), url + "#frag"):
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                d.trusted_url(bad)
 
     def test_existing_hardlink_and_symlink_rejected(self):
         target = self.root / "target"

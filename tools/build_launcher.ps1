@@ -10,7 +10,6 @@ if (!(Test-Path -LiteralPath $Compiler)) { throw 'The Windows .NET Framework com
 $Arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+',
     ('/win32manifest:' + (Join-Path $Source 'app.manifest')),
     ('/win32icon:' + (Join-Path $ProjectRoot 'resources/condemned2.ico')),
-    ('/resource:' + (Join-Path $ProjectRoot 'resources/condemned2.ico') + ',Condemned2.Icon.ico'),
     ('/resource:' + (Join-Path $Source 'MainWindow.xaml') + ',Condemned2.MainWindow.xaml'),
     ('/resource:' + (Join-Path $ProjectRoot 'src/common/ui_text.inc') + ',Condemned2.UiText'),
     ('/out:' + $Output))

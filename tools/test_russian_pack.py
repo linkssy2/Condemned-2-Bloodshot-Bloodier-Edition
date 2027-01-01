@@ -20,7 +20,7 @@ class Response(io.BytesIO):
     headers = {}
 
     def geturl(self):
-        return "https://release-assets.githubusercontent.com/test/Condemned2-Russian.zip"
+        return "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/raw/release-assets/v0.5.3/Condemned2-Russian.zip?inline=false"
 
 
 class RussianPackTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class RussianPackTests(unittest.TestCase):
             opener.return_value.open.return_value = Response(self.file.read_bytes())
             pack.change(api, self.b, False, None)
             url = opener.return_value.open.call_args.args[0].full_url
-            self.assertEqual(url, "https://github.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/latest/download/Condemned2-Russian.zip")
+            self.assertEqual(url, "https://gitlab.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/raw/release-assets/v0.5.3/Condemned2-Russian.zip?inline=false")
             self.assertTrue(self.status.exists())
             opener.return_value.open.return_value = Response(b"bad download")
             with self.assertRaises(ValueError):

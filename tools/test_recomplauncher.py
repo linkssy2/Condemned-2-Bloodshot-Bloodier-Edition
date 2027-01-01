@@ -49,6 +49,17 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(code, 7)
         service.launch.assert_called_once_with(False, wait=True)
 
+    def test_wrong_input_names_one_slot_and_keeps_cancellation_separate(self):
+        service = Mock()
+        for slot in ("game", "update"):
+            service.prepare.side_effect = backend.WrongInput(slot, "Bad file\nChoose again")
+            code, output = self.run_backend("prepare", service, "--game=disc.iso", "--tu=tu")
+            self.assertEqual((code, output.splitlines()), (1, [f"wrong-input {slot} Bad file Choose again"]))
+        service.prepare.side_effect = backend.Cancelled("Cancelled")
+        code, output = self.run_backend("prepare", service, "--game=disc.iso")
+        self.assertEqual(code, 2)
+        self.assertNotIn("wrong-input", output)
+
     def test_failure_is_plain_text_and_nonzero(self):
         service = Mock()
         service.prepare.side_effect = backend.SetupError("Unsupported title update")
@@ -124,7 +135,9 @@ class IntegrationTests(unittest.TestCase):
             linux = source.parent.name == "linux"
             data = "{data}/" if linux else "{data}/game/"
             m = json.loads(source.read_bytes())
-            self.assertEqual(m["repo"], release_updates.REPOSITORY)
+            # Identical packages can be indexed under either release host.
+            self.assertNotIn("repo", m)
+            self.assertTrue(m["settings"])
             game, update = m["inputs"]
             self.assertEqual([i["id"] for i in m["inputs"]], ["game", "update"])
             self.assertEqual((game["role"], update["role"]), ("game", "update"))

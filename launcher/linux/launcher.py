@@ -25,8 +25,8 @@ from bootstrap import appimage_directory, recover_pending, state_directory
 from localization import Localization
 
 PRODUCT = "Condemned 2 Bloodshot: Bloodier Edition"
-VERSION = "0.5.1"
-RELEASE_URL = re.compile(r"https://github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag/v?[0-9]+(?:\.[0-9]+){0,3}\Z")
+VERSION = "0.5.3"
+RELEASE_URL = re.compile(r"https://(?:gitlab\.com/linkssy4/condemned-2-bloodshot-bloodier-edition/-/releases|github\.com/linkssy2/Condemned-2-Bloodshot-Bloodier-Edition/releases/tag)/v[0-9]{1,6}(?:\.[0-9]{1,6}){1,2}\Z")
 VERSION_NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?\Z")
 ART = ("cover-bloodier-title.png", "menu-background.png", "menu-brush.png", "menu-spiral.png")
 TITLE_SIZES = {"background": (1280, 720), "marker": (128, 128), "brush": (256, 64),
@@ -379,7 +379,7 @@ class Launcher:
         self.root, self.preview = Path(root), preview
         self.data = data_directory(self.root)
         self.appimage = bool(os.environ.get("C2_APPIMAGE_DATA"))
-        self.managed = self.data != self.root and (not self.appimage or os.environ.get("RECOMPLAUNCHER") == "1")
+        self.managed = os.environ.get("RECOMPLAUNCHER") == "1" or (self.data != self.root and not self.appimage)
         self.localization = Localization(self.data)
         self.next_translation = 0
         self.ready = self.busy = self.closing = False
@@ -970,12 +970,12 @@ class Launcher:
         self.buttons["install_update"].set_visible(self.install_version is not None)
         self.release_url = result.get("url") if result.get("ok") and result.get("available") else None
         if self.release_url and RELEASE_URL.fullmatch(self.release_url):
-            self.update_status.set_text("A new version is available.")
+            self.update_status.set_text(result.get("message") or "A new version is available.")
             self.buttons["release"].show()
         else:
             self.release_url = None
             self.buttons["release"].hide()
-            self.update_status.set_text("You're up to date." if result.get("ok") else "Couldn't check. Check your connection and retry.")
+            self.update_status.set_text(result.get("message") or ("You're up to date." if result.get("ok") else "Check unavailable. Please retry."))
         self.refresh_controls()
 
     def open_release(self):
